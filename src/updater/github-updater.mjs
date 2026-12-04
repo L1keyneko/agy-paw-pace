@@ -6,7 +6,7 @@ import path from 'node:path';
 import { PLUGIN_VERSION } from '../shared/constants.mjs';
 import { redactSecretText } from '../shared/fs-safe.mjs';
 
-export const CODE_FILES = Object.freeze(['plugin.json', 'package.json']);
+export const CODE_FILES = Object.freeze(['plugin.json', 'package.json', 'README.md']);
 export const CODE_DIRS = Object.freeze(['assets', 'sidecars', 'src', 'renderer']);
 
 export const ALLOWED_DOWNLOAD_HOSTS = Object.freeze(

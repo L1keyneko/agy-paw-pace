@@ -164,6 +164,7 @@ export function createPawPaceDaemon({
   enableCdp = true,
   enableHttp = true,
   lsClient: customLsClient,
+  cdpInjector: customCdpInjector = null,
   updater = defaultUpdater,
   shortcutGuard = defaultShortcutGuard,
   onRestartRequested = null,
@@ -748,15 +749,17 @@ export function createPawPaceDaemon({
     startedAtMs = Date.now();
     running = true;
 
-    cdpInjector = enableCdp
-      ? createCdpInjector({
-          version: PLUGIN_VERSION,
-          overridePort: cdpPort,
-          getInitialState: () => buildPublicState(),
-          onBridgeMessage: handleBridgeMessage,
-          logger,
-        })
-      : null;
+    cdpInjector = customCdpInjector
+      ? customCdpInjector
+      : enableCdp
+        ? createCdpInjector({
+            version: PLUGIN_VERSION,
+            overridePort: cdpPort,
+            getInitialState: () => buildPublicState(),
+            onBridgeMessage: handleBridgeMessage,
+            logger,
+          })
+        : null;
 
     let httpAddr = { host: '127.0.0.1', port: 0 };
     if (enableHttp) {

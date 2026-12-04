@@ -10,7 +10,7 @@ import {
   restorePatchedShortcuts,
 } from '../src/updater/shortcut-guard.mjs';
 
-const CODE_FILES = ['plugin.json', 'package.json'];
+const CODE_FILES = ['plugin.json', 'package.json', 'README.md'];
 const CODE_DIRS = ['assets', 'sidecars', 'src', 'renderer'];
 
 function resolveDefaultSourceDir() {
