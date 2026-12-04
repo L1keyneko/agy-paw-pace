@@ -290,13 +290,66 @@ test('bundled client handles mount, hover/double-click, strike 4-click, check-in
   await new Promise((r) => setTimeout(r, 90));
   assert.equal(stageEl.getAttribute('data-expanded'), '0');
 
-  // 折叠态双击立即展开并切换 weekly + transition
+  // 折叠态双击切换 weekly + transition，且不展开详情页
+  const xBeforeExpand = api.getDiagnostics().petX;
   petHit.dispatchEvent({ type: 'click' });
   petHit.dispatchEvent({ type: 'click' });
-  assert.equal(stageEl.getAttribute('data-expanded'), '1');
+  assert.equal(stageEl.getAttribute('data-expanded'), '0');
   assert.equal(api.getDiagnostics().selectedBar, 'weekly');
   assert.equal(api.getDiagnostics().petState, 'transition');
   assert.ok(bridgeEvents.some((e) => e.type === 'bar_switched' && e.payload.barType === 'weekly'));
+
+  // 确认仅渲染单进度条、无刷新按钮、使用像素猫爪配速标
+  assert.equal(findByClass(rootEl, 'pp-bar-row').length, 1);
+  assert.equal(findByClass(rootEl, 'pp-refresh-btn').length, 0);
+  const tickEl = findByClass(rootEl, 'pp-tick-virtual')[0];
+  assert.equal(tickEl.getAttribute('data-marker'), 'pixel-paw');
+
+  // 展开与收起时桌宠仅纵向跳跃，横向 X 坐标不变
+  await new Promise((r) => setTimeout(r, 420));
+  const compactX = api.getDiagnostics().petX;
+  const compactY = api.getDiagnostics().petY;
+  petHit.dispatchEvent({ type: 'pointerenter' });
+  api.setExpanded(true);
+  assert.equal(api.getDiagnostics().petX, compactX);
+  assert.notEqual(api.getDiagnostics().petY, compactY);
+
+  // 详情态双击切换回 5h：标题变化且触发右滑进入动画，余量仅显示实际百分比
+  petHit.dispatchEvent({ type: 'click' });
+  petHit.dispatchEvent({ type: 'click' });
+  assert.equal(stageEl.getAttribute('data-expanded'), '1');
+  assert.equal(api.getDiagnostics().selectedBar, '5h');
+  assert.equal(api.getDiagnostics().titleText, '5h额度');
+  assert.ok(findByClass(rootEl, 'pp-title-enter').length >= 1);
+  await new Promise((r) => setTimeout(r, 480));
+  assert.equal(api.getDiagnostics().pctText, '60.0%');
+  assert.equal(api.getDiagnostics().pctVisible, true);
+
+  // 进度条满（100%）空间不足时隐藏右侧百分比；低余量时记录桌宠与标题重合状态并通知监听器
+  const overlapEvents = [];
+  const offOverlap = api.onPetOverlapChange((next) => overlapEvents.push(next));
+  const fullState = structuredClone(initialState);
+  fullState.quota.poolsById.gemini.fiveHour.remainingPct = 100;
+  api.updateState(fullState);
+  assert.equal(api.getDiagnostics().pctVisible, false);
+
+  const lowState = structuredClone(initialState);
+  lowState.quota.poolsById.gemini.fiveHour.remainingPct = 2;
+  api.updateState(lowState);
+  assert.equal(api.getPetOverlapState().overlapping, true);
+  assert.equal(api.getPetOverlapState().withTitle, true);
+  assert.ok(overlapEvents.some((e) => e.withTitle === true));
+  offOverlap();
+
+  // 长按桌宠 1s 触发刷新，且松手紧随的 click 被屏蔽不误触发点击
+  const beforeRefreshCount = bridgeEvents.filter((e) => e.type === 'request_refresh').length;
+  petHit.dispatchEvent({ type: 'pointerdown', button: 0, clientX: 200, clientY: 380, pointerId: 9 });
+  await new Promise((r) => setTimeout(r, 1080));
+  petHit.dispatchEvent({ type: 'pointerup', clientX: 200, clientY: 380, pointerId: 9 });
+  petHit.dispatchEvent({ type: 'click' });
+  assert.equal(bridgeEvents.filter((e) => e.type === 'request_refresh').length, beforeRefreshCount + 1);
+  assert.equal(api.getDiagnostics().bubbleText, '正在刷新额度~');
+  assert.equal(xBeforeExpand > 0, true);
 
   // 罢工态 4 连击独占拦截（通过引擎触发以匹配真实睡眠周期 cycleKey）
   const strikeState = structuredClone(initialState);

@@ -223,7 +223,7 @@ export function buildPreviewHtml({ pluginRoot = resolveDefaultPluginRoot() } = {
 
   <div class="chat-box-wrap">
     <div data-testid="agent-input-box">
-      <div class="fake-editor" contenteditable="true">悬停上方像素猫娘 1s 展开双进度条；单击弹台词，双击切换周/5h；离开 5s 自动回落~</div>
+      <div class="fake-editor" contenteditable="true">悬停上方像素猫娘 1s 展开详情；单击弹台词，双击切换 5h/周额度（简洁态不展开），长按 1s 刷新额度~</div>
       <div class="fake-toolbar">
         <button id="btn-model-chip" type="button">Gemini 4 Neon</button>
         <button id="btn-expand-now" type="button">强制展开/收起</button>

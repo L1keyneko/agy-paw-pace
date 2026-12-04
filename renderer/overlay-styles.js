@@ -14,15 +14,16 @@
 
 .pp-stage {
   --pp-accent: #4F8BFF;
-  --pp-opacity: 0.88;
-  --pp-panel-bg: rgba(18, 22, 34, 0.82);
-  --pp-panel-border: rgba(148, 163, 184, 0.24);
+  --pp-opacity: 0.92;
+  --pp-bar-inset: 12px;
   --pp-text: #F1F5F9;
+  --pp-text-shadow: 0 1px 3px rgba(15, 23, 42, 0.55);
   --pp-muted: #94A3B8;
-  --pp-track-bg: rgba(148, 163, 184, 0.16);
+  --pp-track-bg: rgba(148, 163, 184, 0.22);
+  --pp-track-bg-compact: rgba(148, 163, 184, 0.14);
   --pp-cap-stripe: rgba(100, 116, 139, 0.34);
   --pp-cap-bg: rgba(51, 65, 85, 0.35);
-  --pp-tick: #F8FAFC;
+  --pp-pill-bg: rgba(148, 163, 184, 0.20);
   --pp-bubble-bg: rgba(15, 23, 42, 0.94);
   --pp-bubble-border: rgba(148, 163, 184, 0.34);
   --pp-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
@@ -36,82 +37,102 @@
 }
 
 .pp-stage[data-theme="light"] {
-  --pp-panel-bg: rgba(255, 255, 255, 0.86);
-  --pp-panel-border: rgba(15, 23, 42, 0.14);
   --pp-text: #0F172A;
+  --pp-text-shadow: 0 1px 2px rgba(255, 255, 255, 0.72);
   --pp-muted: #475569;
   --pp-track-bg: rgba(15, 23, 42, 0.10);
+  --pp-track-bg-compact: rgba(15, 23, 42, 0.08);
   --pp-cap-stripe: rgba(100, 116, 139, 0.26);
   --pp-cap-bg: rgba(148, 163, 184, 0.22);
-  --pp-tick: #0F172A;
+  --pp-pill-bg: rgba(15, 23, 42, 0.09);
   --pp-bubble-bg: rgba(255, 255, 255, 0.96);
   --pp-bubble-border: rgba(15, 23, 42, 0.16);
   --pp-shadow: 0 8px 22px rgba(15, 23, 42, 0.14);
 }
 
+/* 无背景框悬浮层：横向始终与对话框圆角内缘对齐，保证展开/收起零横向位移 */
 .pp-panel {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 4px;
-  padding: 7px 10px 8px;
-  border-radius: 10px;
-  border: 1px solid var(--pp-panel-border);
-  background: var(--pp-panel-bg);
-  opacity: 0;
-  transform: translateY(8px) scaleY(0.92);
-  transform-origin: bottom center;
+  left: var(--pp-bar-inset);
+  right: var(--pp-bar-inset);
+  bottom: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
   pointer-events: none;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  box-shadow: var(--pp-shadow);
-  transition: opacity 210ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
   box-sizing: border-box;
+  z-index: 3;
 }
 
 .pp-stage[data-expanded="1"] .pp-panel {
-  opacity: var(--pp-opacity);
-  transform: translateY(0) scaleY(1);
   pointer-events: auto;
 }
 
-.pp-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 5px;
-  font-size: 11px;
-  line-height: 1;
-}
-
-.pp-header-left {
+/* 详情态顶部标题与状态行（位于进度条上方左侧，层级低于桌宠） */
+.pp-detail-header {
+  position: absolute;
+  left: 0;
+  bottom: 18px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-width: 0;
+  opacity: 0;
+  transform: translateY(5px);
+  pointer-events: none;
+  transition: opacity 200ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 4;
+  white-space: nowrap;
 }
 
-.pp-pool-badge {
+.pp-stage[data-expanded="1"] .pp-detail-header {
+  opacity: var(--pp-opacity);
+  transform: translateY(0);
+}
+
+.pp-title-viewport {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  padding: 2px 6px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--pp-accent) 20%, transparent);
-  border: 1px solid color-mix(in srgb, var(--pp-accent) 44%, transparent);
-  color: var(--pp-text);
+  min-height: 16px;
+  overflow: visible;
+}
+
+.pp-title-item {
+  display: inline-block;
+  font-size: 12px;
   font-weight: 600;
-  font-size: 10.5px;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  color: var(--pp-text);
+  text-shadow: var(--pp-text-shadow);
+  white-space: nowrap;
+  will-change: transform, opacity;
+}
+
+.pp-title-item.pp-title-enter {
+  animation: pp-title-slide-in 240ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.pp-title-item.pp-title-exit {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  animation: pp-title-slide-out 220ms cubic-bezier(0.4, 0, 0.6, 1) forwards;
 }
 
 .pp-status-pill {
   display: inline-flex;
   align-items: center;
-  padding: 2px 6px;
+  padding: 1.5px 7px;
   border-radius: 999px;
-  font-size: 10px;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.3;
   color: var(--pp-muted);
-  background: var(--pp-track-bg);
+  background: var(--pp-pill-bg);
+  white-space: nowrap;
 }
 
 .pp-status-pill[hidden] {
@@ -119,107 +140,55 @@
 }
 
 .pp-status-pill[data-tone="warn"] {
-  color: #F59E0B;
-  background: rgba(245, 158, 11, 0.14);
+  color: #D97706;
+  background: rgba(245, 158, 11, 0.16);
 }
 
 .pp-status-pill[data-tone="overtime"] {
   color: #F43F5E;
-  background: rgba(244, 63, 94, 0.14);
+  background: rgba(244, 63, 94, 0.16);
 }
 
-.pp-refresh-btn {
-  appearance: none;
-  border: 1px solid var(--pp-panel-border);
-  background: var(--pp-track-bg);
-  color: var(--pp-text);
-  border-radius: 6px;
-  height: 18px;
-  padding: 0 6px;
-  font-size: 10.5px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  transition: background-color 140ms ease, border-color 140ms ease;
-}
-
-.pp-refresh-btn:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--pp-accent) 60%, transparent);
-  background: color-mix(in srgb, var(--pp-accent) 18%, transparent);
-}
-
-.pp-refresh-btn:disabled {
-  opacity: 0.52;
-  cursor: not-allowed;
-}
-
-.pp-bars {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
+/* 进度条主行：简洁态为紧贴上沿的细描边进度条，详情态抬升变粗 */
 .pp-bar-row {
-  display: grid;
-  grid-template-columns: 44px 1fr 78px;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  transition: opacity 180ms ease;
+  position: relative;
+  width: 100%;
+  height: 2px;
+  margin-bottom: -1px;
+  transition: height 220ms cubic-bezier(0.22, 1, 0.36, 1), margin-bottom 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.pp-bar-row[data-active="0"] {
-  opacity: 0.72;
-}
-
-.pp-bar-label {
-  font-size: 10.5px;
-  font-weight: 600;
-  color: var(--pp-muted);
-  white-space: nowrap;
-}
-
-.pp-bar-row[data-active="1"] .pp-bar-label {
-  color: var(--pp-text);
-}
-
-.pp-bar-meta {
-  font-size: 10.5px;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-  color: var(--pp-muted);
-  white-space: nowrap;
-}
-
-.pp-bar-row[data-active="1"] .pp-bar-meta {
-  color: var(--pp-text);
-  font-weight: 600;
+.pp-stage[data-expanded="1"] .pp-bar-row {
+  height: 7px;
+  margin-bottom: 6px;
 }
 
 .pp-track {
   position: relative;
   width: 100%;
-  height: 10px;
+  height: 100%;
   border-radius: 999px;
-  background: var(--pp-track-bg);
-  overflow: hidden;
-  border: 1px solid transparent;
+  background: var(--pp-track-bg-compact);
+  overflow: visible;
   box-sizing: border-box;
+  transition: background-color 200ms ease, box-shadow 200ms ease;
 }
 
-.pp-bar-row[data-active="0"] .pp-track {
-  height: 6px;
-}
-
-.pp-bar-row[data-active="1"] .pp-track {
-  border-color: color-mix(in srgb, var(--pp-accent) 42%, transparent);
-  box-shadow: 0 0 8px color-mix(in srgb, var(--pp-accent) 22%, transparent);
+.pp-stage[data-expanded="1"] .pp-track {
+  background: var(--pp-track-bg);
 }
 
 .pp-bar-row[data-checkin-target="1"] .pp-track {
-  border-color: #F59E0B;
-  box-shadow: 0 0 10px rgba(245, 158, 11, 0.34);
+  box-shadow: 0 0 0 1px #F59E0B, 0 0 10px rgba(245, 158, 11, 0.34);
+}
+
+/* 轨道内部裁切层：用于圆角裁切填充条，同时允许猫爪标与打卡热区溢出轨道上下沿 */
+.pp-track-clip {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  pointer-events: none;
 }
 
 .pp-seg {
@@ -242,15 +211,42 @@
   background: linear-gradient(90deg, #F97316, #EF4444);
 }
 
+/* 超支区间（实际进度在猫爪左侧）：50% 透明度小圆点虚线进度条 */
 .pp-seg-overspend {
-  background-color: color-mix(in srgb, var(--pp-accent) 24%, transparent);
-  background-image: repeating-linear-gradient(
-    -45deg,
-    color-mix(in srgb, var(--pp-accent) 42%, transparent) 0 4px,
-    transparent 4px 8px
+  background-color: transparent;
+  background-image: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--pp-accent) 50%, transparent) 1px,
+    transparent 1.25px
   );
-  background-size: 16px 16px;
-  animation: pp-stripe-slide 1.8s linear infinite;
+  background-size: 5px 100%;
+  background-repeat: repeat-x;
+  background-position: left center;
+}
+
+.pp-stage[data-expanded="1"] .pp-seg-overspend {
+  background-image: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--pp-accent) 50%, transparent) 2.2px,
+    transparent 2.5px
+  );
+  background-size: 8px 100%;
+}
+
+.pp-bar-row[data-critical="1"] .pp-seg-overspend {
+  background-image: radial-gradient(
+    circle,
+    rgba(239, 68, 68, 0.5) 1px,
+    transparent 1.25px
+  );
+}
+
+.pp-stage[data-expanded="1"] .pp-bar-row[data-critical="1"] .pp-seg-overspend {
+  background-image: radial-gradient(
+    circle,
+    rgba(239, 68, 68, 0.5) 2.2px,
+    transparent 2.5px
+  );
 }
 
 .pp-seg-surplus {
@@ -261,6 +257,10 @@
   background-size: 14px 10px, 20px 10px;
   background-position: 0 2px, 7px 6px;
   animation: pp-star-flow 2.4s linear infinite;
+}
+
+.pp-stage[data-expanded="0"] .pp-seg-surplus {
+  opacity: 0.45;
 }
 
 .pp-seg-cap {
@@ -274,28 +274,66 @@
   border-right: 1px dashed rgba(148, 163, 184, 0.55);
 }
 
+/* 像素猫爪配速进度标记 */
 .pp-tick-virtual {
   position: absolute;
-  top: -1px;
-  bottom: -1px;
-  width: 2px;
-  margin-left: -1px;
-  background: var(--pp-tick);
-  box-shadow: 0 0 6px var(--pp-tick);
-  border-radius: 1px;
+  top: 50%;
+  width: 11px;
+  height: 10px;
+  transform: translate(-50%, -50%);
   pointer-events: none;
-  z-index: 3;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: left 180ms linear, width 200ms ease, height 200ms ease;
+  filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.35));
+}
+
+.pp-stage[data-expanded="1"] .pp-tick-virtual {
+  width: 13px;
+  height: 12px;
+}
+
+.pp-paw-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  shape-rendering: crispEdges;
+}
+
+/* 详情态右侧余量百分比（与进度条及对话框右对齐，空间不足时隐藏） */
+.pp-bar-meta {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  color: var(--pp-text);
+  text-shadow: var(--pp-text-shadow);
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 180ms ease;
+  z-index: 4;
+}
+
+.pp-stage[data-expanded="1"] .pp-bar-meta[data-visible="1"] {
+  opacity: var(--pp-opacity);
 }
 
 .pp-checkin-zone {
   position: absolute;
-  top: -2px;
-  bottom: -2px;
+  top: -3px;
+  bottom: -3px;
   width: 14px;
   border-radius: 999px;
   border: 1.5px dashed #F59E0B;
   background: rgba(245, 158, 11, 0.18);
-  z-index: 4;
+  z-index: 5;
   pointer-events: none;
   animation: pp-pulse 1.2s ease-in-out infinite;
 }
@@ -314,6 +352,7 @@
   transform: scale(1.15);
 }
 
+/* 桌宠层级始终高于标题、加班中状态与进度条 */
 .pp-pet-hit {
   position: absolute;
   left: 0;
@@ -323,8 +362,8 @@
   cursor: pointer;
   touch-action: none;
   user-select: none;
-  z-index: 6;
-  transition: left 180ms ease-out, top 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 10;
+  transition: left 180ms ease-out, top 240ms cubic-bezier(0.34, 1.48, 0.64, 1);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -343,11 +382,18 @@
   animation: pp-shake 220ms ease-in-out;
 }
 
+.pp-pet-hit[data-longpress="1"] .pp-pet-canvas {
+  transform: scale(0.92, 1.06);
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--pp-accent) 70%, #ffffff 30%));
+}
+
 .pp-pet-canvas {
   display: block;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
   filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.28));
+  transform-origin: bottom center;
+  transition: transform 140ms ease, filter 160ms ease;
 }
 
 .pp-bubble {
@@ -370,7 +416,7 @@
   opacity: 0;
   pointer-events: none;
   transition: opacity 160ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
-  z-index: 8;
+  z-index: 12;
 }
 
 .pp-bubble[data-open="1"] {
@@ -406,9 +452,26 @@
   border-color: var(--pp-bubble-bg) transparent transparent transparent;
 }
 
-@keyframes pp-stripe-slide {
-  0% { background-position: 0 0; }
-  100% { background-position: 16px 0; }
+@keyframes pp-title-slide-in {
+  0% {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes pp-title-slide-out {
+  0% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(14px);
+  }
 }
 
 @keyframes pp-star-flow {
@@ -435,8 +498,15 @@
 
 @media (prefers-reduced-motion: reduce) {
   .pp-panel,
+  .pp-detail-header,
+  .pp-bar-row,
+  .pp-track,
   .pp-seg,
+  .pp-tick-virtual,
+  .pp-bar-meta,
   .pp-pet-hit,
+  .pp-pet-canvas,
+  .pp-title-item,
   .pp-bubble {
     transition: none !important;
     animation: none !important;

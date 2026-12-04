@@ -8,6 +8,13 @@
   const GLOBAL_KEY = '__AGY_PAW_PACE__';
   const ROOT_ID = boot.rootId || 'agy-paw-pace-root';
   const BINDING_NAME = boot.bindingName || '__agyPawPaceBridge';
+  const LONG_PRESS_REFRESH_MS = 1000;
+  const LONG_PRESS_VISUAL_DELAY_MS = 180;
+  const LONG_PRESS_MOVE_TOLERANCE_PX = 8;
+  const DEFAULT_BAR_INSET_PX = 12;
+  const COMPACT_PET_Y = -1;
+  const EXPANDED_PET_Y = -13;
+
   const SELECTORS =
     Array.isArray(boot.selectors) && boot.selectors.length > 0
       ? boot.selectors
@@ -46,6 +53,7 @@
 
   let hostAnchorEl = null;
   let anchorBoxWidth = 420;
+  let barInsetPx = DEFAULT_BAR_INSET_PX;
   let lastAnchorFound = null;
   let lastModelSignature = '';
   let lastTheme = 'dark';
@@ -56,6 +64,9 @@
   let clickDebounceTimer = 0;
   let modelDebounceTimer = 0;
   let turnDebounceTimer = 0;
+  let longPressVisualTimer = 0;
+  let longPressTimer = 0;
+  let titleCleanupTimers = new Set();
   let geometryRafId = 0;
   let animRafId = 0;
   let paceTickTimer = 0;
@@ -70,8 +81,29 @@
   let consumedAutoCheckInIds = new Set();
   let lastStrikeNoticeId = '';
   let dragState = null;
+  let longPressState = null;
   let transitionAnim = null;
   let activeBubble = { open: false, text: '', tone: 'normal' };
+
+  // 标题切换状态与计数器动画状态
+  let renderedTitleBar = selectedBar;
+  let displayedPct = null;
+  let lastTargetPct = null;
+  let pctCounterAnim = null;
+
+  // 桌宠与标题/加班状态重合记录（预留给彩蛋动画的接口）
+  const petOverlapListeners = new Set();
+  let petOverlapState = {
+    overlapping: false,
+    withTitle: false,
+    withOvertimeBadge: false,
+    withStatusPill: false,
+    overlapZone: 'none',
+    petX: 0,
+    barType: selectedBar,
+    expanded: false,
+    updatedAtMs: Date.now(),
+  };
 
   const linePicker = BubbleEngine ? BubbleEngine.createLinePicker() : null;
   const spriteRenderer = PetSprite
@@ -79,6 +111,56 @@
         customSpriteUrl: state && state.config && state.config.pet ? state.config.pet.spritePath : '',
       })
     : null;
+
+  function getBarTitleText(barType) {
+    return barType === 'weekly' ? '周额度' : '5h额度';
+  }
+
+  function createPixelPawMarker() {
+    if (typeof document.createElementNS === 'function') {
+      const ns = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('class', 'pp-paw-svg');
+      svg.setAttribute('viewBox', '0 0 11 10');
+      svg.setAttribute('aria-hidden', 'true');
+      const rects = [
+        // 柔和深粉轮廓
+        [1, 2, 2, 1, '#BE185D'], [0, 3, 1, 2, '#BE185D'], [3, 3, 1, 2, '#BE185D'],
+        [4, 0, 3, 1, '#BE185D'], [3, 1, 1, 2, '#BE185D'], [7, 1, 1, 2, '#BE185D'],
+        [8, 2, 2, 1, '#BE185D'], [7, 3, 1, 2, '#BE185D'], [10, 3, 1, 2, '#BE185D'],
+        [3, 4, 5, 1, '#BE185D'], [2, 5, 1, 3, '#BE185D'], [8, 5, 1, 3, '#BE185D'],
+        [3, 8, 5, 1, '#BE185D'], [4, 9, 3, 1, '#BE185D'],
+        // 三颗小脚趾肉垫
+        [1, 3, 2, 2, '#F472B6'],
+        [4, 1, 3, 2, '#F472B6'],
+        [8, 3, 2, 2, '#F472B6'],
+        // 中央大掌垫
+        [3, 5, 5, 3, '#F472B6'],
+        [4, 4, 3, 1, '#F472B6'],
+        [4, 8, 3, 1, '#F472B6'],
+        // 像素高光点
+        [1, 3, 1, 1, '#FCE7F3'],
+        [4, 1, 1, 1, '#FCE7F3'],
+        [8, 3, 1, 1, '#FCE7F3'],
+        [4, 5, 2, 1, '#FCE7F3'],
+      ];
+      for (let i = 0; i < rects.length; i++) {
+        const [x, y, w, h, fill] = rects[i];
+        const r = document.createElementNS(ns, 'rect');
+        r.setAttribute('x', String(x));
+        r.setAttribute('y', String(y));
+        r.setAttribute('width', String(w));
+        r.setAttribute('height', String(h));
+        r.setAttribute('fill', fill);
+        svg.appendChild(r);
+      }
+      return svg;
+    }
+    const fallback = document.createElement('span');
+    fallback.className = 'pp-paw-svg';
+    fallback.setAttribute('data-paw-marker', '1');
+    return fallback;
+  }
 
   const rootEl = document.createElement('div');
   rootEl.id = ROOT_ID;
@@ -97,104 +179,87 @@
   stageEl.setAttribute('data-expanded', '0');
   stageEl.setAttribute('data-theme', 'dark');
   stageEl.setAttribute('data-paused', paused ? '1' : '0');
+  stageEl.setAttribute('data-pet-overlap', 'none');
   shadow.appendChild(stageEl);
 
-  // 折叠/展开双进度条面板
+  // 无背景框悬浮单进度条层
   const panelEl = document.createElement('div');
   panelEl.className = 'pp-panel';
   stageEl.appendChild(panelEl);
 
-  const headerEl = document.createElement('div');
-  headerEl.className = 'pp-header';
-  const headerLeftEl = document.createElement('div');
-  headerLeftEl.className = 'pp-header-left';
-  const poolBadgeEl = document.createElement('span');
-  poolBadgeEl.className = 'pp-pool-badge';
-  poolBadgeEl.textContent = 'Gemini';
+  // 详情态顶部左侧标题 + 状态（加班中/罢工中/校准中）
+  const detailHeaderEl = document.createElement('div');
+  detailHeaderEl.className = 'pp-detail-header';
+
+  const titleViewportEl = document.createElement('span');
+  titleViewportEl.className = 'pp-title-viewport';
+  let activeTitleEl = document.createElement('span');
+  activeTitleEl.className = 'pp-title-item';
+  activeTitleEl.textContent = getBarTitleText(selectedBar);
+  titleViewportEl.appendChild(activeTitleEl);
+
   const statusPillEl = document.createElement('span');
   statusPillEl.className = 'pp-status-pill';
   statusPillEl.hidden = true;
-  headerLeftEl.appendChild(poolBadgeEl);
-  headerLeftEl.appendChild(statusPillEl);
 
-  const refreshBtnEl = document.createElement('button');
-  refreshBtnEl.type = 'button';
-  refreshBtnEl.className = 'pp-refresh-btn';
-  refreshBtnEl.textContent = '↺ 刷新';
-  headerEl.appendChild(headerLeftEl);
-  headerEl.appendChild(refreshBtnEl);
-  panelEl.appendChild(headerEl);
+  detailHeaderEl.appendChild(titleViewportEl);
+  detailHeaderEl.appendChild(statusPillEl);
+  panelEl.appendChild(detailHeaderEl);
 
-  const barsWrapEl = document.createElement('div');
-  barsWrapEl.className = 'pp-bars';
-  panelEl.appendChild(barsWrapEl);
+  // 单一当前激活进度条（简洁态为细描边，详情态抬升变粗）
+  const barRowEl = document.createElement('div');
+  barRowEl.className = 'pp-bar-row';
+  barRowEl.setAttribute('data-bar-type', selectedBar);
+  barRowEl.setAttribute('data-active', '1');
+  barRowEl.setAttribute('data-critical', '0');
+  barRowEl.setAttribute('data-checkin-target', '0');
 
-  function createBarRow(barType, labelText) {
-    const row = document.createElement('div');
-    row.className = 'pp-bar-row';
-    row.setAttribute('data-bar-type', barType);
-    row.setAttribute('data-active', '0');
-    row.setAttribute('data-critical', '0');
-    row.setAttribute('data-checkin-target', '0');
+  const trackEl = document.createElement('div');
+  trackEl.className = 'pp-track';
 
-    const label = document.createElement('span');
-    label.className = 'pp-bar-label';
-    label.textContent = labelText;
+  const trackClipEl = document.createElement('div');
+  trackClipEl.className = 'pp-track-clip';
 
-    const track = document.createElement('div');
-    track.className = 'pp-track';
+  const segFillEl = document.createElement('div');
+  segFillEl.className = 'pp-seg pp-seg-fill';
+  const segOverspendEl = document.createElement('div');
+  segOverspendEl.className = 'pp-seg pp-seg-overspend';
+  segOverspendEl.hidden = true;
+  const segSurplusEl = document.createElement('div');
+  segSurplusEl.className = 'pp-seg pp-seg-surplus';
+  segSurplusEl.hidden = true;
+  const segCapEl = document.createElement('div');
+  segCapEl.className = 'pp-seg pp-seg-cap';
+  segCapEl.hidden = true;
 
-    const segFill = document.createElement('div');
-    segFill.className = 'pp-seg pp-seg-fill';
-    const segOverspend = document.createElement('div');
-    segOverspend.className = 'pp-seg pp-seg-overspend';
-    segOverspend.hidden = true;
-    const segSurplus = document.createElement('div');
-    segSurplus.className = 'pp-seg pp-seg-surplus';
-    segSurplus.hidden = true;
-    const segCap = document.createElement('div');
-    segCap.className = 'pp-seg pp-seg-cap';
-    segCap.hidden = true;
-    const tickEl = document.createElement('div');
-    tickEl.className = 'pp-tick-virtual';
-    const checkInZone = document.createElement('div');
-    checkInZone.className = 'pp-checkin-zone';
-    checkInZone.hidden = true;
-    checkInZone.setAttribute('data-side', 'right');
-    checkInZone.setAttribute('data-hot', '0');
+  trackClipEl.appendChild(segFillEl);
+  trackClipEl.appendChild(segOverspendEl);
+  trackClipEl.appendChild(segSurplusEl);
+  trackClipEl.appendChild(segCapEl);
 
-    track.appendChild(segFill);
-    track.appendChild(segOverspend);
-    track.appendChild(segSurplus);
-    track.appendChild(segCap);
-    track.appendChild(tickEl);
-    track.appendChild(checkInZone);
+  const tickEl = document.createElement('div');
+  tickEl.className = 'pp-tick-virtual';
+  tickEl.setAttribute('data-marker', 'pixel-paw');
+  tickEl.appendChild(createPixelPawMarker());
 
-    const meta = document.createElement('span');
-    meta.className = 'pp-bar-meta';
-    meta.textContent = '--';
+  const checkInZoneEl = document.createElement('div');
+  checkInZoneEl.className = 'pp-checkin-zone';
+  checkInZoneEl.hidden = true;
+  checkInZoneEl.setAttribute('data-side', 'right');
+  checkInZoneEl.setAttribute('data-hot', '0');
 
-    row.appendChild(label);
-    row.appendChild(track);
-    row.appendChild(meta);
-    return {
-      row,
-      label,
-      track,
-      segFill,
-      segOverspend,
-      segSurplus,
-      segCap,
-      tickEl,
-      checkInZone,
-      meta,
-    };
-  }
+  trackEl.appendChild(trackClipEl);
+  trackEl.appendChild(tickEl);
+  trackEl.appendChild(checkInZoneEl);
 
-  const bar5hUi = createBarRow('5h', '5h 额度');
-  const barWeekUi = createBarRow('weekly', '周额度');
-  barsWrapEl.appendChild(barWeekUi.row);
-  barsWrapEl.appendChild(bar5hUi.row);
+  const pctLabelEl = document.createElement('span');
+  pctLabelEl.className = 'pp-bar-meta';
+  pctLabelEl.setAttribute('data-visible', '0');
+  pctLabelEl.textContent = '--';
+
+  barRowEl.appendChild(trackEl);
+  barRowEl.appendChild(pctLabelEl);
+  panelEl.appendChild(barRowEl);
 
   // 单一像素宠物与向上弹出气泡
   const petHitEl = document.createElement('div');
@@ -202,6 +267,8 @@
   petHitEl.setAttribute('role', 'button');
   petHitEl.setAttribute('tabindex', '0');
   petHitEl.setAttribute('aria-label', 'Paw Pace 像素宠物');
+  petHitEl.setAttribute('data-overlap-zone', 'none');
+  petHitEl.setAttribute('data-longpress', '0');
 
   const petCanvasEl = document.createElement('canvas');
   petCanvasEl.className = 'pp-pet-canvas';
@@ -253,10 +320,19 @@
   function getActiveCheckInQueue() {
     const cfg = getConfig();
     if (cfg.checkInEnabled === false) return [];
-    const list = (state && Array.isArray(state.checkInQueue) ? state.checkInQueue : []).filter(
+    return (state && Array.isArray(state.checkInQueue) ? state.checkInQueue : []).filter(
       (item) => item && item.id && !localRemovedCheckInIds.has(item.id)
     );
-    return list;
+  }
+
+  function prefersReducedMotion() {
+    try {
+      return Boolean(
+        typeof G.matchMedia === 'function' && G.matchMedia('(prefers-reduced-motion: reduce)').matches
+      );
+    } catch {
+      return false;
+    }
   }
 
   function computeCurrentPace(nowMs = Date.now()) {
@@ -299,7 +375,7 @@
         const bg = G.getComputedStyle(body).backgroundColor || '';
         const m = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(bg);
         if (m) {
-          const lum = 0.2126 * Number(m[1]) + 0.7152 * Number(m[2]) + 0.0722 * Number(m[3]);
+          const lum = 0.2126 * Number(m[1]) + 0.7152 * Number(m[2]) + 0.722 * Number(m[3]);
           return lum > 140 ? 'light' : 'dark';
         }
       }
@@ -310,47 +386,55 @@
     return 'dark';
   }
 
-  function getTrackMetrics(barType) {
-    const ui = barType === 'weekly' ? barWeekUi : bar5hUi;
+  function readAnchorBarInset(anchorEl) {
+    if (!anchorEl || typeof G.getComputedStyle !== 'function') return DEFAULT_BAR_INSET_PX;
+    try {
+      const cs = G.getComputedStyle(anchorEl);
+      const tl = parseFloat(cs.borderTopLeftRadius || cs.borderRadius || '');
+      const tr = parseFloat(cs.borderTopRightRadius || cs.borderRadius || '');
+      const raw = Number.isFinite(tl) && Number.isFinite(tr) ? Math.max(tl, tr) : Number.isFinite(tl) ? tl : tr;
+      if (Number.isFinite(raw) && raw > 0) {
+        return Math.max(4, Math.min(20, Math.round(raw)));
+      }
+    } catch {}
+    return DEFAULT_BAR_INSET_PX;
+  }
+
+  function getTrackMetrics() {
     try {
       const stageRect = stageEl.getBoundingClientRect();
-      const trackRect = ui.track.getBoundingClientRect();
+      const trackRect = trackEl.getBoundingClientRect();
       if (trackRect && trackRect.width > 20 && stageRect) {
         return {
           leftOffset: trackRect.left - stageRect.left,
           width: trackRect.width,
-          centerY: trackRect.top - stageRect.top + trackRect.height * 0.65,
+          petY: expanded ? EXPANDED_PET_Y : COMPACT_PET_Y,
         };
       }
     } catch {}
 
-    // 折叠态或无真实排版引擎（如测试沙盒）回退估算
-    const width = Math.max(120, anchorBoxWidth - 150);
-    const leftOffset = 58;
-    const centerY = expanded ? (barType === 'weekly' ? -34 : -14) : 0;
-    return { leftOffset, width, centerY };
+    const width = Math.max(80, anchorBoxWidth - barInsetPx * 2);
+    return {
+      leftOffset: barInsetPx,
+      width,
+      petY: expanded ? EXPANDED_PET_Y : COMPACT_PET_Y,
+    };
   }
 
-  function pctToStageX(pct, barType, useFullWidthWhenCollapsed = false) {
+  // 简洁态与详情态使用完全一致的横向轨道映射，确保展开/收起零横向位移
+  function pctToStageX(pct) {
     const size = getPetSizePx();
     const half = size / 2;
     const clampedPct = Math.min(100, Math.max(0, Number(pct) || 0));
-
-    if (useFullWidthWhenCollapsed && !expanded) {
-      const minX = half;
-      const maxX = Math.max(minX, anchorBoxWidth - half);
-      return minX + (maxX - minX) * (clampedPct / 100);
-    }
-
-    const metrics = getTrackMetrics(barType);
+    const metrics = getTrackMetrics();
     const rawX = metrics.leftOffset + metrics.width * (clampedPct / 100);
     const minX = half;
     const maxX = Math.max(minX, anchorBoxWidth - half);
     return Math.min(maxX, Math.max(minX, rawX));
   }
 
-  function stageXToPct(stageX, barType) {
-    const metrics = getTrackMetrics(barType);
+  function stageXToPct(stageX) {
+    const metrics = getTrackMetrics();
     if (metrics.width <= 0) return 0;
     const pct = ((stageX - metrics.leftOffset) / metrics.width) * 100;
     return Math.min(100, Math.max(0, pct));
@@ -389,71 +473,275 @@
     return { petState: 'slacking', facing };
   }
 
-  function applyBarUi(ui, barData, isActive, checkInEvent) {
-    ui.row.setAttribute('data-active', isActive ? '1' : '0');
-    ui.row.setAttribute('data-checkin-target', checkInEvent ? '1' : '0');
+  function animateTitleTo(nextBarType) {
+    const nextText = getBarTitleText(nextBarType);
+    if (renderedTitleBar === nextBarType && activeTitleEl.textContent === nextText) {
+      return;
+    }
+    renderedTitleBar = nextBarType;
 
-    if (!barData || !barData.geometry) {
-      ui.segFill.style.left = '0%';
-      ui.segFill.style.width = '100%';
-      ui.segOverspend.hidden = true;
-      ui.segSurplus.hidden = true;
-      ui.segCap.hidden = true;
-      ui.tickEl.style.left = '100%';
-      ui.checkInZone.hidden = true;
-      ui.meta.textContent = '--';
-      ui.row.setAttribute('data-critical', '0');
+    if (!expanded || prefersReducedMotion()) {
+      activeTitleEl.className = 'pp-title-item';
+      activeTitleEl.textContent = nextText;
+      return;
+    }
+
+    const exitingEl = activeTitleEl;
+    exitingEl.className = 'pp-title-item pp-title-exit';
+
+    const enteringEl = document.createElement('span');
+    enteringEl.className = 'pp-title-item pp-title-enter';
+    enteringEl.textContent = nextText;
+    titleViewportEl.appendChild(enteringEl);
+    activeTitleEl = enteringEl;
+
+    const cleanupId = setTimeout(() => {
+      titleCleanupTimers.delete(cleanupId);
+      if (destroyed) return;
+      try {
+        if (exitingEl.parentNode === titleViewportEl) {
+          titleViewportEl.removeChild(exitingEl);
+        }
+      } catch {}
+      if (activeTitleEl === enteringEl) {
+        enteringEl.className = 'pp-title-item';
+      }
+    }, 260);
+    titleCleanupTimers.add(cleanupId);
+  }
+
+  function syncPctCounter(targetPct, nowMs) {
+    if (!Number.isFinite(targetPct)) {
+      pctCounterAnim = null;
+      displayedPct = null;
+      lastTargetPct = null;
+      pctLabelEl.textContent = '--';
+      return;
+    }
+
+    if (displayedPct === null || prefersReducedMotion()) {
+      pctCounterAnim = null;
+      displayedPct = targetPct;
+      lastTargetPct = targetPct;
+      pctLabelEl.textContent = `${displayedPct.toFixed(1)}%`;
+      return;
+    }
+
+    if (lastTargetPct === null || Math.abs(targetPct - lastTargetPct) >= 0.05) {
+      lastTargetPct = targetPct;
+      pctCounterAnim = {
+        active: true,
+        fromPct: displayedPct,
+        toPct: targetPct,
+        startMs: nowMs,
+        durationMs: 420,
+      };
+      ensureAnimLoop();
+    }
+
+    if (pctCounterAnim && pctCounterAnim.active) {
+      const elapsed = nowMs - pctCounterAnim.startMs;
+      const t = Math.min(1, Math.max(0, elapsed / pctCounterAnim.durationMs));
+      // 四次方 ease-out：起始快速变化，接近目标数字时平滑减速
+      const eased = 1 - Math.pow(1 - t, 4);
+      displayedPct = pctCounterAnim.fromPct + (pctCounterAnim.toPct - pctCounterAnim.fromPct) * eased;
+      if (t >= 1) {
+        displayedPct = pctCounterAnim.toPct;
+        pctCounterAnim = null;
+      }
+    }
+
+    pctLabelEl.textContent = `${displayedPct.toFixed(1)}%`;
+  }
+
+  function updatePctLabelVisibility({ barData, petX, petSize }) {
+    if (!expanded || !barData || !barData.geometry) {
+      pctLabelEl.setAttribute('data-visible', '0');
       return;
     }
 
     const g = barData.geometry;
-    ui.row.setAttribute('data-critical', barData.status && barData.status.isCritical ? '1' : '0');
+    const actualVal = Number(barData.actualPct);
+    if (!Number.isFinite(actualVal) || actualVal >= 99.5) {
+      pctLabelEl.setAttribute('data-visible', '0');
+      return;
+    }
 
-    ui.segFill.style.left = `${g.fill.leftPct.toFixed(2)}%`;
-    ui.segFill.style.width = `${g.fill.widthPct.toFixed(2)}%`;
+    const metrics = getTrackMetrics();
+    const labelW = Number(pctLabelEl.offsetWidth) > 0 ? Number(pctLabelEl.offsetWidth) : 42;
+    const minSpacePx = labelW + 6;
+
+    const fillRightPct = g.fill.leftPct + g.fill.widthPct;
+    const barRightFreePx = metrics.width * (1 - Math.min(100, Math.max(0, fillRightPct)) / 100);
+    const petRightFreePx = metrics.leftOffset + metrics.width - (petX + petSize / 2);
+    const availableRightPx = Math.min(barRightFreePx, petRightFreePx);
+
+    pctLabelEl.setAttribute('data-visible', availableRightPx >= minSpacePx ? '1' : '0');
+  }
+
+  function getElementHorizontalBounds(el, stageLeft, fallbackLeft, fallbackWidth) {
+    try {
+      if (el && typeof el.getBoundingClientRect === 'function') {
+        const rect = el.getBoundingClientRect();
+        if (rect && rect.width > 0 && rect.width < anchorBoxWidth) {
+          return {
+            left: rect.left - stageLeft,
+            right: rect.right - stageLeft,
+          };
+        }
+      }
+    } catch {}
+    return {
+      left: fallbackLeft,
+      right: fallbackLeft + fallbackWidth,
+    };
+  }
+
+  function updatePetOverlapState({ petX, petSize, barType, isOvertimeBadge, isStatusVisible, nowMs }) {
+    let withTitle = false;
+    let withStatusPill = false;
+    let withOvertimeBadge = false;
+
+    if (expanded) {
+      const petLeft = petX - petSize / 2;
+      const petRight = petX + petSize / 2;
+      let stageLeft = 0;
+      try {
+        stageLeft = stageEl.getBoundingClientRect().left;
+      } catch {}
+      const metrics = getTrackMetrics();
+      const titleBounds = getElementHorizontalBounds(titleViewportEl, stageLeft, metrics.leftOffset, 46);
+      withTitle = petLeft < titleBounds.right && petRight > titleBounds.left;
+
+      if (isStatusVisible) {
+        const statusBounds = getElementHorizontalBounds(
+          statusPillEl,
+          stageLeft,
+          titleBounds.right + 6,
+          44
+        );
+        withStatusPill = petLeft < statusBounds.right && petRight > statusBounds.left;
+        withOvertimeBadge = Boolean(withStatusPill && isOvertimeBadge);
+      }
+    }
+
+    const overlapping = Boolean(withTitle || withStatusPill);
+    let overlapZone = 'none';
+    if (withTitle && withStatusPill) overlapZone = 'both';
+    else if (withOvertimeBadge) overlapZone = 'overtime';
+    else if (withStatusPill) overlapZone = 'status';
+    else if (withTitle) overlapZone = 'title';
+
+    const changed =
+      petOverlapState.overlapping !== overlapping ||
+      petOverlapState.withTitle !== withTitle ||
+      petOverlapState.withOvertimeBadge !== withOvertimeBadge ||
+      petOverlapState.withStatusPill !== withStatusPill ||
+      petOverlapState.overlapZone !== overlapZone ||
+      petOverlapState.barType !== barType ||
+      petOverlapState.expanded !== expanded;
+
+    const prevSnapshot = { ...petOverlapState };
+    petOverlapState = {
+      overlapping,
+      withTitle,
+      withOvertimeBadge,
+      withStatusPill,
+      overlapZone,
+      petX: Math.round(petX),
+      barType,
+      expanded,
+      updatedAtMs: nowMs,
+    };
+
+    petHitEl.setAttribute('data-overlap-zone', overlapZone);
+    stageEl.setAttribute('data-pet-overlap', overlapZone);
+
+    if (changed) {
+      const nextSnapshot = { ...petOverlapState };
+      for (const listener of [...petOverlapListeners]) {
+        try {
+          listener(nextSnapshot, prevSnapshot);
+        } catch {}
+      }
+      try {
+        if (typeof G.CustomEvent === 'function' && typeof rootEl.dispatchEvent === 'function') {
+          rootEl.dispatchEvent(
+            new G.CustomEvent('paw-pace:pet-overlap-change', {
+              detail: { current: nextSnapshot, previous: prevSnapshot },
+            })
+          );
+        }
+      } catch {}
+    }
+  }
+
+  function applyActiveBarUi(barType, barData, checkInEvent, nowMs) {
+    barRowEl.setAttribute('data-bar-type', barType);
+    barRowEl.setAttribute('data-active', '1');
+    barRowEl.setAttribute('data-checkin-target', checkInEvent ? '1' : '0');
+
+    animateTitleTo(barType);
+
+    if (!barData || !barData.geometry) {
+      segFillEl.style.left = '0%';
+      segFillEl.style.width = '100%';
+      segOverspendEl.hidden = true;
+      segSurplusEl.hidden = true;
+      segCapEl.hidden = true;
+      tickEl.style.left = '100%';
+      checkInZoneEl.hidden = true;
+      barRowEl.setAttribute('data-critical', '0');
+      syncPctCounter(NaN, nowMs);
+      return;
+    }
+
+    const g = barData.geometry;
+    barRowEl.setAttribute('data-critical', barData.status && barData.status.isCritical ? '1' : '0');
+
+    segFillEl.style.left = `${g.fill.leftPct.toFixed(2)}%`;
+    segFillEl.style.width = `${g.fill.widthPct.toFixed(2)}%`;
 
     if (g.overspend && g.overspend.widthPct > 0.05) {
-      ui.segOverspend.hidden = false;
-      ui.segOverspend.style.left = `${g.overspend.leftPct.toFixed(2)}%`;
-      ui.segOverspend.style.width = `${g.overspend.widthPct.toFixed(2)}%`;
+      segOverspendEl.hidden = false;
+      segOverspendEl.style.left = `${g.overspend.leftPct.toFixed(2)}%`;
+      segOverspendEl.style.width = `${g.overspend.widthPct.toFixed(2)}%`;
     } else {
-      ui.segOverspend.hidden = true;
+      segOverspendEl.hidden = true;
     }
 
     if (g.surplus && g.surplus.widthPct > 0.05) {
-      ui.segSurplus.hidden = false;
-      ui.segSurplus.style.left = `${g.surplus.leftPct.toFixed(2)}%`;
-      ui.segSurplus.style.width = `${g.surplus.widthPct.toFixed(2)}%`;
+      segSurplusEl.hidden = false;
+      segSurplusEl.style.left = `${g.surplus.leftPct.toFixed(2)}%`;
+      segSurplusEl.style.width = `${g.surplus.widthPct.toFixed(2)}%`;
     } else {
-      ui.segSurplus.hidden = true;
+      segSurplusEl.hidden = true;
     }
 
     if (g.weeklyCap && g.weeklyCap.widthPct > 0.05) {
-      ui.segCap.hidden = false;
-      ui.segCap.style.left = `${g.weeklyCap.leftPct.toFixed(2)}%`;
-      ui.segCap.style.width = `${g.weeklyCap.widthPct.toFixed(2)}%`;
+      segCapEl.hidden = false;
+      segCapEl.style.left = `${g.weeklyCap.leftPct.toFixed(2)}%`;
+      segCapEl.style.width = `${g.weeklyCap.widthPct.toFixed(2)}%`;
     } else {
-      ui.segCap.hidden = true;
+      segCapEl.hidden = true;
     }
 
-    ui.tickEl.style.left = `${g.virtualTickPct.toFixed(2)}%`;
+    tickEl.style.left = `${g.virtualTickPct.toFixed(2)}%`;
 
     if (checkInEvent) {
-      ui.checkInZone.hidden = false;
-      ui.checkInZone.setAttribute('data-side', g.checkInTargetPct === 0 ? 'left' : 'right');
+      checkInZoneEl.hidden = false;
+      checkInZoneEl.setAttribute('data-side', g.checkInTargetPct === 0 ? 'left' : 'right');
       const hot =
         dragState &&
         Math.abs(dragState.currentPct - g.checkInTargetPct) <=
-          Math.max(5, (16 / Math.max(100, getTrackMetrics(checkInEvent.barType).width)) * 100);
-      ui.checkInZone.setAttribute('data-hot', hot ? '1' : '0');
+          Math.max(5, (16 / Math.max(100, getTrackMetrics().width)) * 100);
+      checkInZoneEl.setAttribute('data-hot', hot ? '1' : '0');
     } else {
-      ui.checkInZone.hidden = true;
-      ui.checkInZone.setAttribute('data-hot', '0');
+      checkInZoneEl.hidden = true;
+      checkInZoneEl.setAttribute('data-hot', '0');
     }
 
-    const actualStr = `${Number(barData.actualPct).toFixed(1)}%`;
-    const virtualStr = `${Number(barData.virtualPct).toFixed(1)}%`;
-    ui.meta.textContent = `${actualStr} / ${virtualStr}`;
+    syncPctCounter(Number(barData.actualPct), nowMs);
   }
 
   function showBubble(text, { tone = 'normal', autoCloseSec } = {}) {
@@ -534,8 +822,8 @@
     const barType = checkInEvent ? checkInEvent.barType : activeBar;
     const bar = pace ? (barType === 'weekly' ? pace.weekly : pace.fiveHour) : null;
     const petPct = bar && bar.geometry ? bar.geometry.petPct : 100;
-    const x = pctToStageX(petPct, barType, true);
-    const y = expanded ? getTrackMetrics(barType).centerY : 0;
+    const x = pctToStageX(petPct);
+    const y = getTrackMetrics().petY;
     return { x, y, barType, petPct };
   }
 
@@ -594,8 +882,9 @@
     stageEl.style.setProperty('--pp-accent', (cfg.theme && cfg.theme.accentColor) || '#4F8BFF');
     stageEl.style.setProperty(
       '--pp-opacity',
-      String(Number.isFinite(Number(cfg.theme && cfg.theme.opacity)) ? cfg.theme.opacity : 0.88)
+      String(Number.isFinite(Number(cfg.theme && cfg.theme.opacity)) ? cfg.theme.opacity : 0.92)
     );
+    stageEl.style.setProperty('--pp-bar-inset', `${barInsetPx}px`);
 
     if (spriteRenderer && cfg.pet) {
       spriteRenderer.setCustomSpriteUrl(cfg.pet.spritePath || '');
@@ -610,48 +899,34 @@
     }
 
     const effectiveBar = activeCheckIn ? activeCheckIn.barType : selectedBar;
-    poolBadgeEl.textContent = (pool && pool.label) || getActivePoolId();
+    const activeBarData = pace ? (effectiveBar === 'weekly' ? pace.weekly : pace.fiveHour) : null;
 
     const overtimeState = getActiveOvertimeState();
     const strikeActive = Boolean(overtimeState && overtimeState.strike && overtimeState.strike.active);
+    let isOvertimeBadge = false;
+    let isStatusVisible = false;
+
     if (strikeActive) {
       statusPillEl.hidden = false;
       statusPillEl.setAttribute('data-tone', 'overtime');
       statusPillEl.textContent = `罢工中 (${(overtimeState.strike && overtimeState.strike.clicks) || 0}/4)`;
+      isStatusVisible = true;
     } else if (pace && pace.overtimeActive) {
       statusPillEl.hidden = false;
       statusPillEl.setAttribute('data-tone', 'overtime');
       statusPillEl.textContent = '加班中';
+      isOvertimeBadge = true;
+      isStatusVisible = true;
     } else if (pace && pace.isCalibrating) {
       statusPillEl.hidden = false;
       statusPillEl.setAttribute('data-tone', 'warn');
       statusPillEl.textContent = '校准中';
+      isStatusVisible = true;
     } else {
       statusPillEl.hidden = true;
     }
 
-    // 刷新按钮冷却状态
-    const cd = state && state.cooldown;
-    if (cd && cd.inCooldown && cd.remainingMs > 0) {
-      refreshBtnEl.disabled = true;
-      refreshBtnEl.textContent = `↺ ${Math.ceil(cd.remainingMs / 1000)}s`;
-    } else {
-      refreshBtnEl.disabled = false;
-      refreshBtnEl.textContent = '↺ 刷新';
-    }
-
-    applyBarUi(
-      barWeekUi,
-      pace ? pace.weekly : null,
-      effectiveBar === 'weekly',
-      activeCheckIn && activeCheckIn.barType === 'weekly' ? activeCheckIn : null
-    );
-    applyBarUi(
-      bar5hUi,
-      pace ? pace.fiveHour : null,
-      effectiveBar === '5h',
-      activeCheckIn && activeCheckIn.barType === '5h' ? activeCheckIn : null
-    );
+    applyActiveBarUi(effectiveBar, activeBarData, activeCheckIn, nowMs);
 
     // 首次进入待打卡 / 罢工提醒 / 自动打卡
     if (activeCheckIn && !announcedCheckInIds.has(activeCheckIn.id)) {
@@ -709,8 +984,8 @@
     let petX;
     let petY;
     if (dragState) {
-      petX = pctToStageX(dragState.currentPct, dragState.event.barType, false);
-      petY = getTrackMetrics(dragState.event.barType).centerY;
+      petX = pctToStageX(dragState.currentPct);
+      petY = getTrackMetrics().petY;
     } else if (transitionAnim && transitionAnim.active) {
       const elapsed = nowMs - transitionAnim.startMs;
       const t = Math.min(1, Math.max(0, elapsed / transitionAnim.durationMs));
@@ -730,6 +1005,17 @@
 
     petHitEl.style.left = `${Math.round(petX)}px`;
     petHitEl.style.top = `${Math.round(petY)}px`;
+
+    const petSize = getPetSizePx();
+    updatePctLabelVisibility({ barData: activeBarData, petX, petSize });
+    updatePetOverlapState({
+      petX,
+      petSize,
+      barType: effectiveBar,
+      isOvertimeBadge,
+      isStatusVisible,
+      nowMs,
+    });
 
     // 若靠近边缘，动态微调气泡偏移防止溢出
     if (petX < 120) {
@@ -755,11 +1041,12 @@
   function runAutoCheckInSequence(evt, pool, pace) {
     setExpanded(true);
     const barType = evt.barType === 'weekly' ? 'weekly' : '5h';
+    selectedBar = barType;
     const bar = pace ? (barType === 'weekly' ? pace.weekly : pace.fiveHour) : null;
     const targetPct = bar && bar.geometry ? bar.geometry.checkInTargetPct : 100;
-    const fromX = parseFloat(petHitEl.style.left) || pctToStageX(50, barType, false);
-    const toY = getTrackMetrics(barType).centerY;
-    const toFullX = pctToStageX(targetPct, barType, false);
+    const fromX = parseFloat(petHitEl.style.left) || pctToStageX(50);
+    const toY = getTrackMetrics().petY;
+    const toFullX = pctToStageX(targetPct);
 
     renderBubbleByCategory(barType === 'weekly' ? 'weeklyResetPrompt' : 'fiveHourResetPrompt', {
       pool,
@@ -852,14 +1139,18 @@
 
   function switchBar(targetBar) {
     const nextBar = targetBar === 'weekly' ? 'weekly' : '5h';
-    const prevX = parseFloat(petHitEl.style.left) || getPetTargetPosition({
-      pace: computeCurrentPace().pace,
-      activeBar: selectedBar,
-    }).x;
-    const prevY = parseFloat(petHitEl.style.top) || (expanded ? getTrackMetrics(selectedBar).centerY : 0);
+    const currentPace = computeCurrentPace().pace;
+    const prevX =
+      parseFloat(petHitEl.style.left) ||
+      getPetTargetPosition({
+        pace: currentPace,
+        activeBar: selectedBar,
+      }).x;
+    const prevY = Number.isFinite(parseFloat(petHitEl.style.top))
+      ? parseFloat(petHitEl.style.top)
+      : getTrackMetrics().petY;
 
     selectedBar = nextBar;
-    setExpanded(true);
 
     const { pool, pace } = computeCurrentPace();
     const nextPos = getPetTargetPosition({ pace, activeBar: nextBar });
@@ -869,7 +1160,7 @@
       toX: nextPos.x,
       toY: nextPos.y,
       onComplete: () => {
-        scheduleAutoHide();
+        if (expanded) scheduleAutoHide();
       },
     });
 
@@ -892,6 +1183,44 @@
     renderBubbleByCategory(cat, { pool, pace, activeBar: selectedBar, tone });
   }
 
+  function cancelLongPress({ keepSuppress = false } = {}) {
+    clearTimeout(longPressVisualTimer);
+    clearTimeout(longPressTimer);
+    longPressVisualTimer = 0;
+    longPressTimer = 0;
+    petHitEl.setAttribute('data-longpress', '0');
+    if (longPressState && longPressState.triggered && keepSuppress) {
+      suppressClickUntilMs = Date.now() + 300;
+    }
+    longPressState = null;
+  }
+
+  function triggerLongPressRefresh() {
+    if (!longPressState || destroyed) return;
+    longPressState.triggered = true;
+    suppressClickUntilMs = Date.now() + 300;
+    clearTimeout(clickDebounceTimer);
+    clickDebounceTimer = 0;
+    clearTimeout(longPressVisualTimer);
+    longPressVisualTimer = 0;
+    longPressTimer = 0;
+    petHitEl.setAttribute('data-longpress', '0');
+
+    const cd = state && state.cooldown;
+    if (cd && cd.inCooldown && cd.remainingMs > 0) {
+      triggerShake();
+      showBubble(`刷新冷却中，${Math.ceil(cd.remainingMs / 1000)}s 后再试喔~`, {
+        tone: 'normal',
+        autoCloseSec: 3,
+      });
+      return;
+    }
+
+    requestRefresh(true);
+    triggerShake();
+    showBubble('正在刷新额度~', { tone: 'normal', autoCloseSec: 2.5 });
+  }
+
   // 事件绑定：热区悬停展开与自动隐藏
   function onEnterHotspot() {
     hoverInside = true;
@@ -907,6 +1236,7 @@
   function onLeaveHotspot() {
     hoverInside = false;
     clearTimeout(hoverExpandTimer);
+    cancelLongPress({ keepSuppress: true });
     scheduleAutoHide();
   }
 
@@ -926,42 +1256,74 @@
     scheduleBubbleAutoClose();
   });
 
-  // 打卡拖拽与点击手势路由
-  let suppressNextClick = false;
+  // 打卡拖拽、长按 1s 刷新与点击/双击手势路由
+  let suppressClickUntilMs = 0;
 
   petHitEl.addEventListener('pointerdown', (evt) => {
     if (evt && evt.button !== undefined && evt.button !== 0) return;
+    if (evt && evt.target && bubbleEl.contains && bubbleEl.contains(evt.target)) return;
+
     const queue = getActiveCheckInQueue();
     const activeCheckIn = queue[0];
-    if (!activeCheckIn) return;
+    if (activeCheckIn) {
+      cancelLongPress();
+      evt.preventDefault?.();
+      const startX = Number(evt.clientX || 0);
+      const initialPct = stageXToPct(parseFloat(petHitEl.style.left) || 0);
+      dragState = {
+        pointerId: evt.pointerId,
+        startX,
+        moved: false,
+        currentPct: initialPct,
+        event: activeCheckIn,
+      };
+      try {
+        petHitEl.setPointerCapture && evt.pointerId !== undefined && petHitEl.setPointerCapture(evt.pointerId);
+      } catch {}
+      updateView();
+      return;
+    }
 
-    evt.preventDefault?.();
-    const startX = Number(evt.clientX || 0);
-    const initialPct = stageXToPct(parseFloat(petHitEl.style.left) || 0, activeCheckIn.barType);
-    dragState = {
-      pointerId: evt.pointerId,
-      startX,
-      moved: false,
-      currentPct: initialPct,
-      event: activeCheckIn,
+    // 非打卡态：启动长按 1s 刷新计时
+    cancelLongPress();
+    longPressState = {
+      pointerId: evt && evt.pointerId,
+      startX: Number((evt && evt.clientX) || 0),
+      startY: Number((evt && evt.clientY) || 0),
+      startMs: Date.now(),
+      triggered: false,
     };
-    try {
-      petHitEl.setPointerCapture && evt.pointerId !== undefined && petHitEl.setPointerCapture(evt.pointerId);
-    } catch {}
-    updateView();
+    longPressVisualTimer = setTimeout(() => {
+      if (longPressState && !longPressState.triggered && !dragState) {
+        petHitEl.setAttribute('data-longpress', '1');
+      }
+    }, LONG_PRESS_VISUAL_DELAY_MS);
+    longPressTimer = setTimeout(() => {
+      triggerLongPressRefresh();
+    }, LONG_PRESS_REFRESH_MS);
   });
 
   petHitEl.addEventListener('pointermove', (evt) => {
-    if (!dragState) return;
-    const dx = Number(evt.clientX || 0) - dragState.startX;
-    if (Math.abs(dx) > 3) dragState.moved = true;
-    let stageLeft = 0;
-    try {
-      stageLeft = stageEl.getBoundingClientRect().left;
-    } catch {}
-    const relX = Number(evt.clientX || 0) - stageLeft;
-    dragState.currentPct = stageXToPct(relX, dragState.event.barType);
-    updateView();
+    if (dragState) {
+      const dx = Number(evt.clientX || 0) - dragState.startX;
+      if (Math.abs(dx) > 3) dragState.moved = true;
+      let stageLeft = 0;
+      try {
+        stageLeft = stageEl.getBoundingClientRect().left;
+      } catch {}
+      const relX = Number(evt.clientX || 0) - stageLeft;
+      dragState.currentPct = stageXToPct(relX);
+      updateView();
+      return;
+    }
+
+    if (longPressState && !longPressState.triggered) {
+      const dx = Number((evt && evt.clientX) || 0) - longPressState.startX;
+      const dy = Number((evt && evt.clientY) || 0) - longPressState.startY;
+      if (Math.hypot(dx, dy) > LONG_PRESS_MOVE_TOLERANCE_PX) {
+        cancelLongPress();
+      }
+    }
   });
 
   function finishCheckInDrag() {
@@ -969,13 +1331,13 @@
     const finished = dragState;
     dragState = null;
     if (finished.moved) {
-      suppressNextClick = true;
+      suppressClickUntilMs = Date.now() + 300;
     }
 
     const { pool, pace } = computeCurrentPace();
     const bar = pace ? (finished.event.barType === 'weekly' ? pace.weekly : pace.fiveHour) : null;
     const targetPct = bar && bar.geometry ? bar.geometry.checkInTargetPct : 100;
-    const trackW = Math.max(100, getTrackMetrics(finished.event.barType).width);
+    const trackW = Math.max(100, getTrackMetrics().width);
     const tolerance = Math.max(5, (16 / trackW) * 100);
     const matched = Engine
       ? Engine.evaluateCheckInDrop({ currentPct: finished.currentPct, targetPct, tolerancePct: tolerance }).matched
@@ -988,9 +1350,13 @@
         finished.event.barType === 'weekly' ? 'weeklyResetAction' : 'fiveHourResetAction',
         { pool, pace, activeBar: finished.event.barType, tone: 'checkin' }
       );
-      const fromX = pctToStageX(finished.currentPct, finished.event.barType, false);
-      const fromY = getTrackMetrics(finished.event.barType).centerY;
-      const destPos = getPetTargetPosition({ pace, activeBar: selectedBar, checkInEvent: getActiveCheckInQueue()[0] || null });
+      const fromX = pctToStageX(finished.currentPct);
+      const fromY = getTrackMetrics().petY;
+      const destPos = getPetTargetPosition({
+        pace,
+        activeBar: selectedBar,
+        checkInEvent: getActiveCheckInQueue()[0] || null,
+      });
       startTransitionRun({
         fromX,
         fromY,
@@ -1002,17 +1368,28 @@
     updateView();
   }
 
-  petHitEl.addEventListener('pointerup', finishCheckInDrag);
+  petHitEl.addEventListener('pointerup', () => {
+    if (dragState) {
+      finishCheckInDrag();
+      return;
+    }
+    cancelLongPress({ keepSuppress: true });
+  });
+
   petHitEl.addEventListener('pointercancel', () => {
-    dragState = null;
-    updateView();
+    cancelLongPress({ keepSuppress: true });
+    if (dragState) {
+      dragState = null;
+      updateView();
+    }
   });
 
   petHitEl.addEventListener('click', (evt) => {
-    if (suppressNextClick) {
-      suppressNextClick = false;
+    if (suppressClickUntilMs > Date.now()) {
+      suppressClickUntilMs = 0;
       return;
     }
+    suppressClickUntilMs = 0;
     if (evt && evt.target && bubbleEl.contains && bubbleEl.contains(evt.target)) {
       return;
     }
@@ -1030,6 +1407,7 @@
     const overtimeState = getActiveOvertimeState();
     if (overtimeState && overtimeState.strike && overtimeState.strike.active) {
       clearTimeout(clickDebounceTimer);
+      clickDebounceTimer = 0;
       handleStrikePetClick();
       return;
     }
@@ -1047,16 +1425,6 @@
     }, 230);
   });
 
-  bar5hUi.row.addEventListener('click', () => {
-    if (selectedBar !== '5h') switchBar('5h');
-  });
-  barWeekUi.row.addEventListener('click', () => {
-    if (selectedBar !== 'weekly') switchBar('weekly');
-  });
-  refreshBtnEl.addEventListener('click', () => {
-    requestRefresh(true);
-  });
-
   function onDocumentPointerDown(evt) {
     if (!activeBubble.open) return;
     try {
@@ -1070,6 +1438,7 @@
     paused = Boolean(document.hidden || !windowFocused);
     stageEl.setAttribute('data-paused', paused ? '1' : '0');
     if (paused) {
+      cancelLongPress();
       stopAnimationLoop();
     } else {
       updateView();
@@ -1104,12 +1473,15 @@
     animRafId = 0;
     if (destroyed || paused) return;
     const now = typeof ts === 'number' && ts > 0 ? ts : Date.now();
+    const hasHighFreqAnim = Boolean(
+      (transitionAnim && transitionAnim.active) || (pctCounterAnim && pctCounterAnim.active)
+    );
     if (now - lastFrameAtMs >= 160) {
       lastFrameAtMs = now;
       spriteFrameIdx = (spriteFrameIdx + 1) % 4;
-      updateView();
-    } else if (transitionAnim && transitionAnim.active) {
-      updateView();
+      updateView(Date.now());
+    } else if (hasHighFreqAnim) {
+      updateView(Date.now());
     }
     if (typeof G.requestAnimationFrame === 'function') {
       animRafId = G.requestAnimationFrame(stepAnimation);
@@ -1174,6 +1546,7 @@
     }
 
     anchorBoxWidth = Math.max(180, Math.round(found.rect.width));
+    barInsetPx = readAnchorBarInset(hostAnchorEl);
     if (getConfig().enabled !== false) {
       rootEl.style.display = 'block';
     }
@@ -1331,6 +1704,18 @@
     return sendBridge('turn_completed', {});
   }
 
+  function getPetOverlapState() {
+    return { ...petOverlapState };
+  }
+
+  function onPetOverlapChange(callback) {
+    if (typeof callback !== 'function') return () => {};
+    petOverlapListeners.add(callback);
+    return () => {
+      petOverlapListeners.delete(callback);
+    };
+  }
+
   function getDiagnostics() {
     const { pace } = computeCurrentPace();
     return {
@@ -1344,6 +1729,12 @@
       paused,
       theme: lastTheme,
       petState: petHitEl.getAttribute('data-pet-state') || 'idle',
+      petX: parseFloat(petHitEl.style.left) || 0,
+      petY: parseFloat(petHitEl.style.top) || 0,
+      petOverlap: getPetOverlapState(),
+      pctText: pctLabelEl.textContent,
+      pctVisible: pctLabelEl.getAttribute('data-visible') === '1',
+      titleText: activeTitleEl.textContent,
       bubbleOpen: activeBubble.open,
       bubbleText: activeBubble.text,
       checkInCount: getActiveCheckInQueue().length,
@@ -1357,11 +1748,17 @@
     if (destroyed) return;
     destroyed = true;
     clearHoverAndHideTimers();
+    cancelLongPress();
     clearTimeout(bubbleTimer);
     clearTimeout(clickDebounceTimer);
     clearTimeout(modelDebounceTimer);
     clearTimeout(turnDebounceTimer);
     clearTimeout(shakeTimer);
+    for (const tid of titleCleanupTimers) {
+      clearTimeout(tid);
+    }
+    titleCleanupTimers.clear();
+    petOverlapListeners.clear();
     stopAnimationLoop();
 
     if (geometryRafId) {
@@ -1415,6 +1812,8 @@
     switchBar,
     showBubble,
     hideBubble,
+    getPetOverlapState,
+    onPetOverlapChange,
     getDiagnostics,
     teardown,
   };
