@@ -10,6 +10,7 @@ import {
   WINDOW_GLOBAL_KEY,
 } from '../shared/constants.mjs';
 import { redactSecretText } from '../shared/fs-safe.mjs';
+import { bundleRendererSource } from './bundle.mjs';
 import * as defaultPortDiscovery from './port-discovery.mjs';
 import { CdpSession, getBrowserWsUrl, listEligibleTargets, redactSensitiveUrl } from './transport.mjs';
 
@@ -68,6 +69,16 @@ export function createCdpInjector({
   let lastBridgeAtMs = 0;
 
   function loadClientSource() {
+    const rendererDir = path.dirname(path.resolve(clientScriptPath));
+    const hasModularRenderer = fs.existsSync(path.join(rendererDir, 'pet-sprite.js'));
+    if (hasModularRenderer) {
+      const pluginRoot = path.resolve(rendererDir, '..');
+      const bundled = bundleRendererSource({ pluginRoot, clientScriptPath });
+      return {
+        source: bundled.source,
+        bundleHash: bundled.bundleHash,
+      };
+    }
     const source = fs.readFileSync(clientScriptPath, 'utf8');
     return {
       source,

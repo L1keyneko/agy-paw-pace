@@ -12,6 +12,7 @@
     "start": "node sidecars/paw-pace/main.mjs",
     "status": "node sidecars/paw-pace/main.mjs --status",
     "deploy:dry": "node scripts/setup.mjs --install --dry-run",
-    "deploy": "node scripts/setup.mjs --install"
+    "deploy": "node scripts/setup.mjs --install",
+    "preview:build": "node scripts/build-preview.mjs"
   }
 }

@@ -1,0 +1,395 @@
+#!/usr/bin/env node
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DEFAULT_CONFIG, PLUGIN_VERSION } from '../src/shared/constants.mjs';
+import { bundleRendererSource } from '../src/cdp/bundle.mjs';
+import { buildInjectionScript } from '../src/cdp/injector.mjs';
+
+function resolveDefaultPluginRoot() {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  return path.resolve(here, '..');
+}
+
+export function buildPreviewHtml({ pluginRoot = resolveDefaultPluginRoot() } = {}) {
+  const bundled = bundleRendererSource({ pluginRoot });
+  const now = Date.now();
+  const initialState = {
+    plugin: 'agy-paw-pace',
+    version: PLUGIN_VERSION,
+    activePoolId: 'gemini',
+    config: {
+      ...DEFAULT_CONFIG,
+      sleep: { enabled: true, start: '00:00', end: '08:00' },
+    },
+    calibration: {
+      schemaVersion: 1,
+      pools: {
+        gemini: { status: 'calibrated', k: 4.2, sampleCount: 12, sumDeltaWeekPct: 3.1 },
+        claude: { status: 'calibrating', k: null, sampleCount: 1, sumDeltaWeekPct: 0.2 },
+      },
+    },
+    quota: {
+      source: 'preview_mock',
+      fetchedAtMs: now,
+      pools: [],
+      poolsById: {
+        gemini: {
+          poolId: 'gemini',
+          label: 'Google Gemini',
+          fiveHour: { remainingPct: 48, resetMs: now + 3 * 3_600_000, unactivated: false, disabled: false },
+          weekly: { remainingPct: 62, resetMs: now + 4 * 86_400_000, disabled: false },
+        },
+        claude: {
+          poolId: 'claude',
+          label: 'Anthropic Claude',
+          fiveHour: { remainingPct: 86, resetMs: now + 4 * 3_600_000, unactivated: false, disabled: false },
+          weekly: { remainingPct: 74, resetMs: now + 5 * 86_400_000, disabled: false },
+        },
+      },
+    },
+    anchorsByPool: {},
+    overtimeState: { overtime: null, exemptHistory: [], strike: null },
+    strikeNoticeId: '',
+    checkInQueue: [],
+    autoCheckInEvents: [],
+    cooldown: { inCooldown: false, remainingMs: 0 },
+  };
+
+  const bootScript = buildInjectionScript({
+    clientSource: bundled.source,
+    version: PLUGIN_VERSION,
+    bundleHash: bundled.bundleHash,
+    initialState,
+  });
+
+  // 转义 script 内嵌闭合标签防止 HTML 截断
+  const safeScript = bootScript.replace(/<\/script/gi, '<\\/script');
+
+  return `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>agy-paw-pace M3 本地交互预览</title>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+      background: #0B1020;
+      color: #E2E8F0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 24px 20px 36px;
+      box-sizing: border-box;
+      transition: background-color 180ms ease, color 180ms ease;
+    }
+    body.light-theme {
+      background: #F1F5F9;
+      color: #0F172A;
+    }
+    .controls {
+      width: min(820px, 100%);
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 14px;
+      padding: 14px 16px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 10px 14px;
+      font-size: 12px;
+    }
+    body.light-theme .controls {
+      background: rgba(255, 255, 255, 0.9);
+      border-color: rgba(15, 23, 42, 0.12);
+    }
+    .ctrl-group { display: flex; flex-direction: column; gap: 5px; }
+    .ctrl-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    button, select {
+      padding: 4px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      background: rgba(51, 65, 85, 0.45);
+      color: inherit;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    body.light-theme button, body.light-theme select {
+      background: #E2E8F0;
+    }
+    button:hover { border-color: #4F8BFF; }
+    .log-box {
+      width: min(820px, 100%);
+      height: 110px;
+      overflow: auto;
+      font-family: ui-monospace, monospace;
+      font-size: 11px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: rgba(0, 0, 0, 0.28);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      box-sizing: border-box;
+    }
+    .chat-box-wrap {
+      width: min(720px, 100%);
+      margin-top: 90px;
+    }
+    [data-testid="agent-input-box"] {
+      border-radius: 14px;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      background: rgba(30, 41, 59, 0.85);
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+    }
+    body.light-theme [data-testid="agent-input-box"] {
+      background: #FFFFFF;
+    }
+    .fake-editor {
+      min-height: 40px;
+      outline: none;
+      font-size: 14px;
+    }
+    .fake-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="controls">
+    <div class="ctrl-group">
+      <strong>外观与方向</strong>
+      <div class="ctrl-row">
+        <button id="btn-theme">切换明/暗主题</button>
+        <button id="btn-dir">方向: standard</button>
+      </div>
+      <div class="ctrl-row">
+        <label>主色 <input id="inp-color" type="color" value="#4F8BFF" /></label>
+        <label>尺寸 <select id="sel-size"><option>24</option><option selected>32</option><option>48</option><option>64</option></select></label>
+      </div>
+    </div>
+
+    <div class="ctrl-group">
+      <strong>池与算法模式</strong>
+      <div class="ctrl-row">
+        <button id="btn-pool">当前池: gemini</button>
+        <button id="btn-mode">5h模式: smart</button>
+      </div>
+      <div class="ctrl-row">
+        <button id="btn-cal">校准态: calibrated</button>
+        <button id="btn-unact">5h激活: 是</button>
+      </div>
+    </div>
+
+    <div class="ctrl-group">
+      <strong>余量调试滑块</strong>
+      <label>5h 实际余量: <span id="lbl-5h">48%</span>
+        <input id="rng-5h" type="range" min="0" max="100" value="48" />
+      </label>
+      <label>周 实际余量: <span id="lbl-wk">62%</span>
+        <input id="rng-wk" type="range" min="0" max="100" value="62" />
+      </label>
+    </div>
+
+    <div class="ctrl-group">
+      <strong>状态机动作测试</strong>
+      <div class="ctrl-row">
+        <button id="btn-strike">触发睡眠罢工 (点宠物4下解锁)</button>
+        <button id="btn-end-ot">结束加班</button>
+      </div>
+      <div class="ctrl-row">
+        <button id="btn-rst-wk">周重置打卡</button>
+        <button id="btn-rst-5h">5h重置打卡</button>
+        <button id="btn-rst-both">同时重置</button>
+        <button id="btn-checkin-mode">打卡模式: 开</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="log-box" id="bridge-log">Bridge 日志将在此显示...</div>
+
+  <div class="chat-box-wrap">
+    <div data-testid="agent-input-box">
+      <div class="fake-editor" contenteditable="true">悬停上方像素猫娘 1s 展开双进度条；单击弹台词，双击切换周/5h；离开 5s 自动回落~</div>
+      <div class="fake-toolbar">
+        <button id="btn-model-chip" type="button">Gemini 4 Neon</button>
+        <button id="btn-expand-now" type="button">强制展开/收起</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const logEl = document.getElementById('bridge-log');
+    function appendLog(msg) {
+      const line = document.createElement('div');
+      line.textContent = '[' + new Date().toLocaleTimeString() + '] ' + msg;
+      logEl.prepend(line);
+    }
+
+    const previewState = ${JSON.stringify(initialState)};
+
+    window.__agyPawPaceBridge = function (raw) {
+      appendLog('bridge -> ' + raw);
+      try {
+        const msg = JSON.parse(raw);
+        if (msg.type === 'checkin_completed') {
+          previewState.checkInQueue = previewState.checkInQueue.filter((e) => e.id !== msg.payload.eventId);
+          window.__AGY_PAW_PACE__.updateState(previewState);
+        } else if (msg.type === 'strike_click') {
+          const eng = window.__AGY_PAW_PACE_ENGINE__;
+          const res = eng.registerStrikeClick({
+            overtimeState: previewState.overtimeState,
+            nowMs: Date.now(),
+            sleepConfig: previewState.config.sleep,
+            exemptMode: 'from_activation',
+          });
+          previewState.overtimeState = res.state;
+          if (res.unlocked) previewState.strikeNoticeId = '';
+          window.__AGY_PAW_PACE__.updateState(previewState);
+        }
+      } catch {}
+    };
+  </script>
+  <script>${safeScript}</script>
+  <script>
+    const api = () => window.__AGY_PAW_PACE__;
+    function sync() { api().updateState(structuredClone(previewState)); }
+
+    document.getElementById('btn-theme').onclick = () => {
+      document.body.classList.toggle('light-theme');
+      sync();
+    };
+    document.getElementById('btn-dir').onclick = (e) => {
+      const next = previewState.config.barDirection === 'standard' ? 'right_aligned' : 'standard';
+      previewState.config.barDirection = next;
+      e.target.textContent = '方向: ' + next;
+      sync();
+    };
+    document.getElementById('inp-color').oninput = (e) => {
+      previewState.config.theme.accentColor = e.target.value;
+      sync();
+    };
+    document.getElementById('sel-size').onchange = (e) => {
+      previewState.config.pet.sizePx = Number(e.target.value);
+      sync();
+    };
+    document.getElementById('btn-pool').onclick = (e) => {
+      previewState.activePoolId = previewState.activePoolId === 'gemini' ? 'claude' : 'gemini';
+      e.target.textContent = '当前池: ' + previewState.activePoolId;
+      sync();
+    };
+    document.getElementById('btn-mode').onclick = (e) => {
+      previewState.config.fiveHourMode = previewState.config.fiveHourMode === 'smart' ? 'independent' : 'smart';
+      e.target.textContent = '5h模式: ' + previewState.config.fiveHourMode;
+      sync();
+    };
+    document.getElementById('btn-cal').onclick = (e) => {
+      const p = previewState.calibration.pools[previewState.activePoolId];
+      if (p.status === 'calibrated') {
+        p.status = 'calibrating'; p.k = null;
+      } else {
+        p.status = 'calibrated'; p.k = 4.2;
+      }
+      e.target.textContent = '校准态: ' + p.status;
+      sync();
+    };
+    document.getElementById('btn-unact').onclick = (e) => {
+      const b = previewState.quota.poolsById[previewState.activePoolId].fiveHour;
+      b.unactivated = !b.unactivated;
+      if (b.unactivated) { b.remainingPct = 100; b.resetMs = 0; }
+      else { b.remainingPct = Number(document.getElementById('rng-5h').value); b.resetMs = Date.now() + 3 * 3600e3; }
+      e.target.textContent = '5h激活: ' + (b.unactivated ? '否' : '是');
+      sync();
+    };
+    document.getElementById('rng-5h').oninput = (e) => {
+      const v = Number(e.target.value);
+      document.getElementById('lbl-5h').textContent = v + '%';
+      const b = previewState.quota.poolsById[previewState.activePoolId].fiveHour;
+      b.unactivated = false;
+      b.resetMs = b.resetMs || (Date.now() + 3 * 3600e3);
+      b.remainingPct = v;
+      sync();
+    };
+    document.getElementById('rng-wk').oninput = (e) => {
+      const v = Number(e.target.value);
+      document.getElementById('lbl-wk').textContent = v + '%';
+      previewState.quota.poolsById[previewState.activePoolId].weekly.remainingPct = v;
+      sync();
+    };
+    document.getElementById('btn-strike').onclick = () => {
+      const now = new Date();
+      const sh = String(now.getHours()).padStart(2, '0');
+      const eh = String((now.getHours() + 2) % 24).padStart(2, '0');
+      previewState.config.sleep = { enabled: true, start: sh + ':00', end: eh + ':00' };
+      const res = window.__AGY_PAW_PACE_ENGINE__.evaluateSleepStrike({
+        overtimeState: previewState.overtimeState,
+        nowMs: Date.now(),
+        sleepConfig: previewState.config.sleep,
+        workDetected: true,
+      });
+      previewState.overtimeState = res.state;
+      previewState.strikeNoticeId = 'preview-' + Date.now();
+      sync();
+    };
+    document.getElementById('btn-end-ot').onclick = () => {
+      previewState.overtimeState = { overtime: null, exemptHistory: [], strike: null };
+      previewState.strikeNoticeId = '';
+      sync();
+    };
+    function triggerReset(types) {
+      const evts = types.map((barType) => ({
+        id: previewState.activePoolId + ':' + barType + ':' + Date.now() + ':' + Math.random(),
+        poolId: previewState.activePoolId,
+        barType,
+        detectedAtMs: Date.now(),
+      }));
+      if (previewState.config.checkInEnabled) {
+        previewState.checkInQueue.push(...evts);
+      } else {
+        previewState.autoCheckInEvents.push(...evts);
+      }
+      sync();
+    }
+    document.getElementById('btn-rst-wk').onclick = () => triggerReset(['weekly']);
+    document.getElementById('btn-rst-5h').onclick = () => triggerReset(['5h']);
+    document.getElementById('btn-rst-both').onclick = () => triggerReset(['weekly', '5h']);
+    document.getElementById('btn-checkin-mode').onclick = (e) => {
+      previewState.config.checkInEnabled = !previewState.config.checkInEnabled;
+      e.target.textContent = '打卡模式: ' + (previewState.config.checkInEnabled ? '开' : '关');
+      sync();
+    };
+    document.getElementById('btn-expand-now').onclick = () => {
+      const diag = api().getDiagnostics();
+      api().setExpanded(!diag.expanded);
+    };
+  </script>
+</body>
+</html>`;
+}
+
+const isMain =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+
+if (isMain) {
+  const argv = process.argv.slice(2);
+  let outPath = path.join(os.tmpdir(), 'paw-pace-preview.html');
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--out' && argv[i + 1]) {
+      outPath = path.resolve(argv[++i]);
+    }
+  }
+  const html = buildPreviewHtml();
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, html, 'utf8');
+  console.log(JSON.stringify({ ok: true, outPath, bytes: Buffer.byteLength(html, 'utf8') }));
+}

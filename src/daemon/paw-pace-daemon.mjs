@@ -8,14 +8,17 @@ import { detectModelPoolFromText } from '../quota/parser.mjs';
 import { createQuotaCollector } from '../quota/collector.mjs';
 import { createCdpInjector } from '../cdp/injector.mjs';
 import {
+  completeActiveCheckIn,
   createEmptyOvertimeState,
   createFiveHourAnchor,
   detectQuotaResets,
+  endOvertimeEarly,
   enqueueCheckIns,
   evaluatePoolPace,
   evaluateSleepStrike,
   reconcileOvertimeState,
   recordQuotaSample,
+  registerStrikeClick,
 } from '../engine/index.mjs';
 import { createLocalHttpServer } from './http-server.mjs';
 
@@ -54,6 +57,9 @@ export function createPawPaceDaemon({
   let cdpInjector = null;
   let signalsRegistered = false;
   let checkInQueue = [];
+  let autoCheckInEvents = [];
+  let strikeNoticeId = '';
+  let selectedBar = '5h';
 
   function processSnapshotUpdate(snapshot, prevSnapshot) {
     if (!snapshot || !Array.isArray(snapshot.pools)) return;
@@ -104,6 +110,12 @@ export function createPawPaceDaemon({
         })
       : reconcileOvertimeState(prevOvertimeState, nowMs, config.sleep);
 
+    if (strikeEval.triggeredFirstTime && strikeEval.state.strike) {
+      strikeNoticeId = `${strikeEval.state.strike.cycleKey}:${strikeEval.state.strike.triggeredAtMs}`;
+    } else if (!strikeEval.state.strike || !strikeEval.state.strike.active) {
+      strikeNoticeId = '';
+    }
+
     if (JSON.stringify(strikeEval.state) !== JSON.stringify(prevOvertimeState)) {
       stateChanged = true;
     }
@@ -151,6 +163,9 @@ export function createPawPaceDaemon({
           checkInEnabled: config.checkInEnabled !== false,
         });
         checkInQueue = enqueued.queue;
+        if (enqueued.autoActions && enqueued.autoActions.length > 0) {
+          autoCheckInEvents = [...autoCheckInEvents, ...enqueued.autoActions].slice(-10);
+        }
       }
     }
 
@@ -173,12 +188,11 @@ export function createPawPaceDaemon({
     },
   });
 
-  function buildPublicState(snapshotOverride = undefined) {
+  function buildPublicState(snapshotOverride = undefined, nowMs = Date.now()) {
     const config = store.getConfig();
     const calibration = store.getCalibration();
     const persistentState = store.getState();
     const quota = snapshotOverride !== undefined ? snapshotOverride : collector.getCachedSnapshot();
-    const nowMs = Date.now();
     const overtimeState = persistentState.overtimeState || createEmptyOvertimeState();
     const anchorsByPool = persistentState.anchorsByPool || {};
 
@@ -203,9 +217,13 @@ export function createPawPaceDaemon({
       config,
       calibration,
       quota,
+      anchorsByPool,
       paceByPool,
       overtimeState,
+      strikeNoticeId,
       checkInQueue: checkInQueue.map((item) => ({ ...item })),
+      autoCheckInEvents: autoCheckInEvents.map((item) => ({ ...item })),
+      selectedBar,
       cooldown: collector.getCooldownStatus({
         accountKey: (quota && quota.accountKey) || 'default',
         windowId: 'main',
@@ -257,6 +275,188 @@ export function createPawPaceDaemon({
           windowId,
         })
         .catch(() => {});
+      return;
+    }
+
+    if (msg.type === 'bar_switched') {
+      if (msg.payload && (msg.payload.barType === '5h' || msg.payload.barType === 'weekly')) {
+        selectedBar = msg.payload.barType;
+      }
+      return;
+    }
+
+    if (msg.type === 'checkin_completed') {
+      const completedRes = completeActiveCheckIn(checkInQueue, msg.payload?.eventId || null);
+      checkInQueue = completedRes.queue;
+      if (cdpInjector) {
+        cdpInjector.broadcastState(buildPublicState()).catch(() => {});
+      }
+      return;
+    }
+
+    if (msg.type === 'user_message_sent') {
+      const nowMs = Number(msg.payload?.ts) || Date.now();
+      const cfg = store.getConfig();
+      const prevState = store.getState();
+      const prevOt = prevState.overtimeState || createEmptyOvertimeState();
+      const res = evaluateSleepStrike({
+        overtimeState: prevOt,
+        nowMs,
+        sleepConfig: cfg.sleep,
+        workDetected: true,
+      });
+      if (res.triggeredFirstTime && res.state.strike) {
+        strikeNoticeId = `${res.state.strike.cycleKey}:${res.state.strike.triggeredAtMs}`;
+      }
+      if (JSON.stringify(res.state) !== JSON.stringify(prevOt)) {
+        store.saveState({ overtimeState: res.state });
+        if (cdpInjector) {
+          cdpInjector.broadcastState(buildPublicState()).catch(() => {});
+        }
+      }
+      return;
+    }
+
+    if (msg.type === 'strike_click') {
+      const nowMs = Number(msg.payload?.ts) || Date.now();
+      const cfg = store.getConfig();
+      const st = store.getState();
+      const calDoc = store.getCalibration();
+      const snapshot = collector.getCachedSnapshot();
+      const prevOt = st.overtimeState || createEmptyOvertimeState();
+      const anchorsByPool = { ...(st.anchorsByPool || {}) };
+      const currentVirtualWeekByPool = {};
+      const currentVirtual5hByPool = {};
+
+      if (snapshot && Array.isArray(snapshot.pools)) {
+        for (const pool of snapshot.pools) {
+          const pace = evaluatePoolPace({
+            pool,
+            calibrationPool: calDoc.pools ? calDoc.pools[pool.poolId] : null,
+            config: cfg,
+            overtimeState: prevOt,
+            fiveHourAnchor: anchorsByPool[pool.poolId] || null,
+            nowMs,
+          });
+          if (pace.weekly.valid && pace.weekly.resetMs > 0) {
+            currentVirtualWeekByPool[pool.poolId] = {
+              weekResetMs: pace.weekly.resetMs,
+              virtualPct: pace.weekly.virtualPct,
+            };
+          }
+          if (pace.fiveHour.activated) {
+            currentVirtual5hByPool[pool.poolId] = pace.fiveHour.virtualPct;
+          }
+        }
+      }
+
+      const clickRes = registerStrikeClick({
+        overtimeState: prevOt,
+        nowMs,
+        sleepConfig: cfg.sleep,
+        exemptMode: cfg.overtimeExemptMode || 'from_activation',
+        currentVirtualWeekByPool,
+      });
+
+      if (clickRes.intercepted) {
+        if (clickRes.unlocked) {
+          strikeNoticeId = '';
+          if (snapshot && Array.isArray(snapshot.pools)) {
+            for (const pool of snapshot.pools) {
+              if (!pool.fiveHour || pool.fiveHour.unactivated || !pool.fiveHour.resetMs) continue;
+              const poolCal = calDoc.pools && calDoc.pools[pool.poolId];
+              const isCalibrated = Boolean(poolCal && poolCal.status === 'calibrated' && poolCal.k > 0);
+              const kPool = isCalibrated ? poolCal.k : null;
+              if ((cfg.overtimeExemptMode || 'from_activation') === 'from_activation') {
+                anchorsByPool[pool.poolId] = createFiveHourAnchor({
+                  fiveHourBucket: pool.fiveHour,
+                  weeklyBucket: pool.weekly,
+                  nowMs,
+                  kPool,
+                  isCalibrated,
+                  fromOvertime: true,
+                  startVirtualPct: currentVirtual5hByPool[pool.poolId],
+                });
+              } else {
+                anchorsByPool[pool.poolId] = createFiveHourAnchor({
+                  fiveHourBucket: pool.fiveHour,
+                  weeklyBucket: pool.weekly,
+                  nowMs,
+                  kPool,
+                  isCalibrated,
+                });
+              }
+            }
+          }
+        }
+        store.saveState({ overtimeState: clickRes.state, anchorsByPool });
+        if (cdpInjector) {
+          cdpInjector.broadcastState(buildPublicState()).catch(() => {});
+        }
+      }
+      return;
+    }
+
+    if (msg.type === 'end_overtime') {
+      const nowMs = Number(msg.payload?.ts) || Date.now();
+      const cfg = store.getConfig();
+      const st = store.getState();
+      const calDoc = store.getCalibration();
+      const snapshot = collector.getCachedSnapshot();
+      const prevOt = st.overtimeState || createEmptyOvertimeState();
+      const anchorsByPool = { ...(st.anchorsByPool || {}) };
+      const currentVirtualWeekByPool = {};
+      const currentVirtual5hByPool = {};
+
+      if (snapshot && Array.isArray(snapshot.pools)) {
+        for (const pool of snapshot.pools) {
+          const pace = evaluatePoolPace({
+            pool,
+            calibrationPool: calDoc.pools ? calDoc.pools[pool.poolId] : null,
+            config: cfg,
+            overtimeState: prevOt,
+            fiveHourAnchor: anchorsByPool[pool.poolId] || null,
+            nowMs,
+          });
+          if (pace.weekly.valid && pace.weekly.resetMs > 0) {
+            currentVirtualWeekByPool[pool.poolId] = {
+              weekResetMs: pace.weekly.resetMs,
+              virtualPct: pace.weekly.virtualPct,
+            };
+          }
+          if (pace.fiveHour.activated) {
+            currentVirtual5hByPool[pool.poolId] = pace.fiveHour.virtualPct;
+          }
+        }
+      }
+
+      const endRes = endOvertimeEarly({
+        overtimeState: prevOt,
+        nowMs,
+        currentVirtualWeekByPool,
+      });
+      if (endRes.ended) {
+        if (prevOt.overtime && prevOt.overtime.mode === 'from_activation' && snapshot && Array.isArray(snapshot.pools)) {
+          for (const pool of snapshot.pools) {
+            if (!pool.fiveHour || pool.fiveHour.unactivated || !pool.fiveHour.resetMs) continue;
+            const poolCal = calDoc.pools && calDoc.pools[pool.poolId];
+            const isCalibrated = Boolean(poolCal && poolCal.status === 'calibrated' && poolCal.k > 0);
+            anchorsByPool[pool.poolId] = createFiveHourAnchor({
+              fiveHourBucket: pool.fiveHour,
+              weeklyBucket: pool.weekly,
+              nowMs,
+              kPool: isCalibrated ? poolCal.k : null,
+              isCalibrated,
+              fromOvertime: true,
+              startVirtualPct: currentVirtual5hByPool[pool.poolId],
+            });
+          }
+        }
+        store.saveState({ overtimeState: endRes.state, anchorsByPool });
+        if (cdpInjector) {
+          cdpInjector.broadcastState(buildPublicState()).catch(() => {});
+        }
+      }
     }
   }
 
@@ -424,7 +624,8 @@ export function createPawPaceDaemon({
     stop,
     runOnce,
     getStatus,
-    getState: () => buildPublicState(),
+    getState: (nowMs) => buildPublicState(undefined, nowMs),
+    handleBridgeMessage,
     collector,
     store,
   };
