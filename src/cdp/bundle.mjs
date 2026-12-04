@@ -16,6 +16,7 @@ const RENDERER_MODULE_FILES = [
   'bubble-engine.js',
   'pet-sprite.js',
   'overlay-styles.js',
+  'settings-panel.js',
   'paw-pace-client.js',
 ];
 

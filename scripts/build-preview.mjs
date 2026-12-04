@@ -212,9 +212,12 @@ export function buildPreviewHtml({ pluginRoot = resolveDefaultPluginRoot() } = {
         <button id="btn-rst-5h">5h重置打卡</button>
         <button id="btn-rst-both">同时重置</button>
         <button id="btn-checkin-mode">打卡模式: 开</button>
+        <button id="btn-toggle-settings">模拟 Settings 弹窗</button>
       </div>
     </div>
   </div>
+
+  <div id="mock-settings-host"></div>
 
   <div class="log-box" id="bridge-log">Bridge 日志将在此显示...</div>
 
@@ -255,6 +258,27 @@ export function buildPreviewHtml({ pluginRoot = resolveDefaultPluginRoot() } = {
           });
           previewState.overtimeState = res.state;
           if (res.unlocked) previewState.strikeNoticeId = '';
+          window.__AGY_PAW_PACE__.updateState(previewState);
+        } else if (msg.type === 'update_config') {
+          const p = (msg.payload && msg.payload.patch) || {};
+          for (const [k, v] of Object.entries(p)) {
+            if (v && typeof v === 'object' && !Array.isArray(v) && previewState.config[k]) {
+              previewState.config[k] = { ...previewState.config[k], ...v };
+            } else {
+              previewState.config[k] = v;
+            }
+          }
+          window.__AGY_PAW_PACE__.updateState(previewState);
+        } else if (msg.type === 'reset_calibration') {
+          const pid = msg.payload && msg.payload.poolId;
+          if (pid) previewState.calibration.pools[pid] = { status: 'calibrating', k: null, sampleCount: 0, sumDeltaWeekPct: 0 };
+          else previewState.calibration.pools = {};
+          window.__AGY_PAW_PACE__.updateState(previewState);
+        } else if (msg.type === 'check_update') {
+          previewState.updateState = { ok: true, hasUpdate: true, latestVersion: '0.2.0', notes: '模拟检测到新版本 0.2.0（M4 Preview）' };
+          window.__AGY_PAW_PACE__.updateState(previewState);
+        } else if (msg.type === 'guard_shortcuts') {
+          previewState.shortcutStatus = { ok: true, dryRun: Boolean(msg.payload && msg.payload.dryRun), scanned: 3, matched: 1, alreadyOk: ['Desktop/Antigravity.lnk'], patched: [] };
           window.__AGY_PAW_PACE__.updateState(previewState);
         }
       } catch {}
@@ -371,6 +395,27 @@ export function buildPreviewHtml({ pluginRoot = resolveDefaultPluginRoot() } = {
     document.getElementById('btn-expand-now').onclick = () => {
       const diag = api().getDiagnostics();
       api().setExpanded(!diag.expanded);
+    };
+    document.getElementById('btn-toggle-settings').onclick = () => {
+      const host = document.getElementById('mock-settings-host');
+      if (host.firstChild) {
+        host.textContent = '';
+        return;
+      }
+      const dlg = document.createElement('div');
+      dlg.setAttribute('role', 'dialog');
+      dlg.style.cssText = 'width:min(820px,100%);margin:12px auto;border-radius:12px;border:1px solid rgba(148,163,184,0.28);padding:12px;background:rgba(15,23,42,0.85);';
+      const inner = document.createElement('div');
+      inner.className = 'p-6 space-y-4';
+      const h2 = document.createElement('h2');
+      h2.textContent = '外观';
+      const sec = document.createElement('div');
+      sec.className = 'space-y-2';
+      sec.textContent = '模拟 Antigravity 原生 Settings 面板';
+      inner.appendChild(h2);
+      inner.appendChild(sec);
+      dlg.appendChild(inner);
+      host.appendChild(dlg);
     };
   </script>
 </body>

@@ -30,6 +30,10 @@
   const BubbleEngine = Mods.bubbleEngine || null;
   const PetSprite = Mods.petSprite || null;
   const OverlayStyles = Mods.overlayStyles || null;
+  const SettingsPanelMod = Mods.settingsPanel || null;
+  let settingsPanel = null;
+  let lastUpdateNoticeVersion = '';
+  let bareLaunchNoticed = false;
 
   let destroyed = false;
   let state = boot.initialState || null;
@@ -664,6 +668,29 @@
       renderBubbleByCategory('strikeTrigger', { pool, pace, activeBar: effectiveBar, tone: 'strike' });
     }
 
+    // 7.A.4 启动后台检查发现新版本时小宠物冒泡提醒一次（不自动覆盖）
+    const updState = state && state.updateState;
+    if (updState && updState.hasUpdate && updState.latestVersion && updState.latestVersion !== lastUpdateNoticeVersion) {
+      lastUpdateNoticeVersion = updState.latestVersion;
+      showBubble(`发现新版本 ${updState.latestVersion}！可在 Settings → Paw Pace 确认更新~`, {
+        tone: 'normal',
+        autoCloseSec: 10,
+      });
+    }
+
+    const bareNotice = state && state.bareLaunchNotice;
+    if (bareNotice && bareNotice.shouldPrompt && !bareLaunchNoticed) {
+      bareLaunchNoticed = true;
+      showBubble(bareNotice.message || '检测到 Antigravity 裸启动，可在设置中修复快捷方式后重启恢复。', {
+        tone: 'checkin',
+        autoCloseSec: 10,
+      });
+    }
+
+    if (settingsPanel) {
+      settingsPanel.sync(state, { theme: lastTheme });
+    }
+
     if (cfg.checkInEnabled === false && state && Array.isArray(state.autoCheckInEvents)) {
       for (let i = 0; i < state.autoCheckInEvents.length; i++) {
         const evt = state.autoCheckInEvents[i];
@@ -1244,6 +1271,7 @@
       mutationObserver = new MutationObserver(() => {
         scheduleGeometrySync();
         scheduleModelAndTurnCheck();
+        if (settingsPanel) settingsPanel.sync(state, { theme: lastTheme });
       });
       mutationObserver.observe(document.body, {
         childList: true,
@@ -1260,6 +1288,10 @@
     document.addEventListener('pointerdown', onDocumentPointerDown, true);
     document.addEventListener('keydown', onDocumentKeyDown, true);
 
+    if (!settingsPanel && SettingsPanelMod && typeof SettingsPanelMod.createSettingsPanel === 'function') {
+      settingsPanel = SettingsPanelMod.createSettingsPanel({ sendBridge });
+      settingsPanel.sync(state, { theme: lastTheme });
+    }
     syncAnchorGeometry();
     scheduleModelAndTurnCheck();
     updateView();
@@ -1359,6 +1391,9 @@
       document.removeEventListener('visibilitychange', onVisibilityOrFocusChange);
       document.removeEventListener('pointerdown', onDocumentPointerDown, true);
       document.removeEventListener('keydown', onDocumentKeyDown, true);
+    } catch {}
+    try {
+      if (settingsPanel) settingsPanel.teardown();
     } catch {}
     try {
       if (rootEl.parentNode) rootEl.parentNode.removeChild(rootEl);

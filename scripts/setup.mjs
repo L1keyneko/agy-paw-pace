@@ -4,6 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PLUGIN_NAME } from '../src/shared/constants.mjs';
+import {
+  PATCHED_SHORTCUTS_FILENAME,
+  guardShortcuts,
+  restorePatchedShortcuts,
+} from '../src/updater/shortcut-guard.mjs';
 
 const CODE_FILES = ['plugin.json', 'package.json'];
 const CODE_DIRS = ['assets', 'sidecars', 'src', 'renderer'];
@@ -169,6 +174,8 @@ function parseSetupArgs(argv) {
     if (a === '--install') opts.action = 'install';
     else if (a === '--uninstall') opts.action = 'uninstall';
     else if (a === '--status') opts.action = 'status';
+    else if (a === '--guard-shortcuts') opts.action = 'guard-shortcuts';
+    else if (a === '--restore-shortcuts') opts.action = 'restore-shortcuts';
     else if (a === '--dry-run') opts.dryRun = true;
     else if (a === '--purge-data') opts.purgeData = true;
     else if (a === '--target' && argv[i + 1]) opts.targetDir = path.resolve(argv[++i]);
@@ -181,6 +188,15 @@ const isMain =
 
 if (isMain) {
   const opts = parseSetupArgs(process.argv.slice(2));
-  const summary = runSetup(opts);
-  console.log(JSON.stringify(summary, null, 2));
+  const patchLogPath = path.join(opts.targetDir, 'data', PATCHED_SHORTCUTS_FILENAME);
+  if (opts.action === 'guard-shortcuts') {
+    const res = await guardShortcuts({ dryRun: opts.dryRun, patchLogPath });
+    console.log(JSON.stringify(res, null, 2));
+  } else if (opts.action === 'restore-shortcuts') {
+    const res = await restorePatchedShortcuts({ dryRun: opts.dryRun, patchLogPath });
+    console.log(JSON.stringify(res, null, 2));
+  } else {
+    const summary = runSetup(opts);
+    console.log(JSON.stringify(summary, null, 2));
+  }
 }

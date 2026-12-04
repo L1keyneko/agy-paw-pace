@@ -108,6 +108,9 @@ export function createLocalHttpServer({
   getState = () => ({}),
   onRefresh = async () => ({ ok: true }),
   onReinject = async () => ({ ok: true }),
+  onUpdateConfig = async () => ({ ok: true }),
+  onCheckUpdate = async () => ({ ok: true }),
+  onApplyUpdate = async () => ({ ok: true }),
   logger,
 } = {}) {
   if (host !== '127.0.0.1') {
@@ -162,7 +165,13 @@ export function createLocalHttpServer({
         return;
       }
 
-      if (pathname === '/api/refresh' || pathname === '/api/reinject') {
+      if (
+        pathname === '/api/refresh' ||
+        pathname === '/api/reinject' ||
+        pathname === '/api/config' ||
+        pathname === '/api/update/check' ||
+        pathname === '/api/update/apply'
+      ) {
         if (method !== 'POST') {
           sendJson(res, 405, { ok: false, error: 'Method not allowed' }, extraHeaders);
           return;
@@ -180,7 +189,22 @@ export function createLocalHttpServer({
           sendJson(res, 200, { ok: true, result }, extraHeaders);
           return;
         }
-        const result = await onReinject(body);
+        if (pathname === '/api/reinject') {
+          const result = await onReinject(body);
+          sendJson(res, 200, { ok: true, result }, extraHeaders);
+          return;
+        }
+        if (pathname === '/api/config') {
+          const result = await onUpdateConfig(body);
+          sendJson(res, 200, { ok: true, result }, extraHeaders);
+          return;
+        }
+        if (pathname === '/api/update/check') {
+          const result = await onCheckUpdate(body);
+          sendJson(res, 200, { ok: true, result }, extraHeaders);
+          return;
+        }
+        const result = await onApplyUpdate(body);
         sendJson(res, 200, { ok: true, result }, extraHeaders);
         return;
       }

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import path from 'node:path';
 import { PLUGIN_NAME, PLUGIN_VERSION } from '../shared/constants.mjs';
 import { readJsonSafeSync, redactSecretText, writeFileAtomicSync } from '../shared/fs-safe.mjs';
 import { createDataStore } from '../store/data-store.mjs';
@@ -16,11 +17,129 @@ import {
   enqueueCheckIns,
   evaluatePoolPace,
   evaluateSleepStrike,
+  parseTimeOfDayMinutes,
   reconcileOvertimeState,
   recordQuotaSample,
   registerStrikeClick,
+  resetAllCalibration,
+  resetPoolCalibration,
 } from '../engine/index.mjs';
+import * as defaultUpdater from '../updater/github-updater.mjs';
+import * as defaultShortcutGuard from '../updater/shortcut-guard.mjs';
 import { createLocalHttpServer } from './http-server.mjs';
+
+function clampNum(val, min, max, fallback) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+/**
+ * 校验并钳位来自前端 Settings 或 HTTP API 的配置补丁。
+ */
+export function sanitizeConfigPatch(rawPatch) {
+  if (!rawPatch || typeof rawPatch !== 'object' || Array.isArray(rawPatch)) return {};
+  const patch = {};
+
+  if (typeof rawPatch.enabled === 'boolean') patch.enabled = rawPatch.enabled;
+  if (rawPatch.defaultBar === '5h' || rawPatch.defaultBar === 'weekly') {
+    patch.defaultBar = rawPatch.defaultBar;
+  }
+  if (rawPatch.autoHideSec !== undefined) {
+    patch.autoHideSec = Math.round(clampNum(rawPatch.autoHideSec, 0, 60, 5));
+  }
+  if (rawPatch.hoverExpandSec !== undefined) {
+    patch.hoverExpandSec = Number(clampNum(rawPatch.hoverExpandSec, 0, 10, 1).toFixed(2));
+  }
+  if (rawPatch.overtimeExemptMode === 'from_activation' || rawPatch.overtimeExemptMode === 'full_night') {
+    patch.overtimeExemptMode = rawPatch.overtimeExemptMode;
+  }
+  if (rawPatch.barDirection === 'standard' || rawPatch.barDirection === 'right_aligned') {
+    patch.barDirection = rawPatch.barDirection;
+  }
+  if (rawPatch.fiveHourMode === 'smart' || rawPatch.fiveHourMode === 'independent') {
+    patch.fiveHourMode = rawPatch.fiveHourMode;
+  }
+  if (typeof rawPatch.checkInEnabled === 'boolean') {
+    patch.checkInEnabled = rawPatch.checkInEnabled;
+  }
+  if (rawPatch.lowQuotaThresholdPct !== undefined) {
+    patch.lowQuotaThresholdPct = Math.round(clampNum(rawPatch.lowQuotaThresholdPct, 1, 50, 10));
+  }
+
+  if (rawPatch.sleep && typeof rawPatch.sleep === 'object') {
+    const sleep = {};
+    if (typeof rawPatch.sleep.enabled === 'boolean') sleep.enabled = rawPatch.sleep.enabled;
+    if (typeof rawPatch.sleep.start === 'string' && parseTimeOfDayMinutes(rawPatch.sleep.start, null) !== null) {
+      sleep.start = rawPatch.sleep.start.trim();
+    }
+    if (typeof rawPatch.sleep.end === 'string' && parseTimeOfDayMinutes(rawPatch.sleep.end, null) !== null) {
+      sleep.end = rawPatch.sleep.end.trim();
+    }
+    if (Object.keys(sleep).length > 0) patch.sleep = sleep;
+  }
+
+  if (rawPatch.theme && typeof rawPatch.theme === 'object') {
+    const theme = {};
+    if (typeof rawPatch.theme.followHostTheme === 'boolean') {
+      theme.followHostTheme = rawPatch.theme.followHostTheme;
+    }
+    if (typeof rawPatch.theme.accentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(rawPatch.theme.accentColor.trim())) {
+      theme.accentColor = rawPatch.theme.accentColor.trim();
+    }
+    if (rawPatch.theme.opacity !== undefined) {
+      theme.opacity = Number(clampNum(rawPatch.theme.opacity, 0.3, 1, 0.88).toFixed(2));
+    }
+    if (Object.keys(theme).length > 0) patch.theme = theme;
+  }
+
+  if (rawPatch.pet && typeof rawPatch.pet === 'object') {
+    const pet = {};
+    if (rawPatch.pet.sizePx !== undefined) {
+      pet.sizePx = Math.round(clampNum(rawPatch.pet.sizePx, 20, 72, 32));
+    }
+    if (typeof rawPatch.pet.spritePath === 'string') {
+      pet.spritePath = rawPatch.pet.spritePath.trim().slice(0, 512);
+    }
+    if (Object.keys(pet).length > 0) patch.pet = pet;
+  }
+
+  if (rawPatch.bubble && typeof rawPatch.bubble === 'object') {
+    const bubble = {};
+    if (rawPatch.bubble.autoCloseSec !== undefined) {
+      bubble.autoCloseSec = Math.round(clampNum(rawPatch.bubble.autoCloseSec, 1, 60, 6));
+    }
+    if (rawPatch.bubble.lines && typeof rawPatch.bubble.lines === 'object') {
+      const lines = {};
+      for (const [k, v] of Object.entries(rawPatch.bubble.lines)) {
+        if (!Array.isArray(v)) continue;
+        const cleaned = v.map((item) => String(item || '').trim().slice(0, 240)).filter(Boolean).slice(0, 20);
+        if (cleaned.length > 0) lines[k] = cleaned;
+      }
+      if (Object.keys(lines).length > 0) bubble.lines = lines;
+    }
+    if (Object.keys(bubble).length > 0) patch.bubble = bubble;
+  }
+
+  if (rawPatch.updater && typeof rawPatch.updater === 'object') {
+    const updater = {};
+    if (typeof rawPatch.updater.autoCheckOnStartup === 'boolean') {
+      updater.autoCheckOnStartup = rawPatch.updater.autoCheckOnStartup;
+    }
+    if (typeof rawPatch.updater.repo === 'string') {
+      const trimmed = rawPatch.updater.repo.trim();
+      if (!trimmed) {
+        updater.repo = '';
+      } else {
+        const parsed = defaultUpdater.parseGitHubRepo(trimmed);
+        if (parsed) updater.repo = parsed.slug;
+      }
+    }
+    if (Object.keys(updater).length > 0) patch.updater = updater;
+  }
+
+  return patch;
+}
 
 function isPidAlive(pid) {
   const num = Number(pid);
@@ -45,6 +164,10 @@ export function createPawPaceDaemon({
   enableCdp = true,
   enableHttp = true,
   lsClient: customLsClient,
+  updater = defaultUpdater,
+  shortcutGuard = defaultShortcutGuard,
+  onRestartRequested = null,
+  autoCheckDelayMs = 3000,
   logger = console,
 } = {}) {
   const store = createDataStore({ pluginRoot, dataDir, env });
@@ -56,10 +179,13 @@ export function createPawPaceDaemon({
   let httpServer = null;
   let cdpInjector = null;
   let signalsRegistered = false;
+  let autoCheckTimer = null;
   let checkInQueue = [];
   let autoCheckInEvents = [];
   let strikeNoticeId = '';
   let selectedBar = '5h';
+  let updateState = null;
+  let shortcutStatus = null;
 
   function processSnapshotUpdate(snapshot, prevSnapshot) {
     if (!snapshot || !Array.isArray(snapshot.pools)) return;
@@ -224,6 +350,9 @@ export function createPawPaceDaemon({
       checkInQueue: checkInQueue.map((item) => ({ ...item })),
       autoCheckInEvents: autoCheckInEvents.map((item) => ({ ...item })),
       selectedBar,
+      deployMode: updater.detectDeployMode(store.getPaths().pluginRoot),
+      updateState,
+      shortcutStatus,
       cooldown: collector.getCooldownStatus({
         accountKey: (quota && quota.accountKey) || 'default',
         windowId: 'main',
@@ -457,7 +586,124 @@ export function createPawPaceDaemon({
           cdpInjector.broadcastState(buildPublicState()).catch(() => {});
         }
       }
+      return;
     }
+
+    if (msg.type === 'update_config') {
+      const sanitized = sanitizeConfigPatch(msg.payload?.patch || msg.payload);
+      if (Object.keys(sanitized).length > 0) {
+        store.saveConfig(sanitized);
+        if (cdpInjector) {
+          cdpInjector.broadcastState(buildPublicState()).catch(() => {});
+        }
+      }
+      return;
+    }
+
+    if (msg.type === 'reset_calibration') {
+      const poolId = String(msg.payload?.poolId || '').trim();
+      const nextCal = poolId
+        ? resetPoolCalibration(store.getCalibration(), poolId)
+        : resetAllCalibration();
+      store.saveCalibration(nextCal);
+      if (cdpInjector) {
+        cdpInjector.broadcastState(buildPublicState()).catch(() => {});
+      }
+      return;
+    }
+
+    if (msg.type === 'check_update') {
+      runCheckUpdate().catch(() => {});
+      return;
+    }
+
+    if (msg.type === 'apply_update') {
+      runApplyUpdate().catch(() => {});
+      return;
+    }
+
+    if (msg.type === 'guard_shortcuts') {
+      runGuardShortcuts({ dryRun: Boolean(msg.payload?.dryRun) }).catch(() => {});
+    }
+  }
+
+  async function runCheckUpdate() {
+    const cfg = store.getConfig();
+    updateState = { ...(updateState || {}), checking: true };
+    if (cdpInjector) {
+      await cdpInjector.broadcastState(buildPublicState()).catch(() => {});
+    }
+    const res = await updater.checkForUpdates({
+      pluginRoot: store.getPaths().pluginRoot,
+      currentVersion: PLUGIN_VERSION,
+      repo: cfg.updater && cfg.updater.repo,
+    });
+    updateState = { ...res, checking: false, applying: false };
+    if (cdpInjector) {
+      await cdpInjector.broadcastState(buildPublicState()).catch(() => {});
+    }
+    return updateState;
+  }
+
+  async function runApplyUpdate() {
+    const cfg = store.getConfig();
+    updateState = { ...(updateState || {}), applying: true };
+    if (cdpInjector) {
+      await cdpInjector.broadcastState(buildPublicState()).catch(() => {});
+    }
+    const res = await updater.applyUpdate({
+      pluginRoot: store.getPaths().pluginRoot,
+      currentVersion: PLUGIN_VERSION,
+      repo: cfg.updater && cfg.updater.repo,
+      checkResult: updateState && updateState.ok ? updateState : null,
+    });
+    if (!res.ok) {
+      updateState = { ...(updateState || {}), ok: false, applying: false, error: res.error };
+      if (cdpInjector) {
+        await cdpInjector.broadcastState(buildPublicState()).catch(() => {});
+      }
+      return res;
+    }
+    updateState = {
+      ok: true,
+      applying: false,
+      checking: false,
+      hasUpdate: false,
+      latestVersion: res.toVersion || PLUGIN_VERSION,
+      lastAppliedMessage:
+        res.changedScope === 'renderer_only'
+          ? `已热更新前端脚本 (${res.toVersion || PLUGIN_VERSION})`
+          : `已更新至 ${res.toVersion || PLUGIN_VERSION}，正在重启 Sidecar...`,
+      checkedAtMs: Date.now(),
+    };
+    if (cdpInjector) {
+      await cdpInjector.broadcastState(buildPublicState()).catch(() => {});
+      if (res.changedScope === 'renderer_only') {
+        await cdpInjector.reinjectAll().catch(() => {});
+      }
+    }
+    if (res.needsRestart) {
+      if (typeof onRestartRequested === 'function') {
+        await onRestartRequested(res);
+      } else {
+        const t = setTimeout(() => {
+          stop({ teardownDom: false }).finally(() => process.exit(0));
+        }, 300);
+        if (t && typeof t.unref === 'function') t.unref();
+      }
+    }
+    return res;
+  }
+
+  async function runGuardShortcuts({ dryRun = false } = {}) {
+    const paths = store.getPaths();
+    const patchLogPath = path.join(paths.dataDir, shortcutGuard.PATCHED_SHORTCUTS_FILENAME || 'patched-shortcuts.json');
+    const res = await shortcutGuard.guardShortcuts({ dryRun, patchLogPath });
+    shortcutStatus = res;
+    if (cdpInjector) {
+      await cdpInjector.broadcastState(buildPublicState()).catch(() => {});
+    }
+    return res;
   }
 
   function acquirePidLock() {
@@ -535,6 +781,14 @@ export function createPawPaceDaemon({
             windowId: String((body && body.windowId) || 'main'),
           }),
         onReinject: async () => (cdpInjector ? cdpInjector.reinjectAll() : []),
+        onUpdateConfig: async (body) => {
+          const sanitized = sanitizeConfigPatch(body);
+          const next = store.saveConfig(sanitized);
+          if (cdpInjector) await cdpInjector.broadcastState(buildPublicState()).catch(() => {});
+          return next;
+        },
+        onCheckUpdate: async () => runCheckUpdate(),
+        onApplyUpdate: async () => runApplyUpdate(),
         logger,
       });
       httpAddr = await httpServer.start();
@@ -554,6 +808,14 @@ export function createPawPaceDaemon({
 
     if (cdpInjector) {
       cdpInjector.start();
+    }
+
+    const startupCfg = store.getConfig();
+    if (startupCfg.updater && startupCfg.updater.autoCheckOnStartup && startupCfg.updater.repo) {
+      autoCheckTimer = setTimeout(() => {
+        if (running) runCheckUpdate().catch(() => {});
+      }, Math.max(0, Number(autoCheckDelayMs) || 3000));
+      if (autoCheckTimer && typeof autoCheckTimer.unref === 'function') autoCheckTimer.unref();
     }
 
     if (registerSignals) {
@@ -584,6 +846,10 @@ export function createPawPaceDaemon({
 
   async function stop({ teardownDom = true } = {}) {
     running = false;
+    if (autoCheckTimer) {
+      clearTimeout(autoCheckTimer);
+      autoCheckTimer = null;
+    }
     if (cdpInjector) {
       await cdpInjector.stop({ teardownDom }).catch(() => {});
     }
