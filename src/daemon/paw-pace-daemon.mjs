@@ -7,6 +7,16 @@ import { createLanguageServerClient } from '../quota/ls-rpc.mjs';
 import { detectModelPoolFromText } from '../quota/parser.mjs';
 import { createQuotaCollector } from '../quota/collector.mjs';
 import { createCdpInjector } from '../cdp/injector.mjs';
+import {
+  createEmptyOvertimeState,
+  createFiveHourAnchor,
+  detectQuotaResets,
+  enqueueCheckIns,
+  evaluatePoolPace,
+  evaluateSleepStrike,
+  reconcileOvertimeState,
+  recordQuotaSample,
+} from '../engine/index.mjs';
 import { createLocalHttpServer } from './http-server.mjs';
 
 function isPidAlive(pid) {
@@ -43,11 +53,120 @@ export function createPawPaceDaemon({
   let httpServer = null;
   let cdpInjector = null;
   let signalsRegistered = false;
+  let checkInQueue = [];
+
+  function processSnapshotUpdate(snapshot, prevSnapshot) {
+    if (!snapshot || !Array.isArray(snapshot.pools)) return;
+    const nowMs = snapshot.fetchedAtMs || Date.now();
+    const config = store.getConfig();
+    let calDoc = store.getCalibration();
+    let calChanged = false;
+    const persistentState = store.getState();
+    const anchorsByPool = { ...(persistentState.anchorsByPool || {}) };
+    let stateChanged = false;
+
+    let workDetected = false;
+    if (prevSnapshot && prevSnapshot.poolsById) {
+      for (const nextPool of snapshot.pools) {
+        const prevPool = prevSnapshot.poolsById[nextPool.poolId];
+        if (!prevPool) continue;
+
+        const prev5 = prevPool.fiveHour?.remainingPct;
+        const next5 = nextPool.fiveHour?.remainingPct;
+        const prevWk = prevPool.weekly?.remainingPct;
+        const nextWk = nextPool.weekly?.remainingPct;
+        if (
+          (Number.isFinite(prev5) && Number.isFinite(next5) && prev5 - next5 > 1e-6) ||
+          (Number.isFinite(prevWk) && Number.isFinite(nextWk) && prevWk - nextWk > 1e-6)
+        ) {
+          workDetected = true;
+        }
+
+        const sampleRes = recordQuotaSample(calDoc, prevPool, nextPool, { nowMs });
+        calDoc = sampleRes.calibration;
+        if (sampleRes.accepted || sampleRes.poolCalibration?.rejectedCount) {
+          calChanged = true;
+        }
+      }
+    }
+
+    if (calChanged) {
+      store.saveCalibration(calDoc);
+    }
+
+    const prevOvertimeState = persistentState.overtimeState || createEmptyOvertimeState();
+    const strikeEval = workDetected
+      ? evaluateSleepStrike({
+          overtimeState: prevOvertimeState,
+          nowMs,
+          sleepConfig: config.sleep,
+          workDetected: true,
+        })
+      : reconcileOvertimeState(prevOvertimeState, nowMs, config.sleep);
+
+    if (JSON.stringify(strikeEval.state) !== JSON.stringify(prevOvertimeState)) {
+      stateChanged = true;
+    }
+
+    for (const pool of snapshot.pools) {
+      const fiveHour = pool.fiveHour;
+      const poolCal = calDoc.pools && calDoc.pools[pool.poolId];
+      const isCalibrated = Boolean(poolCal && poolCal.status === 'calibrated' && poolCal.k > 0);
+      const kPool = isCalibrated ? poolCal.k : null;
+
+      if (!fiveHour || fiveHour.unactivated || !fiveHour.resetMs) {
+        if (anchorsByPool[pool.poolId]) {
+          delete anchorsByPool[pool.poolId];
+          stateChanged = true;
+        }
+        continue;
+      }
+
+      const existing = anchorsByPool[pool.poolId];
+      if (!existing || Number(existing.reset5hMs) !== Number(fiveHour.resetMs)) {
+        const created = createFiveHourAnchor({
+          fiveHourBucket: fiveHour,
+          weeklyBucket: pool.weekly,
+          nowMs,
+          kPool,
+          isCalibrated,
+        });
+        if (created) {
+          anchorsByPool[pool.poolId] = created;
+          stateChanged = true;
+        }
+      }
+    }
+
+    if (prevSnapshot) {
+      const isWindowOnline = Boolean(cdpInjector && cdpInjector.getStatus().attachedCount > 0);
+      const resetEvents = detectQuotaResets({
+        prevSnapshot,
+        nextSnapshot: snapshot,
+        isWindowOnline,
+        nowMs,
+      });
+      if (resetEvents.length > 0) {
+        const enqueued = enqueueCheckIns(checkInQueue, resetEvents, {
+          checkInEnabled: config.checkInEnabled !== false,
+        });
+        checkInQueue = enqueued.queue;
+      }
+    }
+
+    if (stateChanged) {
+      store.saveState({
+        anchorsByPool,
+        overtimeState: strikeEval.state,
+      });
+    }
+  }
 
   const collector = createQuotaCollector({
     lsClient,
     logger,
-    onSnapshot: async (snapshot) => {
+    onSnapshot: async (snapshot, prevSnapshot) => {
+      processSnapshotUpdate(snapshot, prevSnapshot);
       if (cdpInjector) {
         await cdpInjector.broadcastState(buildPublicState(snapshot));
       }
@@ -59,6 +178,23 @@ export function createPawPaceDaemon({
     const calibration = store.getCalibration();
     const persistentState = store.getState();
     const quota = snapshotOverride !== undefined ? snapshotOverride : collector.getCachedSnapshot();
+    const nowMs = Date.now();
+    const overtimeState = persistentState.overtimeState || createEmptyOvertimeState();
+    const anchorsByPool = persistentState.anchorsByPool || {};
+
+    const paceByPool = {};
+    if (quota && Array.isArray(quota.pools)) {
+      for (const pool of quota.pools) {
+        paceByPool[pool.poolId] = evaluatePoolPace({
+          pool,
+          calibrationPool: calibration.pools ? calibration.pools[pool.poolId] : null,
+          config,
+          overtimeState,
+          fiveHourAnchor: anchorsByPool[pool.poolId] || null,
+          nowMs,
+        });
+      }
+    }
 
     return {
       plugin: PLUGIN_NAME,
@@ -67,6 +203,9 @@ export function createPawPaceDaemon({
       config,
       calibration,
       quota,
+      paceByPool,
+      overtimeState,
+      checkInQueue: checkInQueue.map((item) => ({ ...item })),
       cooldown: collector.getCooldownStatus({
         accountKey: (quota && quota.accountKey) || 'default',
         windowId: 'main',

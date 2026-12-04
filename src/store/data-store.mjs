@@ -12,6 +12,12 @@ const DEFAULT_STATE = Object.freeze({
   schemaVersion: 1,
   activePoolId: 'gemini',
   lastResetByPool: {},
+  anchorsByPool: {},
+  overtimeState: {
+    overtime: null,
+    exemptHistory: [],
+    strike: null,
+  },
   overtime: null,
   updatedAtMs: 0,
 });
