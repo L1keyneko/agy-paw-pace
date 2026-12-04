@@ -1,0 +1,10 @@
+{
+  "command": "node",
+  "args": [
+    "main.mjs"
+  ],
+  "restart_policy": "always",
+  "display_name": "Paw Pace",
+  "description": "Zero-ASAR quota pacing collector and local CDP injection daemon for agy-paw-pace.",
+  "has_web_ui": false
+}

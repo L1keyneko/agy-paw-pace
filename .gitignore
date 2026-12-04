@@ -1,0 +1,7 @@
+data/
+*.log
+.daemon.pid
+node_modules/
+.DS_Store
+Thumbs.db
+docs/image
