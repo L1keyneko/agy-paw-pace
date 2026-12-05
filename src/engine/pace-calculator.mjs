@@ -1,4 +1,5 @@
 import { awakeDuration, getNextWakeTime } from './sleep-schedule.mjs';
+import { DEFAULT_FALLBACK_K } from './calibration.mjs';
 
 export const FIVE_HOUR_MS = 5 * 3_600_000;
 export const WEEK_MS = 7 * 24 * 3_600_000;
@@ -104,7 +105,7 @@ export function countFutureFiveHourWindows(tStartMs, tWeekEndMs, sleepOptions = 
 }
 
 /**
- * 为 5h 窗口生成锚点；若中途启动且 kPool 已校准，则反推窗口起点周余量避免虚拟条跳变。
+ * 为 5h 窗口生成锚点；若中途启动则按有效 kPool（未校准时回退默认比例）反推窗口起点周余量避免虚拟条跳变。
  */
 export function createFiveHourAnchor({
   fiveHourBucket,
@@ -125,6 +126,7 @@ export function createFiveHourAnchor({
   const rem5h = Number.isFinite(fiveHourBucket.remainingPct) ? clampPct(fiveHourBucket.remainingPct) : 100;
   const hasWeekRem = Boolean(weeklyBucket && Number.isFinite(weeklyBucket.remainingPct));
   const remWeek = hasWeekRem ? clampPct(weeklyBucket.remainingPct) : null;
+  const effectiveK = Number.isFinite(kPool) && kPool > 0 ? kPool : DEFAULT_FALLBACK_K;
 
   if (fromOvertime) {
     return {
@@ -141,8 +143,8 @@ export function createFiveHourAnchor({
 
   let rWeek0Pct = remWeek;
   let inferredStart = false;
-  if (rem5h < 100 - 1e-6 && isCalibrated && Number.isFinite(kPool) && kPool > 0 && remWeek !== null) {
-    rWeek0Pct = Math.min(100, remWeek + (100 - rem5h) / kPool);
+  if (rem5h < 100 - 1e-6 && Number.isFinite(effectiveK) && effectiveK > 0 && remWeek !== null) {
+    rWeek0Pct = Math.min(100, remWeek + (100 - rem5h) / effectiveK);
     inferredStart = true;
   }
 
@@ -171,11 +173,17 @@ export function calculateFiveHourPace({
   sleepOptions = {},
   anchor = null,
 } = {}) {
-  const hasCalibratedK = Boolean(isCalibrated && Number.isFinite(kPool) && kPool > 0);
+  const effectiveK =
+    isCalibrated && Number.isFinite(kPool) && kPool > 0
+      ? kPool
+      : Number.isFinite(kPool) && kPool > 0
+        ? kPool
+        : DEFAULT_FALLBACK_K;
+  const hasEffectiveK = Number.isFinite(effectiveK) && effectiveK > 0;
   const hasWeekRem = Boolean(weeklyBucket && Number.isFinite(weeklyBucket.remainingPct));
   const weeklyCapPct =
-    hasCalibratedK && hasWeekRem ? clampPct(weeklyBucket.remainingPct * kPool) : 100;
-  const hasWeeklyCap = hasCalibratedK && weeklyCapPct < 100 - 1e-6;
+    hasEffectiveK && hasWeekRem ? clampPct(weeklyBucket.remainingPct * effectiveK) : 100;
+  const hasWeeklyCap = hasEffectiveK && weeklyCapPct < 100 - 1e-6;
 
   if (
     !fiveHourBucket ||
@@ -208,7 +216,7 @@ export function calculateFiveHourPace({
           fiveHourBucket,
           weeklyBucket,
           nowMs,
-          kPool,
+          kPool: effectiveK,
           isCalibrated,
         });
 
@@ -231,7 +239,7 @@ export function calculateFiveHourPace({
 
   const canEvaluateSmart =
     fiveHourMode === 'smart' &&
-    hasCalibratedK &&
+    hasEffectiveK &&
     weekResetMs > 0 &&
     Number.isFinite(effectiveAnchor.rWeek0Pct);
 
@@ -239,7 +247,7 @@ export function calculateFiveHourPace({
     futureWindows = weekResetMs > t1 ? countFutureFiveHourWindows(t1, weekResetMs, sleepOptions) : 0;
     const r5h0 = clampPct(effectiveAnchor.r5h0Pct);
     const rWeek0 = clampPct(effectiveAnchor.rWeek0Pct);
-    maxBurnWeekPct = r5h0 / kPool + futureWindows * (100 / kPool);
+    maxBurnWeekPct = r5h0 / effectiveK + futureWindows * (100 / effectiveK);
     if (rWeek0 >= maxBurnWeekPct) {
       mode = 'normal';
       fallbackFromSmart = true;
@@ -255,12 +263,12 @@ export function calculateFiveHourPace({
     const rWeek0 = clampPct(effectiveAnchor.rWeek0Pct);
     const tWeek0 = awakeDuration(tAnchor, weekResetMs, sleepOptions);
     if (!effectiveAnchor.fromOvertime) {
-      startPct = Math.min(100, rWeek0 * kPool);
+      startPct = Math.min(100, rWeek0 * effectiveK);
     }
-    const paceBudget = tWeek0 > 0 ? (rWeek0 / tWeek0) * effectiveAwakeMs * kPool : startPct;
+    const paceBudget = tWeek0 > 0 ? (rWeek0 / tWeek0) * effectiveAwakeMs * effectiveK : startPct;
     budgetPct = effectiveAnchor.fromOvertime
       ? Math.min(startPct, paceBudget)
-      : Math.min(100, rWeek0 * kPool, paceBudget);
+      : Math.min(100, rWeek0 * effectiveK, paceBudget);
   }
 
   const frozenAllSleep = effectiveAwakeMs <= 0;

@@ -23,6 +23,7 @@ import {
   reconcileOvertimeState,
   recordQuotaSample,
   registerStrikeClick,
+  DEFAULT_FALLBACK_K,
   resetAllCalibration,
   resetPoolCalibration,
 } from '../engine/index.mjs';
@@ -264,7 +265,7 @@ export function createPawPaceDaemon({
       const fiveHour = pool.fiveHour;
       const poolCal = calDoc.pools && calDoc.pools[pool.poolId];
       const isCalibrated = Boolean(poolCal && poolCal.status === 'calibrated' && poolCal.k > 0);
-      const kPool = isCalibrated ? poolCal.k : null;
+      const kPool = isCalibrated ? poolCal.k : DEFAULT_FALLBACK_K;
 
       if (!fiveHour || fiveHour.unactivated || !fiveHour.resetMs) {
         if (anchorsByPool[pool.poolId]) {
@@ -510,7 +511,7 @@ export function createPawPaceDaemon({
               if (!pool.fiveHour || pool.fiveHour.unactivated || !pool.fiveHour.resetMs) continue;
               const poolCal = calDoc.pools && calDoc.pools[pool.poolId];
               const isCalibrated = Boolean(poolCal && poolCal.status === 'calibrated' && poolCal.k > 0);
-              const kPool = isCalibrated ? poolCal.k : null;
+              const kPool = isCalibrated ? poolCal.k : DEFAULT_FALLBACK_K;
               if ((cfg.overtimeExemptMode || 'from_activation') === 'from_activation') {
                 anchorsByPool[pool.poolId] = createFiveHourAnchor({
                   fiveHourBucket: pool.fiveHour,
@@ -589,7 +590,7 @@ export function createPawPaceDaemon({
               fiveHourBucket: pool.fiveHour,
               weeklyBucket: pool.weekly,
               nowMs,
-              kPool: isCalibrated ? poolCal.k : null,
+              kPool: isCalibrated ? poolCal.k : DEFAULT_FALLBACK_K,
               isCalibrated,
               fromOvertime: true,
               startVirtualPct: currentVirtual5hByPool[pool.poolId],

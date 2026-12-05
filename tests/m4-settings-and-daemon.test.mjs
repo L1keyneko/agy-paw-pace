@@ -208,6 +208,15 @@ test('settings-panel mounts alongside obsidian-prism, handles custom dropdowns, 
     (n.textContent || '') + (n.children || []).map((c) => getDeepText(c)).join('');
   const findBtn = (txt) => buttons.find((b) => getDeepText(b) === txt);
 
+  const allPanelText = getDeepText(sec.shadowRoot);
+  assert.ok(allPanelText.includes('1% 周限额 = 4.15% 5 小时限额'));
+  assert.ok(allPanelText.includes('样本收集中…你是不是没有在工作！'));
+  assert.ok(
+    allPanelText.includes(
+      '观测各配额池的 5 小时限额与周限额的换算比例，样本收集需要至少 0.5% 周限额，样本不足时将使用默认比例换算。'
+    )
+  );
+
   findBtn('Neon Sunset').dispatchEvent({ type: 'click' });
   findBtn('反向余量').dispatchEvent({ type: 'click' });
 

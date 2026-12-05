@@ -4,7 +4,7 @@ export * from './overtime.mjs';
 export * from './pace-calculator.mjs';
 export * from './reset-checkin.mjs';
 
-import { createEmptyPoolCalibration, recomputePoolCalibration } from './calibration.mjs';
+import { DEFAULT_FALLBACK_K, createEmptyPoolCalibration, recomputePoolCalibration } from './calibration.mjs';
 import { getActiveExemptRanges, reconcileOvertimeState } from './overtime.mjs';
 import {
   calculateFiveHourPace,
@@ -36,7 +36,7 @@ export function evaluatePoolPace({
 
   const cal = recomputePoolCalibration(calibrationPool || createEmptyPoolCalibration());
   const isCalibrated = cal.status === 'calibrated' && Number.isFinite(cal.k) && cal.k > 0;
-  const kPool = isCalibrated ? cal.k : null;
+  const kPool = isCalibrated ? cal.k : DEFAULT_FALLBACK_K;
 
   const reconciled = reconcileOvertimeState(overtimeState, nowMs, sleep, tzOffsetMinutes);
   const exemptRanges = getActiveExemptRanges(reconciled.state, nowMs);
@@ -109,6 +109,7 @@ export function evaluatePoolPace({
   return {
     poolId,
     isCalibrating: !isCalibrated,
+    usingDefaultK: !isCalibrated,
     kPool,
     calibrationStatus: cal.status,
     sleepStatus: reconciled.sleepStatus,

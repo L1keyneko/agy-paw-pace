@@ -192,7 +192,7 @@ test('smart converted vs fallback normal, calibrating, independent, and mid-wind
   assert.equal(fallbackNormal.fallbackFromSmart, true);
   assert.ok(Math.abs(fallbackNormal.virtualPct - 50) < 1e-9);
 
-  // Case C: 独立模式强制 normal；calibrating 强制 normal 且无周上限封顶
+  // Case C: 独立模式强制 normal；calibrating 使用默认 k=4 进行换算与周上限封顶，样本达标后切换新 k
   const independent = calculateFiveHourPace({
     fiveHourBucket: { remainingPct: 100, resetMs: reset5h, unactivated: false },
     weeklyBucket: { remainingPct: 10, resetMs: resetWeek },
@@ -215,8 +215,25 @@ test('smart converted vs fallback normal, calibrating, independent, and mid-wind
     fiveHourMode: 'smart',
     sleepOptions: noSleep,
   });
-  assert.equal(calibrating.mode, 'normal');
-  assert.equal(calibrating.hasWeeklyCap, false);
+  assert.equal(calibrating.mode, 'converted');
+  assert.equal(calibrating.hasWeeklyCap, true);
+  assert.equal(calibrating.weeklyCapPct, 40);
+  // 默认 k=4: S0=40, paceBudget=(10/25)*5*4=8, 过半 2.5h -> 40 - 4 = 36
+  assert.ok(Math.abs(calibrating.virtualPct - 36) < 1e-9);
+
+  // 样本足够后使用新 k=6: weeklyCapPct=60, S0=60, paceBudget=(10/25)*5*6=12, 过半 -> 54
+  const afterCalibrated = calculateFiveHourPace({
+    fiveHourBucket: { remainingPct: 100, resetMs: reset5h, unactivated: false },
+    weeklyBucket: { remainingPct: 10, resetMs: resetWeek },
+    nowMs: tStart + 2.5 * HOUR_MS,
+    kPool: 6,
+    isCalibrated: true,
+    fiveHourMode: 'smart',
+    sleepOptions: noSleep,
+  });
+  assert.equal(afterCalibrated.mode, 'converted');
+  assert.equal(afterCalibrated.weeklyCapPct, 60);
+  assert.ok(Math.abs(afterCalibrated.virtualPct - 54) < 1e-9);
 });
 
 test('computeBarGeometry mirrors standard vs right_aligned and classifyPaceStatus covers all tiers', () => {

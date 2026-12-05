@@ -1192,9 +1192,9 @@
 
 .pp-cal-reset-btn {
   min-width: 76px;
-  height: auto;
-  align-self: stretch;
-  border-radius: 9px;
+  height: 32px;
+  align-self: flex-end;
+  border-radius: 8px;
 }
 
 .pp-overtime-btn {
@@ -1267,7 +1267,7 @@
 
 .pp-cal-actions {
   display: flex;
-  align-items: stretch;
+  align-items: flex-end;
   flex-shrink: 0;
 }
 
@@ -1920,7 +1920,11 @@
           const info = makeEl('div', 'pp-info');
           info.appendChild(makeEl('div', 'pp-label', '动态配速算法'));
           info.appendChild(
-            makeEl('div', 'pp-desc', '观测各配额池的 5 小时限额与周限额的换算比例，样本收集需要至少 0.5% 周限额。')
+            makeEl(
+              'div',
+              'pp-desc',
+              '观测各配额池的 5 小时限额与周限额的换算比例，样本收集需要至少 0.5% 周限额，样本不足时将使用默认比例换算。'
+            )
           );
 
           const grid = makeEl('div', 'pp-cal-grid');
@@ -1930,10 +1934,10 @@
             const c = makeEl('div', 'pp-cal-card');
             const head = makeEl('div', 'pp-cal-head');
             const nameEl = makeEl('span', 'pp-cal-name', poolTitle);
-            const subEl = makeEl('span', 'pp-cal-sub', '样本 0 (δwk 0.00%)');
+            const subEl = makeEl('span', 'pp-cal-sub', '已收集样本 0, 0.00%');
             head.appendChild(nameEl);
             head.appendChild(subEl);
-            const pillEl = makeEl('div', 'pp-cal-pill', '收集中...你是不是没有在工作!');
+            const pillEl = makeEl('div', 'pp-cal-pill', '样本收集中…你是不是没有在工作！');
             pillEl.setAttribute('data-empty', '1');
             c.appendChild(head);
             c.appendChild(pillEl);
@@ -2359,12 +2363,12 @@
       const p = poolData || {};
       const samples = Number(p.sampleCount || 0);
       const sumWk = Number(p.sumDeltaWeekPct || 0).toFixed(2);
-      cardRef.subEl.textContent = `样本 ${samples} (δwk ${sumWk}%)`;
+      cardRef.subEl.textContent = `已收集样本 ${samples}, ${sumWk}%`;
       if (p.status === 'calibrated' && Number.isFinite(p.k) && p.k > 0) {
-        cardRef.pillEl.textContent = `1% 周限额 = ${p.k.toFixed(2)}% 5小时限额`;
+        cardRef.pillEl.textContent = `1% 周限额 = ${p.k.toFixed(2)}% 5 小时限额`;
         cardRef.pillEl.setAttribute('data-empty', '0');
       } else {
-        cardRef.pillEl.textContent = '收集中...你是不是没有在工作!';
+        cardRef.pillEl.textContent = '样本收集中…你是不是没有在工作！';
         cardRef.pillEl.setAttribute('data-empty', '1');
       }
     }
