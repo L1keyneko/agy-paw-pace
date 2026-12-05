@@ -408,6 +408,61 @@ test('bundled client handles mount, hover/double-click, strike 4-click, check-in
   assert.equal(api.getDiagnostics().bubbleText, '5刷新3');
   assert.ok(bridgeEvents.some((e) => e.type === 'checkin_completed' && e.payload.eventId === 'gemini:5h:999'));
 
+  // 猫爪标记与简洁态细进度条悬停均可触发展开详情，单击猫爪弹出配速百分比（1000ms 后淡出，重叠时向上避让），连点触发猫爪 Confetti 彩蛋
+  const barTrackEl = findByClass(rootEl, 'pp-track')[0];
+  const pawTickEl = findByClass(rootEl, 'pp-tick-virtual')[0];
+  const pawPctTipEl = findByClass(rootEl, 'pp-paw-pct-tip')[0];
+  assert.ok(barTrackEl, '应存在进度条轨道');
+  assert.ok(pawTickEl, '应存在像素猫爪配速标记');
+  assert.ok(pawPctTipEl, '应存在配速百分比弹出提示');
+
+  // 简洁态悬停细进度条触发详情展开
+  api.setExpanded(false);
+  petHit.dispatchEvent({ type: 'pointerleave' });
+  barTrackEl.dispatchEvent({ type: 'pointerenter' });
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(api.getDiagnostics().expanded, true);
+
+  // 收起后悬停猫爪标记同样触发详情展开
+  api.setExpanded(false);
+  pawTickEl.dispatchEvent({ type: 'pointerleave' });
+  pawTickEl.dispatchEvent({ type: 'pointerenter' });
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(api.getDiagnostics().expanded, true);
+
+  // 单击猫爪标记弹出配速百分比，且在双击及以上时喷射猫爪 Confetti 粒子
+  pawTickEl.dispatchEvent({ type: 'click' });
+  assert.equal(api.getDiagnostics().pawPctOpen, true);
+  assert.match(api.getDiagnostics().pawPctText, /^\d+\.\d%$/);
+  assert.equal(pawPctTipEl.getAttribute('data-open'), '1');
+  assert.equal(api.getDiagnostics().confettiCount, 0);
+
+  pawTickEl.dispatchEvent({ type: 'click' });
+  const burstCnt = api.getDiagnostics().confettiCount;
+  assert.ok(burstCnt >= 10 && burstCnt <= 20, `双击猫爪应触发 10~20 枚像素猫爪 Confetti，实际=${burstCnt}`);
+
+  // 超过 1000ms + 淡出动画时间后配速百分比自动淡化消失
+  await new Promise((r) => setTimeout(r, 1320));
+  assert.equal(api.getDiagnostics().pawPctOpen, false);
+  assert.equal(pawPctTipEl.getAttribute('data-open'), '0');
+
+  // 猫爪靠近左侧标题区域时，展开态单击必须向上避让标题（不与标题重叠）
+  const leftPawState = structuredClone(initialState);
+  leftPawState.config.sleep.enabled = false;
+  leftPawState.quota.poolsById.gemini.fiveHour.resetMs = Date.now() + 5 * 60 * 1000;
+  leftPawState.quota.poolsById.gemini.fiveHour.remainingPct = 80;
+  api.switchBar('5h');
+  api.updateState(leftPawState);
+  api.setExpanded(true);
+  pawTickEl.dispatchEvent({ type: 'click' });
+  assert.equal(
+    pawPctTipEl.getAttribute('data-avoid'),
+    '1',
+    `diag=${JSON.stringify(api.getDiagnostics())}`
+  );
+  assert.ok(api.getDiagnostics().pawPctAvoidLiftPx >= 24, '靠近标题时应向上避让至少 24px');
+  api.updateState(initialState);
+
   // 正常态右键向下拖拽触发弹射彩蛋，拦截右键菜单且不触发刷新
   const beforeSlingshotRefresh = bridgeEvents.filter((e) => e.type === 'request_refresh').length;
   let contextMenuBlocked = false;

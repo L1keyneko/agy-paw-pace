@@ -193,7 +193,17 @@
   background: transparent;
   overflow: visible;
   box-sizing: border-box;
+  pointer-events: auto;
   transition: background-color 200ms ease, box-shadow 200ms ease;
+}
+
+.pp-stage[data-expanded="0"] .pp-track::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -4px;
+  bottom: -4px;
 }
 
 .pp-stage[data-expanded="1"] .pp-track {
@@ -334,23 +344,50 @@
   border-right: 1px dashed rgba(148, 163, 184, 0.55);
 }
 
-/* 像素猫爪配速进度标记 */
+/* 像素猫爪配速标记顶层覆层：置于桌宠 (z-index: 10) 上方，横向与进度条完全对齐 */
+.pp-paw-layer {
+  position: absolute;
+  left: var(--pp-bar-inset);
+  right: var(--pp-bar-inset);
+  bottom: 0;
+  height: 2px;
+  margin-bottom: -1px;
+  pointer-events: none;
+  z-index: 14;
+  transition: height 220ms cubic-bezier(0.22, 1, 0.36, 1), margin-bottom 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pp-stage[data-expanded="1"] .pp-paw-layer {
+  height: 7px;
+  margin-bottom: 6px;
+}
+
+/* 像素猫爪配速进度标记：略微上移并向左旋转 45 度，可悬停展开与点击交互 */
 .pp-tick-virtual {
   position: absolute;
-  top: 50%;
+  top: calc(50% - 3px);
   width: 11px;
   height: 10px;
   transform: translate(-50%, -50%);
-  pointer-events: none;
-  z-index: 5;
+  pointer-events: auto;
+  cursor: pointer;
+  user-select: none;
+  z-index: 15;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: left 180ms linear, width 200ms ease, height 200ms ease;
+  transition: left 180ms linear, top 200ms ease, width 200ms ease, height 200ms ease;
   filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.35));
 }
 
+.pp-tick-virtual::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+
 .pp-stage[data-expanded="1"] .pp-tick-virtual {
+  top: calc(50% - 4px);
   width: 13px;
   height: 12px;
 }
@@ -360,6 +397,98 @@
   height: 100%;
   display: block;
   shape-rendering: crispEdges;
+}
+
+.pp-tick-virtual .pp-paw-svg {
+  transform: rotate(-15deg);
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pp-tick-virtual:active .pp-paw-svg {
+  transform: rotate(-15deg) scale(0.86);
+}
+
+/* 单击猫爪弹出的配速消耗百分比（Magic UI Text Animate） */
+.pp-paw-pct-tip {
+  position: absolute;
+  bottom: calc(100% + var(--pp-paw-tip-lift, 14px));
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+  color: var(--pp-text);
+  text-shadow: var(--pp-text-shadow);
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 16;
+  transition: left 180ms linear, bottom 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pp-paw-pct-tip[data-open="1"] {
+  opacity: 1;
+}
+
+.pp-paw-pct-tip.pp-paw-tip-enter .pp-ta-char {
+  opacity: 0;
+  animation: pp-paw-char-in 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation-delay: var(--pp-char-delay, 0ms);
+}
+
+.pp-paw-pct-tip.pp-paw-tip-exit .pp-ta-char {
+  opacity: 1;
+  animation: pp-paw-char-out 240ms cubic-bezier(0.4, 0, 0.6, 1) forwards;
+  animation-delay: var(--pp-char-delay, 0ms);
+}
+
+@keyframes pp-paw-char-in {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.9);
+    filter: blur(3px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes pp-paw-char-out {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-5px) scale(0.92);
+    filter: blur(3px);
+  }
+}
+
+/* 猫爪 Confetti 彩蛋粒子层 */
+.pp-confetti-layer {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 15;
+}
+
+.pp-confetti-piece {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 11px;
+  height: 10px;
+  pointer-events: none;
+  will-change: transform, opacity;
+  transform-origin: center center;
 }
 
 /* 详情态右侧余量百分比（与进度条及对话框右对齐，空间不足时隐藏） */

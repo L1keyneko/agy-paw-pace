@@ -28,6 +28,18 @@
   const TICKER_STIFFNESS = 220;
   const TICKER_DAMPING = 34;
   const EXPANDED_BOUNDS_PAD_PX = 4;
+  const PAW_PCT_HOLD_MS = 1000;
+  const PAW_PCT_EXIT_MS = 260;
+  const PAW_MULTI_CLICK_WINDOW_MS = 380;
+  const MAX_CONFETTI_PIECES = 64;
+  const CONFETTI_FILTERS = [
+    '',
+    'hue-rotate(36deg) saturate(1.15) brightness(1.08)',
+    'hue-rotate(92deg) saturate(1.05)',
+    'hue-rotate(175deg) saturate(1.1)',
+    'hue-rotate(255deg) saturate(1.15)',
+    'hue-rotate(-35deg) saturate(1.2)',
+  ];
 
   const SELECTORS =
     Array.isArray(boot.selectors) && boot.selectors.length > 0
@@ -84,6 +96,12 @@
   let longPressVisualTimer = 0;
   let longPressTimer = 0;
   let petVerticalTimer = 0;
+  let pawPctHoldTimer = 0;
+  let pawPctHideTimer = 0;
+  let pawClickResetTimer = 0;
+  let pawClickCount = 0;
+  let pawPctState = { open: false, text: '', avoidLiftPx: 14 };
+  let confettiParticles = [];
   let titleCleanupTimers = new Set();
   let geometryRafId = 0;
   let animRafId = 0;
@@ -259,11 +277,6 @@
   trackClipEl.appendChild(segSurplusEl);
   trackClipEl.appendChild(segCapEl);
 
-  const tickEl = document.createElement('div');
-  tickEl.className = 'pp-tick-virtual';
-  tickEl.setAttribute('data-marker', 'pixel-paw');
-  tickEl.appendChild(createPixelPawMarker());
-
   const checkInZoneEl = document.createElement('div');
   checkInZoneEl.className = 'pp-checkin-zone';
   checkInZoneEl.hidden = true;
@@ -271,7 +284,6 @@
   checkInZoneEl.setAttribute('data-hot', '0');
 
   trackEl.appendChild(trackClipEl);
-  trackEl.appendChild(tickEl);
   trackEl.appendChild(checkInZoneEl);
 
   const pctLabelEl = document.createElement('span');
@@ -306,6 +318,32 @@
   bubbleEl.setAttribute('data-tone', 'normal');
   petHitEl.appendChild(bubbleEl);
   stageEl.appendChild(petHitEl);
+
+  // 猫爪配速标记顶层覆层（图层置于桌宠上方，含百分比提示与 Confetti 粒子层）
+  const pawLayerEl = document.createElement('div');
+  pawLayerEl.className = 'pp-paw-layer';
+
+  const confettiLayerEl = document.createElement('div');
+  confettiLayerEl.className = 'pp-confetti-layer';
+
+  const tickEl = document.createElement('div');
+  tickEl.className = 'pp-tick-virtual';
+  tickEl.setAttribute('role', 'button');
+  tickEl.setAttribute('tabindex', '0');
+  tickEl.setAttribute('aria-label', '配速进度猫爪标记');
+  tickEl.setAttribute('data-marker', 'pixel-paw');
+  tickEl.appendChild(createPixelPawMarker());
+
+  const pawPctTipEl = document.createElement('div');
+  pawPctTipEl.className = 'pp-paw-pct-tip';
+  pawPctTipEl.setAttribute('data-open', '0');
+  pawPctTipEl.setAttribute('data-avoid', '0');
+  pawPctTipEl.setAttribute('data-motion', 'text-animate');
+
+  pawLayerEl.appendChild(confettiLayerEl);
+  pawLayerEl.appendChild(tickEl);
+  pawLayerEl.appendChild(pawPctTipEl);
+  stageEl.appendChild(pawLayerEl);
 
   let resizeObserver = null;
   let mutationObserver = null;
@@ -799,6 +837,7 @@
     }
 
     tickEl.style.left = `${g.virtualTickPct.toFixed(2)}%`;
+    pawPctTipEl.style.left = `${g.virtualTickPct.toFixed(2)}%`;
 
     if (checkInEvent) {
       checkInZoneEl.hidden = false;
@@ -814,6 +853,232 @@
     }
 
     syncPctCounter(Number(barData.actualPct), nowMs);
+  }
+
+  function clearPawPctTimers() {
+    clearTimeout(pawPctHoldTimer);
+    clearTimeout(pawPctHideTimer);
+    pawPctHoldTimer = 0;
+    pawPctHideTimer = 0;
+  }
+
+  function hidePawPacePct() {
+    clearPawPctTimers();
+    pawPctState = { open: false, text: '', avoidLiftPx: 14 };
+    pawPctTipEl.setAttribute('data-open', '0');
+    pawPctTipEl.setAttribute('data-avoid', '0');
+    pawPctTipEl.className = 'pp-paw-pct-tip';
+  }
+
+  function computePawPctAvoidLiftPx(tickStageX, text) {
+    const baseLift = expanded ? 14 : 12;
+    const estWidth = Math.max(36, String(text || '').length * 7.5 + 10);
+    const tipLeft = tickStageX - estWidth / 2;
+    const tipRight = tickStageX + estWidth / 2;
+    const petSize = getPetSizePx();
+    const petX = parseFloat(petHitEl.style.left) || 0;
+    const petLeft = petX - petSize * 0.5 - 4;
+    const petRight = petX + petSize * 0.5 + 4;
+    const overlapsPet = tipRight > petLeft && tipLeft < petRight;
+
+    let pawLayerTop = NaN;
+    let stageLeft = NaN;
+    try {
+      const pr = pawLayerEl.getBoundingClientRect();
+      const sr = stageEl.getBoundingClientRect();
+      if (pr && Number.isFinite(pr.top)) pawLayerTop = pr.top;
+      if (sr && Number.isFinite(sr.left)) stageLeft = sr.left;
+    } catch {}
+
+    let overlapsHeader = false;
+    let measuredHeaderLift = 0;
+    if (expanded) {
+      const m = getTrackMetrics();
+      const titleText = getBarTitleText(renderedTitleBar);
+      const statusWidth = statusPillEl.hidden
+        ? 0
+        : Math.max(48, String(statusPillEl.textContent || '').length * 11 + 18);
+      let headerRight =
+        (Number(m.leftOffset) || 0) + Math.max(96, titleText.length * 14) + (statusWidth ? statusWidth + 8 : 0) + 10;
+      try {
+        const hr = detailHeaderEl.getBoundingClientRect();
+        if (hr && hr.width > 0 && Number.isFinite(stageLeft)) {
+          const hrRight = Number.isFinite(hr.right) ? hr.right : Number(hr.left || 0) + hr.width;
+          if (Number.isFinite(hrRight)) {
+            headerRight = Math.max(headerRight, hrRight - stageLeft + 8);
+          }
+        }
+        if (hr && hr.height > 0 && Number.isFinite(pawLayerTop) && Number.isFinite(hr.top)) {
+          measuredHeaderLift = Math.ceil(pawLayerTop - hr.top) + 2;
+        }
+      } catch {}
+      overlapsHeader = tipLeft < headerRight;
+    }
+
+    let lift = baseLift;
+    if (overlapsHeader) {
+      lift = Math.max(lift, 24, measuredHeaderLift);
+    }
+    if (overlapsPet) {
+      const petClearance = petSize + 2;
+      lift = Math.max(lift, petClearance);
+    }
+    return { lift, avoided: lift > baseLift };
+  }
+
+  function showPawPacePct() {
+    if (destroyed) return;
+    const { pace } = computeCurrentPace();
+    const activeBarData = pace ? (selectedBar === 'weekly' ? pace.weekly : pace.fiveHour) : null;
+    const virtualPct = activeBarData && Number.isFinite(Number(activeBarData.virtualPct))
+      ? Number(activeBarData.virtualPct)
+      : NaN;
+    const text = Number.isFinite(virtualPct) ? `${virtualPct.toFixed(1)}%` : '--';
+    const tickPct =
+      activeBarData && activeBarData.geometry && Number.isFinite(Number(activeBarData.geometry.virtualTickPct))
+        ? Number(activeBarData.geometry.virtualTickPct)
+        : 100;
+    const tickStageX = pctToStageX(tickPct);
+    const { lift, avoided } = computePawPctAvoidLiftPx(tickStageX, text);
+
+    clearPawPctTimers();
+    pawPctState = { open: true, text, avoidLiftPx: lift };
+    pawPctTipEl.style.left = `${tickPct.toFixed(2)}%`;
+    pawPctTipEl.style.setProperty('--pp-paw-tip-lift', `${Math.round(lift)}px`);
+    pawPctTipEl.setAttribute('data-open', '1');
+    pawPctTipEl.setAttribute('data-avoid', avoided ? '1' : '0');
+
+    if (prefersReducedMotion()) {
+      pawPctTipEl.className = 'pp-paw-pct-tip';
+      pawPctTipEl.textContent = text;
+    } else {
+      pawPctTipEl.className = 'pp-paw-pct-tip';
+      populateTextAnimateChars(pawPctTipEl, text, 26);
+      pawPctTipEl.className = 'pp-paw-pct-tip pp-paw-tip-enter';
+    }
+
+    pawPctHoldTimer = setTimeout(() => {
+      pawPctHoldTimer = 0;
+      if (destroyed || !pawPctState.open) return;
+      if (prefersReducedMotion()) {
+        hidePawPacePct();
+        return;
+      }
+      pawPctTipEl.className = 'pp-paw-pct-tip pp-paw-tip-exit';
+      pawPctHideTimer = setTimeout(() => {
+        pawPctHideTimer = 0;
+        if (!destroyed) hidePawPacePct();
+      }, PAW_PCT_EXIT_MS);
+    }, PAW_PCT_HOLD_MS);
+  }
+
+  function clearConfettiParticles() {
+    for (let i = 0; i < confettiParticles.length; i++) {
+      try {
+        const el = confettiParticles[i].el;
+        if (el && el.parentNode === confettiLayerEl) {
+          confettiLayerEl.removeChild(el);
+        }
+      } catch {}
+    }
+    confettiParticles = [];
+  }
+
+  function spawnPawConfetti(clickCount) {
+    if (destroyed) return;
+    const { pace } = computeCurrentPace();
+    const activeBarData = pace ? (selectedBar === 'weekly' ? pace.weekly : pace.fiveHour) : null;
+    const tickPct =
+      activeBarData && activeBarData.geometry && Number.isFinite(Number(activeBarData.geometry.virtualTickPct))
+        ? Number(activeBarData.geometry.virtualTickPct)
+        : 100;
+    const trackW = getTrackMetrics().width;
+    const originX = (tickPct / 100) * trackW;
+    const originY = expanded ? -6 : -4;
+    const minBurst = Math.min(16, 10 + Math.max(0, (clickCount || 2) - 2) * 2);
+    const burstCount = Math.min(20, minBurst + Math.floor(Math.random() * (21 - minBurst)));
+
+    while (confettiParticles.length + burstCount > MAX_CONFETTI_PIECES && confettiParticles.length > 0) {
+      const oldest = confettiParticles.shift();
+      try {
+        if (oldest && oldest.el && oldest.el.parentNode === confettiLayerEl) {
+          confettiLayerEl.removeChild(oldest.el);
+        }
+      } catch {}
+    }
+
+    const nowMs = Date.now();
+    for (let i = 0; i < burstCount; i++) {
+      const pieceEl = document.createElement('div');
+      pieceEl.className = 'pp-confetti-piece';
+      const svg = createPixelPawMarker();
+      const filterStr = CONFETTI_FILTERS[i % CONFETTI_FILTERS.length];
+      if (filterStr) pieceEl.style.filter = filterStr;
+      pieceEl.appendChild(svg);
+      confettiLayerEl.appendChild(pieceEl);
+
+      // Magic UI Confetti 扇形向上喷射物理初值（2x 喷射高度）
+      const spreadRad = ((Math.random() - 0.5) * 72 * Math.PI) / 180;
+      const angle = -Math.PI / 2 + spreadRad;
+      const speed = 340 + Math.random() * 240;
+      const scale = 0.72 + Math.random() * 0.45;
+      const p = {
+        el: pieceEl,
+        x: originX + (Math.random() - 0.5) * 6,
+        y: originY,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        rot: -15 + (Math.random() - 0.5) * 60,
+        vRot: (Math.random() - 0.5) * 680,
+        wobble: Math.random() * Math.PI * 2,
+        vWobble: 8 + Math.random() * 6,
+        scale,
+        bornMs: nowMs,
+        lastMs: nowMs,
+        lifeMs: 1050 + Math.random() * 400,
+      };
+      pieceEl.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) translate(-50%, -50%) rotate(${p.rot.toFixed(1)}deg) scale(${p.scale.toFixed(2)})`;
+      confettiParticles.push(p);
+    }
+
+    ensureAnimLoop();
+  }
+
+  function stepConfettiParticles(nowMs) {
+    if (confettiParticles.length === 0) return;
+    const gravity = 500;
+    const alive = [];
+    for (let i = 0; i < confettiParticles.length; i++) {
+      const p = confettiParticles[i];
+      const age = nowMs - p.bornMs;
+      if (age >= p.lifeMs) {
+        try {
+          if (p.el && p.el.parentNode === confettiLayerEl) {
+            confettiLayerEl.removeChild(p.el);
+          }
+        } catch {}
+        continue;
+      }
+      const dt = Math.min(0.04, Math.max(0.001, (nowMs - p.lastMs) / 1000));
+      p.lastMs = nowMs;
+      const drag = Math.pow(0.94, dt * 60);
+      p.vx *= drag;
+      p.vy = p.vy * drag + gravity * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.rot += p.vRot * dt;
+      p.wobble += p.vWobble * dt;
+
+      const progress = age / p.lifeMs;
+      const opacity = progress > 0.65 ? Math.max(0, 1 - (progress - 0.65) / 0.35) : 1;
+      const flipX = Math.cos(p.wobble);
+      const sx = (p.scale * (0.35 + 0.65 * Math.abs(flipX)) * (flipX < 0 ? -1 : 1)).toFixed(3);
+      const sy = p.scale.toFixed(3);
+      p.el.style.opacity = opacity.toFixed(3);
+      p.el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) translate(-50%, -50%) rotate(${p.rot.toFixed(1)}deg) scale(${sx}, ${sy})`;
+      alive.push(p);
+    }
+    confettiParticles = alive;
   }
 
   function showBubble(text, { tone = 'normal', autoCloseSec } = {}) {
@@ -1546,7 +1811,7 @@
   // 展开态最小外接长方形保持区域判定（包含桌宠、进度条与标题）
   function isPointInExpandedBounds(clientX, clientY) {
     if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return false;
-    const targets = [trackEl, detailHeaderEl, petHitEl];
+    const targets = [trackEl, detailHeaderEl, petHitEl, tickEl];
     if (activeBubble.open) targets.push(bubbleEl);
     let minL = Infinity;
     let minT = Infinity;
@@ -1634,6 +1899,37 @@
 
   petHitEl.addEventListener('pointerenter', onEnterHotspot);
   petHitEl.addEventListener('pointerleave', onLeaveHotspot);
+  trackEl.addEventListener('pointerenter', onEnterHotspot);
+  trackEl.addEventListener('pointerleave', onLeaveHotspot);
+  tickEl.addEventListener('pointerenter', onEnterHotspot);
+  tickEl.addEventListener('pointerleave', onLeaveHotspot);
+  tickEl.addEventListener('pointerdown', (evt) => {
+    if (evt && evt.button !== undefined && evt.button !== 0) return;
+    if (!expanded) {
+      clearTimeout(hoverExpandTimer);
+      hoverExpandTimer = 0;
+      hoverCancelledUntilLeave = true;
+    }
+  });
+  tickEl.addEventListener('click', (evt) => {
+    evt && evt.stopPropagation?.();
+    if (!expanded) {
+      clearTimeout(hoverExpandTimer);
+      hoverExpandTimer = 0;
+      hoverCancelledUntilLeave = true;
+    }
+    clearTimeout(pawClickResetTimer);
+    pawClickCount += 1;
+    pawClickResetTimer = setTimeout(() => {
+      pawClickResetTimer = 0;
+      pawClickCount = 0;
+    }, PAW_MULTI_CLICK_WINDOW_MS);
+
+    showPawPacePct();
+    if (pawClickCount >= 2) {
+      spawnPawConfetti(pawClickCount);
+    }
+  });
   panelEl.addEventListener('pointerenter', () => {
     hoverInside = true;
     clearTimeout(autoHideTimer);
@@ -1985,8 +2281,12 @@
     const hasHighFreqAnim = Boolean(
       (transitionAnim && transitionAnim.active) ||
         (pctTicker && pctTicker.active) ||
-        Boolean(petVerticalAnim)
+        Boolean(petVerticalAnim) ||
+        confettiParticles.length > 0
     );
+    if (confettiParticles.length > 0) {
+      stepConfettiParticles(Date.now());
+    }
     if (now - lastFrameAtMs >= 160) {
       lastFrameAtMs = now;
       spriteFrameIdx = (spriteFrameIdx + 1) % 4;
@@ -2253,6 +2553,10 @@
       titleText: getBarTitleText(renderedTitleBar),
       bubbleOpen: activeBubble.open,
       bubbleText: activeBubble.text,
+      pawPctOpen: pawPctState.open,
+      pawPctText: pawPctState.text,
+      pawPctAvoidLiftPx: pawPctState.avoidLiftPx,
+      confettiCount: confettiParticles.length,
       checkInCount: getActiveCheckInQueue().length,
       hasEngine: Boolean(Engine),
       hasPace: Boolean(pace),
@@ -2267,6 +2571,11 @@
     cancelLongPress();
     cancelSlingshot();
     clearPetVerticalMotion();
+    clearPawPctTimers();
+    clearConfettiParticles();
+    clearTimeout(pawClickResetTimer);
+    pawClickResetTimer = 0;
+    pawClickCount = 0;
     clearTimeout(bubbleTimer);
     clearTimeout(clickDebounceTimer);
     clearTimeout(modelDebounceTimer);
