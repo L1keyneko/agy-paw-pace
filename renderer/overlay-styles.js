@@ -16,6 +16,8 @@
   --pp-accent: #F19CBB;
   --pp-surplus-color: #FF629F;
   --pp-overspend-color: #FEDB3D;
+  --pp-overspend-bg: rgba(254, 219, 61, 0.16);
+  --pp-overspend-line: rgba(254, 219, 61, 0.86);
   --pp-opacity: 0.92;
   --pp-compact-opacity: 0.85;
   --pp-bar-inset: 12px;
@@ -40,6 +42,8 @@
 }
 
 .pp-stage[data-theme="light"] {
+  --pp-overspend-bg: rgba(245, 158, 11, 0.14);
+  --pp-overspend-line: rgba(217, 119, 6, 0.84);
   --pp-text: #0F172A;
   --pp-text-shadow: 0 1px 2px rgba(255, 255, 255, 0.72);
   --pp-muted: #475569;
@@ -102,7 +106,8 @@
 }
 
 .pp-title-item {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
   font-size: 12px;
   font-weight: 600;
   line-height: 1.2;
@@ -110,11 +115,6 @@
   color: var(--pp-text);
   text-shadow: var(--pp-text-shadow);
   white-space: nowrap;
-  will-change: transform, opacity;
-}
-
-.pp-title-item.pp-title-enter {
-  animation: pp-title-slide-in 240ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .pp-title-item.pp-title-exit {
@@ -122,7 +122,24 @@
   left: 0;
   top: 0;
   pointer-events: none;
-  animation: pp-title-slide-out 220ms cubic-bezier(0.4, 0, 0.6, 1) forwards;
+}
+
+/* Magic UI Text Animate 逐字符交错进入/退出 */
+.pp-ta-char {
+  display: inline-block;
+  will-change: transform, opacity, filter;
+}
+
+.pp-title-enter .pp-ta-char {
+  opacity: 0;
+  animation: pp-ta-char-in 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation-delay: var(--pp-char-delay, 0ms);
+}
+
+.pp-title-exit .pp-ta-char {
+  opacity: 1;
+  animation: pp-ta-char-out 220ms cubic-bezier(0.4, 0, 0.6, 1) forwards;
+  animation-delay: var(--pp-char-delay, 0ms);
 }
 
 .pp-status-pill {
@@ -210,7 +227,7 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  transition: left 180ms linear, width 180ms linear;
+  transition: left 260ms ease-out, width 260ms ease-out;
 }
 
 /* 额度进度条默认 Amaranth Pink (#F19CBB)，右侧圆头 */
@@ -231,7 +248,7 @@
   background: linear-gradient(90deg, #F97316, #EF4444);
 }
 
-/* 消耗超额区间（实际更快，位于猫爪与桌宠之间）：Sunflower (#FEDB3D) 75% 透明度小圆点虚线 */
+/* 简洁态消耗超额区间（实际更快，位于猫爪与桌宠之间）：Sunflower (#FEDB3D) 75% 透明度小圆点虚线 */
 .pp-seg-overspend {
   background-color: transparent;
   background-image: radial-gradient(
@@ -244,13 +261,24 @@
   background-position: left center;
 }
 
+/* 详情态消耗超额区间：改造 Magic UI Line Shadow Text 为 45° 流动斜纹动效，自适应深/浅主题 */
 .pp-stage[data-expanded="1"] .pp-seg-overspend {
-  background-image: radial-gradient(
-    circle,
-    color-mix(in srgb, var(--pp-overspend-color) 75%, transparent) 2.2px,
-    transparent 2.5px
+  background-color: var(--pp-overspend-bg);
+  background-image: linear-gradient(
+    45deg,
+    transparent 42%,
+    var(--pp-overspend-line) 42%,
+    var(--pp-overspend-line) 58%,
+    transparent 58%
   );
-  background-size: 8px 100%;
+  background-size: 6px 6px;
+  background-repeat: repeat;
+  border-radius: 0 999px 999px 0;
+  animation: pp-line-shadow 2.2s linear infinite;
+}
+
+.pp-stage[data-expanded="1"][data-direction="right_aligned"] .pp-seg-overspend {
+  border-radius: 999px 0 0 999px;
 }
 
 .pp-bar-row[data-critical="1"] .pp-seg-overspend {
@@ -262,11 +290,17 @@
 }
 
 .pp-stage[data-expanded="1"] .pp-bar-row[data-critical="1"] .pp-seg-overspend {
-  background-image: radial-gradient(
-    circle,
-    rgba(254, 219, 61, 0.75) 2.2px,
-    transparent 2.5px
+  background-color: var(--pp-overspend-bg);
+  background-image: linear-gradient(
+    45deg,
+    transparent 42%,
+    var(--pp-overspend-line) 42%,
+    var(--pp-overspend-line) 58%,
+    transparent 58%
   );
+  background-size: 6px 6px;
+  background-repeat: repeat;
+  animation: pp-line-shadow 2.2s linear infinite;
 }
 
 /* 配速余量区间（配速更快，标记到桌宠）：Neon Sunset (#FF629F) 适配 Magic UI Aurora 流光动效，右侧圆头 */
@@ -400,6 +434,19 @@
   cursor: grabbing;
 }
 
+.pp-pet-hit[data-jumping="1"] {
+  transition: left 180ms ease-out;
+}
+
+.pp-pet-hit[data-slingshot="1"] {
+  cursor: grabbing;
+}
+
+.pp-pet-hit[data-jumping="1"] .pp-pet-canvas,
+.pp-pet-hit[data-slingshot="1"] .pp-pet-canvas {
+  transition: none;
+}
+
 .pp-pet-hit[data-checkin="1"]:not([data-dragging="1"]) {
   cursor: grab;
 }
@@ -478,26 +525,35 @@
   border-color: var(--pp-bubble-bg) transparent transparent transparent;
 }
 
-@keyframes pp-title-slide-in {
+@keyframes pp-ta-char-in {
   0% {
     opacity: 0;
-    transform: translateX(-14px);
+    filter: blur(5px);
+    transform: translateX(-8px) translateY(4px) scale(0.96);
   }
   100% {
     opacity: 1;
-    transform: translateX(0);
+    filter: blur(0);
+    transform: translateX(0) translateY(0) scale(1);
   }
 }
 
-@keyframes pp-title-slide-out {
+@keyframes pp-ta-char-out {
   0% {
     opacity: 1;
-    transform: translateX(0);
+    filter: blur(0);
+    transform: translateX(0) translateY(0);
   }
   100% {
     opacity: 0;
-    transform: translateX(14px);
+    filter: blur(4px);
+    transform: translateX(10px) translateY(-2px);
   }
+}
+
+@keyframes pp-line-shadow {
+  0% { background-position: 0 0; }
+  100% { background-position: 24px -24px; }
 }
 
 @keyframes pp-aurora-flow {
@@ -536,6 +592,7 @@
   .pp-pet-hit,
   .pp-pet-canvas,
   .pp-title-item,
+  .pp-ta-char,
   .pp-bubble {
     transition: none !important;
     animation: none !important;

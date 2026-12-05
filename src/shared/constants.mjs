@@ -68,7 +68,7 @@ export const DEFAULT_BUBBLE_LINES = Object.freeze({
 export const DEFAULT_CONFIG = Object.freeze({
   enabled: true,
   defaultBar: '5h',
-  autoHideSec: 5,
+  autoHideSec: 1,
   hoverExpandSec: 1,
   sleep: {
     enabled: true,
@@ -79,6 +79,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   barDirection: 'standard',
   fiveHourMode: 'smart',
   checkInEnabled: true,
+  powerSaveMode: false,
   lowQuotaThresholdPct: 10,
   theme: {
     followHostTheme: true,

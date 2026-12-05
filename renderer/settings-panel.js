@@ -633,36 +633,30 @@
       }
 
       {
-        const r = makeRow('自动隐藏时长 (秒)', '离开热区后的回落延迟；设为 0 表示常驻不隐藏');
-        const inp = makeEl('input', 'pp-input');
-        inp.type = 'number';
-        inp.min = '0';
-        inp.max = '60';
-        inp.step = '1';
-        inp.addEventListener('change', () => {
-          sendPatch({ autoHideSec: Number(inp.value) });
-        });
-        const alwaysBtn = makeEl('button', 'pp-btn', '常驻 (0s)');
-        alwaysBtn.type = 'button';
-        alwaysBtn.addEventListener('click', () => sendPatch({ autoHideSec: 0 }));
-        refs.autoHideInp = inp;
-        r.ctrl.appendChild(inp);
-        r.ctrl.appendChild(alwaysBtn);
+        const r = makeRow('展开详情的悬浮时间', '鼠标悬停宠物多久后展开详情（点击宠物会中断本次计时）');
+        refs.hoverExpandSeg = makeSeg(
+          [
+            { value: '0.5', label: '快速' },
+            { value: '1', label: '正常' },
+            { value: '1.5', label: '慢速' },
+          ],
+          (v) => sendPatch({ hoverExpandSec: Number(v) })
+        );
+        r.ctrl.appendChild(refs.hoverExpandSeg.wrap);
         pBasic.appendChild(r.row);
       }
 
       {
-        const r = makeRow('悬停展开延迟 (秒)', '鼠标悬停宠物超过该时长后向上展开双进度条 (0.3~3s)');
-        const inp = makeEl('input', 'pp-input');
-        inp.type = 'number';
-        inp.min = '0.3';
-        inp.max = '3';
-        inp.step = '0.1';
-        inp.addEventListener('change', () => {
-          sendPatch({ hoverExpandSec: Number(inp.value) });
-        });
-        refs.hoverExpandInp = inp;
-        r.ctrl.appendChild(inp);
+        const r = makeRow('展开详情的保持时间', '鼠标移出宠物、进度条与标题包围区域后多久缩回简洁态');
+        refs.autoHideSeg = makeSeg(
+          [
+            { value: '0.5', label: '快速' },
+            { value: '1', label: '正常' },
+            { value: '1.5', label: '慢速' },
+          ],
+          (v) => sendPatch({ autoHideSec: Number(v) })
+        );
+        r.ctrl.appendChild(refs.autoHideSeg.wrap);
         pBasic.appendChild(r.row);
       }
 
@@ -676,6 +670,19 @@
           (v) => sendPatch({ checkInEnabled: v === 'true' })
         );
         r.ctrl.appendChild(refs.checkInSeg.wrap);
+        pBasic.appendChild(r.row);
+      }
+
+      {
+        const r = makeRow('省电模式', '开启后在窗口失焦或隐藏时冻结宠物与进度条动效；关闭则始终保持动效运行');
+        refs.powerSaveSeg = makeSeg(
+          [
+            { value: 'true', label: '开启' },
+            { value: 'false', label: '关闭' },
+          ],
+          (v) => sendPatch({ powerSaveMode: v === 'true' })
+        );
+        r.ctrl.appendChild(refs.powerSaveSeg.wrap);
         pBasic.appendChild(r.row);
       }
 
@@ -1050,8 +1057,16 @@
       refs.defaultBarSeg.setActive(cfg.defaultBar === 'weekly' ? 'weekly' : '5h');
       refs.dirSeg.setActive(cfg.barDirection === 'right_aligned' ? 'right_aligned' : 'standard');
       refs.checkInSeg.setActive(cfg.checkInEnabled === false ? 'false' : 'true');
-      if (!isNodeFocused(refs.autoHideInp)) refs.autoHideInp.value = String(cfg.autoHideSec ?? 5);
-      if (!isNodeFocused(refs.hoverExpandInp)) refs.hoverExpandInp.value = String(cfg.hoverExpandSec ?? 1);
+      refs.powerSaveSeg.setActive(cfg.powerSaveMode === true ? 'true' : 'false');
+      const toSpeedTier = (val, fallback = 1) => {
+        const n = Number(val);
+        const eff = Number.isFinite(n) && n > 0 ? n : fallback;
+        if (eff <= 0.75) return '0.5';
+        if (eff <= 1.25) return '1';
+        return '1.5';
+      };
+      refs.hoverExpandSeg.setActive(toSpeedTier(cfg.hoverExpandSec, 1));
+      refs.autoHideSeg.setActive(toSpeedTier(cfg.autoHideSec, 1));
 
       const sleep = cfg.sleep || {};
       refs.sleepSeg.setActive(sleep.enabled === false ? 'false' : 'true');

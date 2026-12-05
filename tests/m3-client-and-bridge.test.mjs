@@ -211,6 +211,9 @@ test('overlay-styles defines light/dark themes, stripes, star flow, cap, and pow
   assert.match(css, /#FF629F/i);
   assert.match(css, /#FEDB3D/i);
   assert.match(css, /pp-aurora-flow/);
+  assert.match(css, /pp-line-shadow/);
+  assert.match(css, /pp-ta-char-in/);
+  assert.match(css, /width 260ms ease-out/);
   assert.match(css, /mask-image:\s*linear-gradient\(90deg,\s*transparent 0%,\s*#000 5%/);
   assert.match(css, /--pp-compact-opacity/);
   assert.match(css, /\.pp-seg-overspend/);
@@ -286,7 +289,15 @@ test('bundled client handles mount, hover/double-click, strike 4-click, check-in
   const stageEl = findByClass(rootEl, 'pp-stage')[0];
   const petHit = findByClass(rootEl, 'pp-pet-hit')[0];
 
-  // 悬停展开
+  // 悬停计时期间点击桌宠，应中断计时不展开
+  petHit.dispatchEvent({ type: 'pointerenter' });
+  petHit.dispatchEvent({ type: 'pointerdown', button: 0, clientX: 200, clientY: 380, pointerId: 3 });
+  petHit.dispatchEvent({ type: 'pointerup', clientX: 200, clientY: 380, pointerId: 3 });
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(stageEl.getAttribute('data-expanded'), '0');
+  petHit.dispatchEvent({ type: 'pointerleave' });
+
+  // 正常悬停展开
   petHit.dispatchEvent({ type: 'pointerenter' });
   await new Promise((r) => setTimeout(r, 40));
   assert.equal(stageEl.getAttribute('data-expanded'), '1');
@@ -311,23 +322,27 @@ test('bundled client handles mount, hover/double-click, strike 4-click, check-in
   const tickEl = findByClass(rootEl, 'pp-tick-virtual')[0];
   assert.equal(tickEl.getAttribute('data-marker'), 'pixel-paw');
 
-  // 展开与收起时桌宠仅纵向跳跃，横向 X 坐标不变
+  // 展开时进度条先出现，0.5s 后桌宠蓄力起跳落到进度条上，全程横向 X 坐标不变
   await new Promise((r) => setTimeout(r, 420));
   const compactX = api.getDiagnostics().petX;
   const compactY = api.getDiagnostics().petY;
   petHit.dispatchEvent({ type: 'pointerenter' });
   api.setExpanded(true);
   assert.equal(api.getDiagnostics().petX, compactX);
+  assert.equal(api.getDiagnostics().petY, compactY);
+  await new Promise((r) => setTimeout(r, 1120));
+  assert.equal(api.getDiagnostics().petX, compactX);
   assert.notEqual(api.getDiagnostics().petY, compactY);
 
-  // 详情态双击切换回 5h：标题变化且触发右滑进入动画，余量仅显示实际百分比
+  // 详情态双击切换回 5h：标题触发 Text Animate 逐字符动画，数字使用 Number Ticker 收敛到 60.0%
   petHit.dispatchEvent({ type: 'click' });
   petHit.dispatchEvent({ type: 'click' });
   assert.equal(stageEl.getAttribute('data-expanded'), '1');
   assert.equal(api.getDiagnostics().selectedBar, '5h');
   assert.equal(api.getDiagnostics().titleText, '5h额度');
   assert.ok(findByClass(rootEl, 'pp-title-enter').length >= 1);
-  await new Promise((r) => setTimeout(r, 480));
+  assert.ok(findByClass(rootEl, 'pp-ta-char').length >= 4);
+  await new Promise((r) => setTimeout(r, 1200));
   assert.equal(api.getDiagnostics().pctText, '60.0%');
   assert.equal(api.getDiagnostics().pctVisible, true);
 
@@ -393,8 +408,33 @@ test('bundled client handles mount, hover/double-click, strike 4-click, check-in
   assert.equal(api.getDiagnostics().bubbleText, '5刷新3');
   assert.ok(bridgeEvents.some((e) => e.type === 'checkin_completed' && e.payload.eventId === 'gemini:5h:999'));
 
-  // 失焦暂停 0fps
+  // 正常态右键向下拖拽触发弹射彩蛋，拦截右键菜单且不触发刷新
+  const beforeSlingshotRefresh = bridgeEvents.filter((e) => e.type === 'request_refresh').length;
+  let contextMenuBlocked = false;
+  petHit.dispatchEvent({ type: 'pointerdown', button: 2, clientX: 200, clientY: 380, pointerId: 11 });
+  petHit.dispatchEvent({ type: 'pointermove', clientX: 200, clientY: 394, pointerId: 11 });
+  assert.equal(petHit.getAttribute('data-slingshot'), '1');
+  petHit.dispatchEvent({
+    type: 'contextmenu',
+    preventDefault() {
+      contextMenuBlocked = true;
+    },
+  });
+  assert.equal(contextMenuBlocked, true);
+  petHit.dispatchEvent({ type: 'pointerup', button: 2, clientX: 200, clientY: 394, pointerId: 11 });
+  await new Promise((r) => setTimeout(r, 120));
+  assert.ok(api.getDiagnostics().petY < -20);
+  await new Promise((r) => setTimeout(r, 760));
+  assert.equal(petHit.getAttribute('data-slingshot'), '0');
+  assert.equal(bridgeEvents.filter((e) => e.type === 'request_refresh').length, beforeSlingshotRefresh);
+
+  // 默认关闭省电模式时，窗口失焦不冻结动效；开启省电模式后失焦才冻结
   win.dispatchEvent({ type: 'blur' });
+  assert.equal(stageEl.getAttribute('data-paused'), '0');
+  assert.equal(api.getDiagnostics().paused, false);
+  const powerSaveState = structuredClone(initialState);
+  powerSaveState.config.powerSaveMode = true;
+  api.updateState(powerSaveState);
   assert.equal(stageEl.getAttribute('data-paused'), '1');
   assert.equal(api.getDiagnostics().paused, true);
 

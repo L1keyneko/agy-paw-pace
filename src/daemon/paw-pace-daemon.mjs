@@ -63,6 +63,9 @@ export function sanitizeConfigPatch(rawPatch) {
   if (typeof rawPatch.checkInEnabled === 'boolean') {
     patch.checkInEnabled = rawPatch.checkInEnabled;
   }
+  if (typeof rawPatch.powerSaveMode === 'boolean') {
+    patch.powerSaveMode = rawPatch.powerSaveMode;
+  }
   if (rawPatch.lowQuotaThresholdPct !== undefined) {
     patch.lowQuotaThresholdPct = Math.round(clampNum(rawPatch.lowQuotaThresholdPct, 1, 50, 10));
   }

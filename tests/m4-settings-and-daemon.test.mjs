@@ -207,6 +207,7 @@ test('settings-panel mounts alongside obsidian-prism, switches tabs, and emits c
   const findBtn = (txt) => buttons.find((b) => b.textContent === txt);
 
   findBtn('左空右满').dispatchEvent({ type: 'click' });
+  findBtn('快速').dispatchEvent({ type: 'click' });
   findBtn('手动结束加班').dispatchEvent({ type: 'click' });
   findBtn('全部重置校准').dispatchEvent({ type: 'click' });
   findBtn('检查 GitHub 更新').dispatchEvent({ type: 'click' });
@@ -214,6 +215,7 @@ test('settings-panel mounts alongside obsidian-prism, switches tabs, and emits c
   findBtn('修复快捷方式').dispatchEvent({ type: 'click' });
 
   assert.ok(sent.some((e) => e.type === 'update_config' && e.payload.patch.barDirection === 'right_aligned'));
+  assert.ok(sent.some((e) => e.type === 'update_config' && e.payload.patch.hoverExpandSec === 0.5));
   assert.ok(sent.some((e) => e.type === 'end_overtime'));
   assert.ok(sent.some((e) => e.type === 'reset_calibration'));
   assert.ok(sent.some((e) => e.type === 'check_update'));

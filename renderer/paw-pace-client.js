@@ -9,11 +9,25 @@
   const ROOT_ID = boot.rootId || 'agy-paw-pace-root';
   const BINDING_NAME = boot.bindingName || '__agyPawPaceBridge';
   const LONG_PRESS_REFRESH_MS = 1000;
+  const SLINGSHOT_PULL_RATIO = 0.75;
   const LONG_PRESS_VISUAL_DELAY_MS = 180;
   const LONG_PRESS_MOVE_TOLERANCE_PX = 8;
   const DEFAULT_BAR_INSET_PX = 12;
   const COMPACT_PET_Y = -1;
   const EXPANDED_PET_Y = -13;
+  const EXPAND_JUMP_DELAY_MS = 500;
+  const COLLAPSE_DROP_DELAY_MS = 200;
+  const JUMP_CROUCH_RATIO = 0.125;
+  const JUMP_OVERSHOOT_RATIO = 0.375;
+  const JUMP_CROUCH_MS = 130;
+  const JUMP_RISE_MS = 180;
+  const JUMP_LAND_MS = 160;
+  const JUMP_SETTLE_MS = 70;
+  const DROP_FALL_MS = 180;
+  const DROP_SETTLE_MS = 80;
+  const TICKER_STIFFNESS = 220;
+  const TICKER_DAMPING = 34;
+  const EXPANDED_BOUNDS_PAD_PX = 4;
 
   const SELECTORS =
     Array.isArray(boot.selectors) && boot.selectors.length > 0
@@ -47,9 +61,12 @@
   let selectedBar = (state && state.config && state.config.defaultBar) || '5h';
   let expanded = false;
   let hoverInside = false;
+  let hoverCancelledUntilLeave = false;
   let bubbleHovered = false;
   let windowFocused = typeof document.hasFocus === 'function' ? document.hasFocus() : true;
-  let paused = Boolean(document.hidden || !windowFocused);
+  let paused = Boolean(
+    state && state.config && state.config.powerSaveMode === true && (document.hidden || !windowFocused)
+  );
 
   let hostAnchorEl = null;
   let anchorBoxWidth = 420;
@@ -66,6 +83,7 @@
   let turnDebounceTimer = 0;
   let longPressVisualTimer = 0;
   let longPressTimer = 0;
+  let petVerticalTimer = 0;
   let titleCleanupTimers = new Set();
   let geometryRafId = 0;
   let animRafId = 0;
@@ -82,14 +100,17 @@
   let lastStrikeNoticeId = '';
   let dragState = null;
   let longPressState = null;
+  let slingshotState = null;
+  let suppressContextMenuUntilMs = 0;
   let transitionAnim = null;
+  let petVerticalAnim = null;
+  let petGroundedY = COMPACT_PET_Y;
   let activeBubble = { open: false, text: '', tone: 'normal' };
 
-  // 标题切换状态与计数器动画状态
+  // 标题切换状态与 Magic UI Number Ticker 弹簧物理状态
   let renderedTitleBar = selectedBar;
   let displayedPct = null;
-  let lastTargetPct = null;
-  let pctCounterAnim = null;
+  let pctTicker = null;
 
   // 桌宠与标题/加班状态重合记录（预留给彩蛋动画的接口）
   const petOverlapListeners = new Set();
@@ -193,6 +214,7 @@
 
   const titleViewportEl = document.createElement('span');
   titleViewportEl.className = 'pp-title-viewport';
+  titleViewportEl.setAttribute('data-motion', 'text-animate');
   let activeTitleEl = document.createElement('span');
   activeTitleEl.className = 'pp-title-item';
   activeTitleEl.textContent = getBarTitleText(selectedBar);
@@ -255,6 +277,7 @@
   const pctLabelEl = document.createElement('span');
   pctLabelEl.className = 'pp-bar-meta';
   pctLabelEl.setAttribute('data-visible', '0');
+  pctLabelEl.setAttribute('data-motion', 'number-ticker');
   pctLabelEl.textContent = '--';
 
   barRowEl.appendChild(trackEl);
@@ -269,6 +292,7 @@
   petHitEl.setAttribute('aria-label', 'Paw Pace 像素宠物');
   petHitEl.setAttribute('data-overlap-zone', 'none');
   petHitEl.setAttribute('data-longpress', '0');
+  petHitEl.setAttribute('data-slingshot', '0');
 
   const petCanvasEl = document.createElement('canvas');
   petCanvasEl.className = 'pp-pet-canvas';
@@ -315,6 +339,18 @@
   function getActiveOvertimeState() {
     if (localOvertimeOverride) return localOvertimeOverride;
     return (state && state.overtimeState) || null;
+  }
+
+  function computePaused() {
+    if (getConfig().powerSaveMode !== true) return false;
+    return Boolean(document.hidden || !windowFocused);
+  }
+
+  function isNormalSlingshotEligible() {
+    if (getActiveCheckInQueue().length > 0) return false;
+    const ot = getActiveOvertimeState();
+    if (ot && ot.strike && ot.strike.active) return false;
+    return true;
   }
 
   function getActiveCheckInQueue() {
@@ -473,28 +509,50 @@
     return { petState: 'slacking', facing };
   }
 
+  function populateTextAnimateChars(containerEl, text, staggerMs) {
+    while (containerEl.firstChild) {
+      containerEl.removeChild(containerEl.firstChild);
+    }
+    const chars = Array.from(String(text || ''));
+    for (let i = 0; i < chars.length; i++) {
+      const ch = document.createElement('span');
+      ch.className = 'pp-ta-char';
+      ch.textContent = chars[i] === ' ' ? '\u00A0' : chars[i];
+      ch.style.setProperty('--pp-char-delay', `${i * staggerMs}ms`);
+      containerEl.appendChild(ch);
+    }
+  }
+
   function animateTitleTo(nextBarType) {
     const nextText = getBarTitleText(nextBarType);
-    if (renderedTitleBar === nextBarType && activeTitleEl.textContent === nextText) {
+    if (renderedTitleBar === nextBarType && activeTitleEl.getAttribute('data-title-text') === nextText) {
       return;
     }
+    const prevText =
+      activeTitleEl.getAttribute('data-title-text') ||
+      activeTitleEl.textContent ||
+      getBarTitleText(renderedTitleBar);
     renderedTitleBar = nextBarType;
 
     if (!expanded || prefersReducedMotion()) {
       activeTitleEl.className = 'pp-title-item';
+      activeTitleEl.setAttribute('data-title-text', nextText);
       activeTitleEl.textContent = nextText;
       return;
     }
 
     const exitingEl = activeTitleEl;
     exitingEl.className = 'pp-title-item pp-title-exit';
+    populateTextAnimateChars(exitingEl, prevText, 22);
 
     const enteringEl = document.createElement('span');
     enteringEl.className = 'pp-title-item pp-title-enter';
-    enteringEl.textContent = nextText;
+    enteringEl.setAttribute('data-title-text', nextText);
+    populateTextAnimateChars(enteringEl, nextText, 30);
     titleViewportEl.appendChild(enteringEl);
     activeTitleEl = enteringEl;
 
+    const cleanupDelayMs = Math.max(340, Array.from(nextText).length * 30 + 300);
     const cleanupId = setTimeout(() => {
       titleCleanupTimers.delete(cleanupId);
       if (destroyed) return;
@@ -505,49 +563,63 @@
       } catch {}
       if (activeTitleEl === enteringEl) {
         enteringEl.className = 'pp-title-item';
+        enteringEl.textContent = nextText;
       }
-    }, 260);
+    }, cleanupDelayMs);
     titleCleanupTimers.add(cleanupId);
   }
 
+  // Magic UI Number Ticker 弹簧阻尼数字动画 (stiffness=100, damping=60)
   function syncPctCounter(targetPct, nowMs) {
     if (!Number.isFinite(targetPct)) {
-      pctCounterAnim = null;
+      pctTicker = null;
       displayedPct = null;
-      lastTargetPct = null;
       pctLabelEl.textContent = '--';
       return;
     }
 
     if (displayedPct === null || prefersReducedMotion()) {
-      pctCounterAnim = null;
+      pctTicker = null;
       displayedPct = targetPct;
-      lastTargetPct = targetPct;
       pctLabelEl.textContent = `${displayedPct.toFixed(1)}%`;
       return;
     }
 
-    if (lastTargetPct === null || Math.abs(targetPct - lastTargetPct) >= 0.05) {
-      lastTargetPct = targetPct;
-      pctCounterAnim = {
-        active: true,
-        fromPct: displayedPct,
-        toPct: targetPct,
-        startMs: nowMs,
-        durationMs: 420,
-      };
+    if (!pctTicker) {
+      if (Math.abs(targetPct - displayedPct) >= 0.05) {
+        pctTicker = {
+          active: true,
+          value: displayedPct,
+          target: targetPct,
+          velocity: 0,
+          lastMs: nowMs,
+        };
+        ensureAnimLoop();
+      }
+    } else if (Math.abs(targetPct - pctTicker.target) >= 0.05) {
+      pctTicker.target = targetPct;
+      pctTicker.active = true;
+      pctTicker.lastMs = nowMs;
       ensureAnimLoop();
     }
 
-    if (pctCounterAnim && pctCounterAnim.active) {
-      const elapsed = nowMs - pctCounterAnim.startMs;
-      const t = Math.min(1, Math.max(0, elapsed / pctCounterAnim.durationMs));
-      // 四次方 ease-out：起始快速变化，接近目标数字时平滑减速
-      const eased = 1 - Math.pow(1 - t, 4);
-      displayedPct = pctCounterAnim.fromPct + (pctCounterAnim.toPct - pctCounterAnim.fromPct) * eased;
-      if (t >= 1) {
-        displayedPct = pctCounterAnim.toPct;
-        pctCounterAnim = null;
+    if (pctTicker && pctTicker.active) {
+      const dt = Math.min(0.032, Math.max(0.001, (nowMs - pctTicker.lastMs) / 1000));
+      pctTicker.lastMs = nowMs;
+      const force = TICKER_STIFFNESS * (pctTicker.target - pctTicker.value);
+      const dampingForce = -TICKER_DAMPING * pctTicker.velocity;
+      const accel = force + dampingForce;
+      pctTicker.velocity += accel * dt;
+      pctTicker.value += pctTicker.velocity * dt;
+
+      if (Math.abs(pctTicker.target - pctTicker.value) < 0.04 && Math.abs(pctTicker.velocity) < 0.08) {
+        pctTicker.value = pctTicker.target;
+        pctTicker.velocity = 0;
+        pctTicker.active = false;
+        pctTicker = null;
+        displayedPct = targetPct;
+      } else {
+        displayedPct = pctTicker.value;
       }
     }
 
@@ -790,11 +862,188 @@
     showBubble(rendered, { tone });
   }
 
+  function clearPetVerticalMotion() {
+    clearTimeout(petVerticalTimer);
+    petVerticalTimer = 0;
+    petVerticalAnim = null;
+    petHitEl.setAttribute('data-jumping', '0');
+    petCanvasEl.style.transform = '';
+  }
+
+  function stepPetVerticalAnim(nowMs) {
+    if (!petVerticalAnim) return null;
+    const anim = petVerticalAnim;
+    const elapsed = Math.max(0, nowMs - anim.startMs);
+
+    if (anim.type === 'jump') {
+      const crouchPx = anim.petSize * JUMP_CROUCH_RATIO;
+      const overshootPx = anim.petSize * JUMP_OVERSHOOT_RATIO;
+      const crouchY = anim.fromY + crouchPx;
+      const peakY = anim.toY - overshootPx;
+      const t1 = JUMP_CROUCH_MS;
+      const t2 = t1 + JUMP_RISE_MS;
+      const t3 = t2 + JUMP_LAND_MS;
+      const t4 = t3 + JUMP_SETTLE_MS;
+
+      if (elapsed < t1) {
+        const p = 1 - Math.pow(1 - elapsed / JUMP_CROUCH_MS, 2);
+        return {
+          y: anim.fromY + crouchPx * p,
+          scaleX: 1 + 0.12 * p,
+          scaleY: 1 - 0.16 * p,
+        };
+      }
+      if (elapsed < t2) {
+        const u = (elapsed - t1) / JUMP_RISE_MS;
+        const p = 1 - Math.pow(1 - u, 2);
+        return {
+          y: crouchY + (peakY - crouchY) * p,
+          scaleX: 0.92 + 0.08 * p,
+          scaleY: 1.10 - 0.10 * p,
+        };
+      }
+      if (elapsed < t3) {
+        const u = (elapsed - t2) / JUMP_LAND_MS;
+        const p = u * u;
+        return {
+          y: peakY + (anim.toY - peakY) * p,
+          scaleX: 1 - 0.03 * p,
+          scaleY: 1 + 0.04 * p,
+        };
+      }
+      if (elapsed < t4) {
+        const u = (elapsed - t3) / JUMP_SETTLE_MS;
+        const p = 1 - Math.pow(1 - u, 2);
+        return {
+          y: anim.toY,
+          scaleX: 1.06 - 0.06 * p,
+          scaleY: 0.92 + 0.08 * p,
+        };
+      }
+
+      petGroundedY = anim.toY;
+      petVerticalAnim = null;
+      petHitEl.setAttribute('data-jumping', '0');
+      petCanvasEl.style.transform = '';
+      return { y: anim.toY, scaleX: 1, scaleY: 1 };
+    }
+
+    if (anim.type === 'slingshot') {
+      const s1 = anim.riseMs;
+      const s2 = s1 + anim.fallMs;
+      const s3 = s2 + anim.settleMs;
+      if (elapsed < s1) {
+        const u = elapsed / anim.riseMs;
+        const p = 1 - Math.pow(1 - u, 2.2);
+        return {
+          y: anim.fromY + (anim.peakY - anim.fromY) * p,
+          scaleX: 0.80 + 0.20 * p,
+          scaleY: 1.24 - 0.24 * p,
+        };
+      }
+      if (elapsed < s2) {
+        const u = (elapsed - s1) / anim.fallMs;
+        const p = u * u;
+        return {
+          y: anim.peakY + (anim.toY - anim.peakY) * p,
+          scaleX: 1 - 0.06 * p,
+          scaleY: 1 + 0.08 * p,
+        };
+      }
+      if (elapsed < s3) {
+        const u = (elapsed - s2) / anim.settleMs;
+        const p = 1 - Math.pow(1 - u, 2);
+        return {
+          y: anim.toY,
+          scaleX: 1.16 - 0.16 * p,
+          scaleY: 0.82 + 0.18 * p,
+        };
+      }
+
+      petGroundedY = anim.toY;
+      petVerticalAnim = null;
+      petHitEl.setAttribute('data-jumping', '0');
+      petHitEl.setAttribute('data-slingshot', '0');
+      petCanvasEl.style.transform = '';
+      return { y: anim.toY, scaleX: 1, scaleY: 1 };
+    }
+
+    // drop: 重力加速掉落 + 落地缓冲
+    const d1 = DROP_FALL_MS;
+    const d2 = d1 + DROP_SETTLE_MS;
+    if (elapsed < d1) {
+      const u = elapsed / DROP_FALL_MS;
+      const p = u * u;
+      return {
+        y: anim.fromY + (anim.toY - anim.fromY) * p,
+        scaleX: 1 - 0.04 * p,
+        scaleY: 1 + 0.06 * p,
+      };
+    }
+    if (elapsed < d2) {
+      const u = (elapsed - d1) / DROP_SETTLE_MS;
+      const p = 1 - Math.pow(1 - u, 2);
+      return {
+        y: anim.toY,
+        scaleX: 1.09 - 0.09 * p,
+        scaleY: 0.88 + 0.12 * p,
+      };
+    }
+
+    petGroundedY = anim.toY;
+    petVerticalAnim = null;
+    petHitEl.setAttribute('data-jumping', '0');
+    petCanvasEl.style.transform = '';
+    return { y: anim.toY, scaleX: 1, scaleY: 1 };
+  }
+
   function setExpanded(nextExpanded) {
     const target = Boolean(nextExpanded);
     if (expanded === target) return;
     expanded = target;
     stageEl.setAttribute('data-expanded', expanded ? '1' : '0');
+    clearPetVerticalMotion();
+
+    if (prefersReducedMotion()) {
+      petGroundedY = expanded ? EXPANDED_PET_Y : COMPACT_PET_Y;
+      updateView();
+      return;
+    }
+
+    if (expanded) {
+      // 进度条先出现，0.5s 后桌宠蓄力起跳落到进度条上
+      petVerticalTimer = setTimeout(() => {
+        petVerticalTimer = 0;
+        if (destroyed || !expanded) return;
+        petVerticalAnim = {
+          type: 'jump',
+          startMs: Date.now(),
+          fromY: petGroundedY,
+          toY: EXPANDED_PET_Y,
+          petSize: getPetSizePx(),
+        };
+        petHitEl.setAttribute('data-jumping', '1');
+        ensureAnimLoop();
+        updateView();
+      }, EXPAND_JUMP_DELAY_MS);
+    } else {
+      // 进度条先回落，0.5s 后桌宠掉落到细进度条上
+      petVerticalTimer = setTimeout(() => {
+        petVerticalTimer = 0;
+        if (destroyed || expanded) return;
+        petVerticalAnim = {
+          type: 'drop',
+          startMs: Date.now(),
+          fromY: petGroundedY,
+          toY: COMPACT_PET_Y,
+          petSize: getPetSizePx(),
+        };
+        petHitEl.setAttribute('data-jumping', '1');
+        ensureAnimLoop();
+        updateView();
+      }, COLLAPSE_DROP_DELAY_MS);
+    }
+
     updateView();
   }
 
@@ -805,11 +1054,17 @@
 
   function scheduleAutoHide() {
     clearTimeout(autoHideTimer);
-    if (hoverInside || bubbleHovered) return;
-    if (getActiveCheckInQueue().length > 0 || dragState || (transitionAnim && transitionAnim.active)) {
+    if (!expanded || hoverInside || bubbleHovered) return;
+    if (
+      getActiveCheckInQueue().length > 0 ||
+      dragState ||
+      (slingshotState && slingshotState.active) ||
+      (petVerticalAnim && petVerticalAnim.type === 'slingshot') ||
+      (transitionAnim && transitionAnim.active)
+    ) {
       return;
     }
-    const sec = Number(getConfig().autoHideSec ?? 5);
+    const sec = Number(getConfig().autoHideSec ?? 1);
     if (!Number.isFinite(sec) || sec <= 0) return;
     autoHideTimer = setTimeout(() => {
       if (!hoverInside && !bubbleHovered && getActiveCheckInQueue().length === 0 && !dragState) {
@@ -823,7 +1078,7 @@
     const bar = pace ? (barType === 'weekly' ? pace.weekly : pace.fiveHour) : null;
     const petPct = bar && bar.geometry ? bar.geometry.petPct : 100;
     const x = pctToStageX(petPct);
-    const y = getTrackMetrics().petY;
+    const y = petGroundedY;
     return { x, y, barType, petPct };
   }
 
@@ -877,6 +1132,14 @@
       rootEl.style.display = 'block';
     }
 
+    const nextPaused = computePaused();
+    if (nextPaused !== paused) {
+      paused = nextPaused;
+      stageEl.setAttribute('data-paused', paused ? '1' : '0');
+      if (paused) stopAnimationLoop();
+      else ensureAnimLoop();
+    }
+
     lastTheme = detectHostTheme();
     stageEl.setAttribute('data-theme', lastTheme);
     stageEl.setAttribute('data-direction', cfg.barDirection === 'right_aligned' ? 'right_aligned' : 'standard');
@@ -901,6 +1164,7 @@
     const activeCheckIn = checkInQueue[0] || null;
     if (activeCheckIn && !expanded) {
       expanded = true;
+      petGroundedY = EXPANDED_PET_Y;
       stageEl.setAttribute('data-expanded', '1');
     }
 
@@ -989,15 +1253,22 @@
 
     let petX;
     let petY;
+    const vertFrame = stepPetVerticalAnim(nowMs);
     if (dragState) {
       petX = pctToStageX(dragState.currentPct);
-      petY = getTrackMetrics().petY;
+      petY = expanded ? EXPANDED_PET_Y : COMPACT_PET_Y;
+    } else if (slingshotState && slingshotState.active) {
+      const pos = getPetTargetPosition({ pace, activeBar: effectiveBar, checkInEvent: activeCheckIn });
+      petX = pos.x;
+      const charge = slingshotState.charge || 0;
+      petY = petGroundedY + (slingshotState.pullPx || 0) * 0.45;
+      petCanvasEl.style.transform = `scale(${(1 + 0.24 * charge).toFixed(3)}, ${(1 - 0.34 * charge).toFixed(3)})`;
     } else if (transitionAnim && transitionAnim.active) {
       const elapsed = nowMs - transitionAnim.startMs;
       const t = Math.min(1, Math.max(0, elapsed / transitionAnim.durationMs));
       const eased = 1 - Math.pow(1 - t, 3);
       petX = transitionAnim.fromX + (transitionAnim.toX - transitionAnim.fromX) * eased;
-      petY = transitionAnim.fromY + (transitionAnim.toY - transitionAnim.fromY) * eased;
+      petY = vertFrame ? vertFrame.y : transitionAnim.fromY + (transitionAnim.toY - transitionAnim.fromY) * eased;
       if (t >= 1) {
         const doneCb = transitionAnim.onComplete;
         transitionAnim = null;
@@ -1006,7 +1277,11 @@
     } else {
       const pos = getPetTargetPosition({ pace, activeBar: effectiveBar, checkInEvent: activeCheckIn });
       petX = pos.x;
-      petY = pos.y;
+      petY = vertFrame ? vertFrame.y : pos.y;
+    }
+
+    if (vertFrame) {
+      petCanvasEl.style.transform = `scale(${vertFrame.scaleX.toFixed(3)}, ${vertFrame.scaleY.toFixed(3)})`;
     }
 
     petHitEl.style.left = `${Math.round(petX)}px`;
@@ -1201,6 +1476,47 @@
     longPressState = null;
   }
 
+  function cancelSlingshot() {
+    if (!slingshotState) return;
+    const wasActive = slingshotState.active;
+    slingshotState = null;
+    if (wasActive) {
+      petHitEl.setAttribute('data-jumping', '0');
+      petHitEl.setAttribute('data-slingshot', '0');
+      petCanvasEl.style.transform = '';
+      updateView();
+    }
+  }
+
+  function launchSlingshot(charge, fromY) {
+    const safeCharge = Math.min(1, Math.max(0.25, Number(charge) || 0.5));
+    const petSize = getPetSizePx();
+    const launchHeightPx = petSize * (0.9 + 1.1 * safeCharge);
+    const targetY = expanded ? EXPANDED_PET_Y : COMPACT_PET_Y;
+
+    slingshotState = null;
+    suppressContextMenuUntilMs = Date.now() + 500;
+    clearTimeout(clickDebounceTimer);
+    clickDebounceTimer = 0;
+
+    clearPetVerticalMotion();
+    petVerticalAnim = {
+      type: 'slingshot',
+      startMs: Date.now(),
+      fromY: Number.isFinite(fromY) ? fromY : targetY,
+      peakY: targetY - launchHeightPx,
+      toY: targetY,
+      riseMs: Math.round(240 + 120 * safeCharge),
+      fallMs: Math.round(220 + 110 * safeCharge),
+      settleMs: 110,
+      petSize,
+    };
+    petHitEl.setAttribute('data-jumping', '1');
+    petHitEl.setAttribute('data-slingshot', '1');
+    ensureAnimLoop();
+    updateView();
+  }
+
   function triggerLongPressRefresh() {
     if (!longPressState || destroyed) return;
     longPressState.triggered = true;
@@ -1227,22 +1543,92 @@
     showBubble('正在刷新额度~', { tone: 'normal', autoCloseSec: 2.5 });
   }
 
-  // 事件绑定：热区悬停展开与自动隐藏
+  // 展开态最小外接长方形保持区域判定（包含桌宠、进度条与标题）
+  function isPointInExpandedBounds(clientX, clientY) {
+    if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return false;
+    const targets = [trackEl, detailHeaderEl, petHitEl];
+    if (activeBubble.open) targets.push(bubbleEl);
+    let minL = Infinity;
+    let minT = Infinity;
+    let maxR = -Infinity;
+    let maxB = -Infinity;
+    let validCount = 0;
+
+    for (let i = 0; i < targets.length; i++) {
+      try {
+        const r = targets[i].getBoundingClientRect();
+        if (r && (r.width > 0 || r.height > 0)) {
+          minL = Math.min(minL, r.left);
+          minT = Math.min(minT, r.top);
+          maxR = Math.max(maxR, r.right);
+          maxB = Math.max(maxB, r.bottom);
+          validCount += 1;
+        }
+      } catch {}
+    }
+    if (validCount === 0) return false;
+    return (
+      clientX >= minL - EXPANDED_BOUNDS_PAD_PX &&
+      clientX <= maxR + EXPANDED_BOUNDS_PAD_PX &&
+      clientY >= minT - EXPANDED_BOUNDS_PAD_PX &&
+      clientY <= maxB + EXPANDED_BOUNDS_PAD_PX
+    );
+  }
+
+  function onDocumentPointerMove(evt) {
+    if (destroyed || !evt) return;
+    if (slingshotState) {
+      handleSlingshotPointerMove(evt);
+    }
+    if (!expanded) return;
+    const x = Number(evt.clientX);
+    const y = Number(evt.clientY);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    const inside = isPointInExpandedBounds(x, y);
+    if (inside) {
+      hoverInside = true;
+      clearTimeout(autoHideTimer);
+      autoHideTimer = 0;
+    } else if (hoverInside) {
+      hoverInside = false;
+      scheduleAutoHide();
+    }
+  }
+
+  function onDocumentPointerLeave() {
+    if (!expanded || destroyed) return;
+    if (hoverInside) {
+      hoverInside = false;
+      scheduleAutoHide();
+    }
+  }
+
+  // 事件绑定：热区悬停展开（点击可中断）与自动隐藏
   function onEnterHotspot() {
     hoverInside = true;
     clearTimeout(autoHideTimer);
-    if (expanded) return;
+    autoHideTimer = 0;
+    if (expanded || hoverCancelledUntilLeave) return;
     const delayMs = Math.max(0, Number(getConfig().hoverExpandSec ?? 1) * 1000);
     clearTimeout(hoverExpandTimer);
     hoverExpandTimer = setTimeout(() => {
-      if (hoverInside) setExpanded(true);
+      hoverExpandTimer = 0;
+      if (hoverInside && !hoverCancelledUntilLeave) setExpanded(true);
     }, delayMs);
   }
 
-  function onLeaveHotspot() {
-    hoverInside = false;
+  function onLeaveHotspot(evt) {
+    hoverCancelledUntilLeave = false;
     clearTimeout(hoverExpandTimer);
+    hoverExpandTimer = 0;
     cancelLongPress({ keepSuppress: true });
+    if (expanded && evt && Number.isFinite(Number(evt.clientX)) && Number.isFinite(Number(evt.clientY))) {
+      if (isPointInExpandedBounds(Number(evt.clientX), Number(evt.clientY))) {
+        hoverInside = true;
+        return;
+      }
+    }
+    hoverInside = false;
     scheduleAutoHide();
   }
 
@@ -1266,13 +1652,48 @@
   let suppressClickUntilMs = 0;
 
   petHitEl.addEventListener('pointerdown', (evt) => {
-    if (evt && evt.button !== undefined && evt.button !== 0) return;
     if (evt && evt.target && bubbleEl.contains && bubbleEl.contains(evt.target)) return;
+
+    // 右键按下：正常态向下拖拽触发弹射彩蛋
+    if (evt && evt.button === 2) {
+      if (!isNormalSlingshotEligible() || dragState) return;
+      evt.preventDefault?.();
+      if (!expanded) {
+        clearTimeout(hoverExpandTimer);
+        hoverExpandTimer = 0;
+        hoverCancelledUntilLeave = true;
+      }
+      cancelLongPress();
+      cancelSlingshot();
+      suppressContextMenuUntilMs = Date.now() + 800;
+      slingshotState = {
+        pointerId: evt.pointerId,
+        startX: Number(evt.clientX || 0),
+        startY: Number(evt.clientY || 0),
+        active: false,
+        pullPx: 0,
+        charge: 0,
+      };
+      try {
+        petHitEl.setPointerCapture && evt.pointerId !== undefined && petHitEl.setPointerCapture(evt.pointerId);
+      } catch {}
+      return;
+    }
+
+    if (evt && evt.button !== undefined && evt.button !== 0) return;
+
+    // 点击/按下桌宠时中断未展开的悬停展开计时，不展开详情
+    if (!expanded) {
+      clearTimeout(hoverExpandTimer);
+      hoverExpandTimer = 0;
+      hoverCancelledUntilLeave = true;
+    }
 
     const queue = getActiveCheckInQueue();
     const activeCheckIn = queue[0];
     if (activeCheckIn) {
       cancelLongPress();
+      cancelSlingshot();
       evt.preventDefault?.();
       const startX = Number(evt.clientX || 0);
       const initialPct = stageXToPct(parseFloat(petHitEl.style.left) || 0);
@@ -1290,7 +1711,7 @@
       return;
     }
 
-    // 非打卡态：启动长按 1s 刷新计时
+    // 非打卡态左键：启动静止长按 1s 刷新计时
     cancelLongPress();
     longPressState = {
       pointerId: evt && evt.pointerId,
@@ -1309,6 +1730,64 @@
     }, LONG_PRESS_REFRESH_MS);
   });
 
+  function handleSlingshotPointerMove(evt) {
+    if (!slingshotState) return false;
+    if (!isNormalSlingshotEligible()) {
+      cancelSlingshot();
+      return false;
+    }
+    const dy = Number((evt && evt.clientY) || 0) - slingshotState.startY;
+    if (!slingshotState.active && dy <= 3) return false;
+
+    if (!slingshotState.active) {
+      slingshotState.active = true;
+      clearPetVerticalMotion();
+      petHitEl.setAttribute('data-jumping', '1');
+      petHitEl.setAttribute('data-slingshot', '1');
+    }
+
+    suppressContextMenuUntilMs = Date.now() + 800;
+    const maxPullPx = Math.max(14, Math.round(getPetSizePx() * SLINGSHOT_PULL_RATIO));
+    const clampedPull = Math.max(0, Math.min(maxPullPx, dy));
+    slingshotState.pullPx = clampedPull;
+    slingshotState.charge = clampedPull / maxPullPx;
+
+    if (dy >= maxPullPx) {
+      const currentY = petGroundedY + clampedPull * 0.45;
+      launchSlingshot(1, currentY);
+      return true;
+    }
+    updateView();
+    return true;
+  }
+
+  function finishSlingshot() {
+    if (!slingshotState) return false;
+    const st = slingshotState;
+    suppressContextMenuUntilMs = Date.now() + 400;
+    if (st.active && st.pullPx >= 6) {
+      const currentY = petGroundedY + st.pullPx * 0.45;
+      launchSlingshot(st.charge, currentY);
+      return true;
+    }
+    cancelSlingshot();
+    return true;
+  }
+
+  function onPetContextMenu(evt) {
+    if (slingshotState || Date.now() < suppressContextMenuUntilMs || isNormalSlingshotEligible()) {
+      evt && evt.preventDefault?.();
+    }
+  }
+
+  function onDocumentContextMenu(evt) {
+    if (slingshotState || Date.now() < suppressContextMenuUntilMs) {
+      evt && evt.preventDefault?.();
+    }
+  }
+
+  petHitEl.addEventListener('contextmenu', onPetContextMenu);
+
   petHitEl.addEventListener('pointermove', (evt) => {
     if (dragState) {
       const dx = Number(evt.clientX || 0) - dragState.startX;
@@ -1320,6 +1799,11 @@
       const relX = Number(evt.clientX || 0) - stageLeft;
       dragState.currentPct = stageXToPct(relX);
       updateView();
+      return;
+    }
+
+    if (slingshotState) {
+      handleSlingshotPointerMove(evt);
       return;
     }
 
@@ -1379,10 +1863,17 @@
       finishCheckInDrag();
       return;
     }
+    if (slingshotState) {
+      finishSlingshot();
+      return;
+    }
     cancelLongPress({ keepSuppress: true });
   });
 
   petHitEl.addEventListener('pointercancel', () => {
+    if (slingshotState) {
+      finishSlingshot();
+    }
     cancelLongPress({ keepSuppress: true });
     if (dragState) {
       dragState = null;
@@ -1391,6 +1882,11 @@
   });
 
   petHitEl.addEventListener('click', (evt) => {
+    if (!expanded) {
+      clearTimeout(hoverExpandTimer);
+      hoverExpandTimer = 0;
+      hoverCancelledUntilLeave = true;
+    }
     if (suppressClickUntilMs > Date.now()) {
       suppressClickUntilMs = 0;
       return;
@@ -1440,11 +1936,18 @@
     hideBubble();
   }
 
+  function onDocumentPointerUp() {
+    if (slingshotState) {
+      finishSlingshot();
+    }
+  }
+
   function onVisibilityOrFocusChange() {
-    paused = Boolean(document.hidden || !windowFocused);
+    paused = computePaused();
     stageEl.setAttribute('data-paused', paused ? '1' : '0');
     if (paused) {
       cancelLongPress();
+      cancelSlingshot();
       stopAnimationLoop();
     } else {
       updateView();
@@ -1480,7 +1983,9 @@
     if (destroyed || paused) return;
     const now = typeof ts === 'number' && ts > 0 ? ts : Date.now();
     const hasHighFreqAnim = Boolean(
-      (transitionAnim && transitionAnim.active) || (pctCounterAnim && pctCounterAnim.active)
+      (transitionAnim && transitionAnim.active) ||
+        (pctTicker && pctTicker.active) ||
+        Boolean(petVerticalAnim)
     );
     if (now - lastFrameAtMs >= 160) {
       lastFrameAtMs = now;
@@ -1665,6 +2170,11 @@
     G.addEventListener('focus', onWindowFocus);
     document.addEventListener('visibilitychange', onVisibilityOrFocusChange);
     document.addEventListener('pointerdown', onDocumentPointerDown, true);
+    document.addEventListener('pointermove', onDocumentPointerMove, { passive: true });
+    document.addEventListener('pointerup', onDocumentPointerUp);
+    document.addEventListener('pointercancel', onDocumentPointerUp);
+    document.addEventListener('contextmenu', onDocumentContextMenu, true);
+    document.addEventListener('pointerleave', onDocumentPointerLeave);
     document.addEventListener('keydown', onDocumentKeyDown, true);
 
     if (!settingsPanel && SettingsPanelMod && typeof SettingsPanelMod.createSettingsPanel === 'function') {
@@ -1740,7 +2250,7 @@
       petOverlap: getPetOverlapState(),
       pctText: pctLabelEl.textContent,
       pctVisible: pctLabelEl.getAttribute('data-visible') === '1',
-      titleText: activeTitleEl.textContent,
+      titleText: getBarTitleText(renderedTitleBar),
       bubbleOpen: activeBubble.open,
       bubbleText: activeBubble.text,
       checkInCount: getActiveCheckInQueue().length,
@@ -1755,6 +2265,8 @@
     destroyed = true;
     clearHoverAndHideTimers();
     cancelLongPress();
+    cancelSlingshot();
+    clearPetVerticalMotion();
     clearTimeout(bubbleTimer);
     clearTimeout(clickDebounceTimer);
     clearTimeout(modelDebounceTimer);
@@ -1793,6 +2305,11 @@
       G.removeEventListener('focus', onWindowFocus);
       document.removeEventListener('visibilitychange', onVisibilityOrFocusChange);
       document.removeEventListener('pointerdown', onDocumentPointerDown, true);
+      document.removeEventListener('pointermove', onDocumentPointerMove);
+      document.removeEventListener('pointerup', onDocumentPointerUp);
+      document.removeEventListener('pointercancel', onDocumentPointerUp);
+      document.removeEventListener('contextmenu', onDocumentContextMenu, true);
+      document.removeEventListener('pointerleave', onDocumentPointerLeave);
       document.removeEventListener('keydown', onDocumentKeyDown, true);
     } catch {}
     try {

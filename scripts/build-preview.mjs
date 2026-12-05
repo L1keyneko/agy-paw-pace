@@ -21,6 +21,8 @@ export function buildPreviewHtml({ pluginRoot = resolveDefaultPluginRoot() } = {
     activePoolId: 'gemini',
     config: {
       ...DEFAULT_CONFIG,
+      hoverExpandSec: 0.5,
+      autoHideSec: 1,
       sleep: { enabled: true, start: '00:00', end: '08:00' },
     },
     calibration: {
@@ -235,7 +237,7 @@ export function buildPreviewHtml({ pluginRoot = resolveDefaultPluginRoot() } = {
 
   <div class="chat-box-wrap">
     <div data-testid="agent-input-box">
-      <div class="fake-editor" contenteditable="true">悬停上方像素猫娘 1s 展开详情；单击弹台词，双击切换 5h/周额度（简洁态不展开），长按 1s 刷新额度~</div>
+      <div class="fake-editor" contenteditable="true">悬停像素猫娘 0.5s 展开详情，移出包围区 1s 后先缩回 0.2s 再掉落；右键向下拖拽可玩弹射彩蛋，长按 1s 刷新，双击切换 5h/周~</div>
       <div class="fake-toolbar">
         <button id="btn-model-chip" type="button">Gemini 4 Neon</button>
         <button id="btn-expand-now" type="button">强制展开/收起</button>
