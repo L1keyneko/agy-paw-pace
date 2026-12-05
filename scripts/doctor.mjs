@@ -34,6 +34,7 @@ export const ALLOWED_PLUGIN_MANIFEST_FIELDS = Object.freeze(
 );
 
 export const SETTINGS_SECTION_ID = 'agy-paw-pace-settings-sec';
+export const SETTINGS_NAV_BTN_ID = 'agy-paw-pace-settings-nav';
 
 function resolveDefaultPluginRoot() {
   const here = path.dirname(fileURLToPath(import.meta.url));
@@ -117,6 +118,7 @@ export function checkCoexistenceNamespaces() {
   const ownTokens = {
     rootId: ROOT_ELEMENT_ID,
     settingsSectionId: SETTINGS_SECTION_ID,
+    settingsNavBtnId: SETTINGS_NAV_BTN_ID,
     windowGlobalKey: WINDOW_GLOBAL_KEY,
     cdpBinding: CDP_BRIDGE_BINDING,
   };

@@ -65,6 +65,46 @@ export const DEFAULT_BUBBLE_LINES = Object.freeze({
   fiveHourResetAction: ['5刷新3'],
 });
 
+export const COLOR_SCHEMES = Object.freeze({
+  follow_theme: Object.freeze({
+    id: 'follow_theme',
+    label: '跟随主题',
+    track: null,
+    surplus: null,
+    overspend: '#D3D3D3',
+  }),
+  cat_eyes: Object.freeze({
+    id: 'cat_eyes',
+    label: '猫猫瞳色',
+    track: '#5E72E4',
+    surplus: '#FF629F',
+    overspend: '#FEDB3D',
+  }),
+  neon_sunset: Object.freeze({
+    id: 'neon_sunset',
+    label: 'Neon Sunset',
+    track: '#FF0055',
+    surplus: '#8800FF',
+    overspend: '#FF5500',
+  }),
+  sunflower: Object.freeze({
+    id: 'sunflower',
+    label: 'Sunflower',
+    track: '#FFC512',
+    surplus: '#FFB700',
+    overspend: '#FBE8A8',
+  }),
+  aurora: Object.freeze({
+    id: 'aurora',
+    label: 'Aurora',
+    track: '#2B32B2',
+    surplus: '#1488CC',
+    overspend: '#7CFFC4',
+  }),
+});
+
+export const COLOR_SCHEME_IDS = Object.freeze(Object.keys(COLOR_SCHEMES));
+
 export const DEFAULT_CONFIG = Object.freeze({
   enabled: true,
   defaultBar: '5h',
@@ -82,17 +122,18 @@ export const DEFAULT_CONFIG = Object.freeze({
   powerSaveMode: false,
   lowQuotaThresholdPct: 10,
   theme: {
+    colorScheme: 'follow_theme',
     followHostTheme: true,
-    accentColor: '#F19CBB',
-    opacity: 0.88,
-    compactBarOpacity: 0.85,
+    accentColor: '#5E72E4',
+    opacity: 1,
+    compactBarOpacity: 0.75,
   },
   pet: {
     sizePx: 32,
     spritePath: '',
   },
   bubble: {
-    autoCloseSec: 6,
+    autoCloseSec: 5,
     lines: DEFAULT_BUBBLE_LINES,
   },
   updater: {

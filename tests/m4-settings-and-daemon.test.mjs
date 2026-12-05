@@ -140,13 +140,13 @@ function createSettingsSandboxDom() {
     },
   };
 
-  const sandbox = { document, globalThis: {} };
+  const sandbox = { document, globalThis: {}, setTimeout, clearTimeout };
   sandbox.window = sandbox;
   sandbox.globalThis = sandbox;
   return { sandbox, panel, prismSec, findById };
 }
 
-test('settings-panel mounts alongside obsidian-prism, switches tabs, and emits config/action events', () => {
+test('settings-panel mounts alongside obsidian-prism, handles custom dropdowns, hold buttons, and emits config/action events', async () => {
   const { sandbox, panel, prismSec } = createSettingsSandboxDom();
   const bubbleCode = fs.readFileSync(path.resolve('renderer', 'bubble-engine.js'), 'utf8');
   const settingsCode = fs.readFileSync(path.resolve('renderer', 'settings-panel.js'), 'utf8');
@@ -196,37 +196,248 @@ test('settings-panel mounts alongside obsidian-prism, switches tabs, and emits c
   assert.equal(panel.children.includes(sec), true);
 
   // 递归搜集 Shadow DOM 内按钮并触发关键操作
-  const collectButtons = (n) => {
+  const collectByTag = (n, tag) => {
     const out = [];
-    if (n.tagName === 'BUTTON') out.push(n);
-    for (const c of n.children || []) out.push(...collectButtons(c));
-    if (n.shadowRoot) out.push(...collectButtons(n.shadowRoot));
+    if (n.tagName === tag) out.push(n);
+    for (const c of n.children || []) out.push(...collectByTag(c, tag));
+    if (n.shadowRoot) out.push(...collectByTag(n.shadowRoot, tag));
     return out;
   };
-  const buttons = collectButtons(sec);
-  const findBtn = (txt) => buttons.find((b) => b.textContent === txt);
+  const buttons = collectByTag(sec, 'BUTTON');
+  const getDeepText = (n) =>
+    (n.textContent || '') + (n.children || []).map((c) => getDeepText(c)).join('');
+  const findBtn = (txt) => buttons.find((b) => getDeepText(b) === txt);
 
-  findBtn('左空右满').dispatchEvent({ type: 'click' });
-  findBtn('快速').dispatchEvent({ type: 'click' });
-  findBtn('手动结束加班').dispatchEvent({ type: 'click' });
-  findBtn('全部重置校准').dispatchEvent({ type: 'click' });
-  findBtn('检查 GitHub 更新').dispatchEvent({ type: 'click' });
-  findBtn('确认应用更新').dispatchEvent({ type: 'click' });
+  findBtn('Neon Sunset').dispatchEvent({ type: 'click' });
+  findBtn('反向余量').dispatchEvent({ type: 'click' });
+
+  // 自定义下拉框交互：点击触发器展开，再点击「快速」选项
+  const ddTriggers = buttons.filter((b) => b.getAttribute('role') === 'combobox');
+  assert.equal(ddTriggers.length, 2);
+  ddTriggers[0].dispatchEvent({ type: 'click' });
+  const fastOpts = buttons.filter((b) => b.getAttribute('role') === 'option' && b.getAttribute('data-val') === '0.5');
+  assert.ok(fastOpts.length >= 1);
+  fastOpts[0].dispatchEvent({ type: 'click' });
+
+  // 长按按钮防误触验证：短按立刻松开不应触发，长按 800ms 触发并播放激活动效
+  const endOtBtn = findBtn('下班！');
+  const resetBtn = findBtn('重置');
+  endOtBtn.dispatchEvent({ type: 'pointerdown', button: 0 });
+  endOtBtn.dispatchEvent({ type: 'pointerup' });
+  assert.equal(sent.some((e) => e.type === 'end_overtime'), false);
+
+  endOtBtn.dispatchEvent({ type: 'pointerdown', button: 0 });
+  resetBtn.dispatchEvent({ type: 'pointerdown', button: 0 });
+  assert.equal(endOtBtn.getAttribute('data-holding'), '1');
+  assert.equal(resetBtn.getAttribute('data-holding'), '1');
+  await new Promise((r) => setTimeout(r, 850));
+  assert.equal(endOtBtn.getAttribute('data-activated'), '1');
+  assert.equal(resetBtn.getAttribute('data-activated'), '1');
+
   findBtn('修复快捷方式').dispatchEvent({ type: 'click' });
 
+  // 危险区域删除插件 -> 打开二次确认弹窗 -> 确认删除
+  const delBtns = buttons.filter((b) => b.textContent === '删除插件');
+  assert.equal(delBtns.length, 2);
+  delBtns[0].dispatchEvent({ type: 'click' });
+  assert.equal(sp.getDiagnostics().deleteModalOpen, true);
+  delBtns[1].dispatchEvent({ type: 'click' });
+  assert.equal(sp.getDiagnostics().deleteModalOpen, false);
+
+  assert.ok(sent.some((e) => e.type === 'update_config' && e.payload.patch.theme?.colorScheme === 'neon_sunset'));
   assert.ok(sent.some((e) => e.type === 'update_config' && e.payload.patch.barDirection === 'right_aligned'));
   assert.ok(sent.some((e) => e.type === 'update_config' && e.payload.patch.hoverExpandSec === 0.5));
   assert.ok(sent.some((e) => e.type === 'end_overtime'));
   assert.ok(sent.some((e) => e.type === 'reset_calibration'));
-  assert.ok(sent.some((e) => e.type === 'check_update'));
-  assert.ok(sent.some((e) => e.type === 'apply_update'));
   assert.ok(sent.some((e) => e.type === 'guard_shortcuts' && e.payload.dryRun === false));
+  assert.ok(sent.some((e) => e.type === 'uninstall_plugin'));
 
-  sp.setTab('update');
-  assert.equal(sp.getDiagnostics().activeTab, 'update');
+  assert.equal(sp.getDiagnostics().mode, 'inline');
 
   sp.teardown();
   assert.equal(sandbox.document.getElementById('agy-paw-pace-settings-sec'), null);
+});
+
+test('settings-panel mounts into sidebar below Not in Project with Plugins title and switches cleanly', () => {
+  class MiniEl {
+    constructor(tag) {
+      this.tagName = String(tag || 'DIV').toUpperCase();
+      this.id = '';
+      this.className = '';
+      this.style = { setProperty: (k, v) => { this.style[k] = v; } };
+      this.attrs = new Map();
+      this.children = [];
+      this.parentNode = null;
+      this.parentElement = null;
+      this.shadowRoot = null;
+      this._text = '';
+      this.hidden = false;
+      this.disabled = false;
+      this.value = '';
+      this.listeners = new Map();
+    }
+    get textContent() { return this._text; }
+    set textContent(v) { this._text = String(v ?? ''); }
+    get firstChild() { return this.children[0] || null; }
+    get lastChild() { return this.children[this.children.length - 1] || null; }
+    get nextSibling() {
+      if (!this.parentNode) return null;
+      const idx = this.parentNode.children.indexOf(this);
+      return idx >= 0 ? this.parentNode.children[idx + 1] || null : null;
+    }
+    get previousSibling() {
+      if (!this.parentNode) return null;
+      const idx = this.parentNode.children.indexOf(this);
+      return idx > 0 ? this.parentNode.children[idx - 1] || null : null;
+    }
+    setAttribute(k, v) { this.attrs.set(k, String(v)); }
+    getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
+    removeAttribute(k) { this.attrs.delete(k); }
+    appendChild(c) { c.parentNode = this; c.parentElement = this; this.children.push(c); return c; }
+    insertBefore(c, ref) {
+      c.parentNode = this;
+      c.parentElement = this;
+      const idx = this.children.indexOf(ref);
+      if (idx >= 0) this.children.splice(idx, 0, c);
+      else this.children.push(c);
+      return c;
+    }
+    removeChild(c) {
+      const idx = this.children.indexOf(c);
+      if (idx >= 0) { this.children.splice(idx, 1); c.parentNode = null; c.parentElement = null; }
+      return c;
+    }
+    attachShadow() { const sr = new MiniEl('SHADOW'); this.shadowRoot = sr; return sr; }
+    addEventListener(type, fn) { if (!this.listeners.has(type)) this.listeners.set(type, []); this.listeners.get(type).push(fn); }
+    removeEventListener(type, fn) {
+      const list = this.listeners.get(type);
+      if (!list) return;
+      const idx = list.indexOf(fn);
+      if (idx >= 0) list.splice(idx, 1);
+    }
+    dispatchEvent(evt) { for (const fn of this.listeners.get(evt.type) || []) fn(evt); }
+    contains(n) { return n === this || this.children.some((c) => c.contains(n)); }
+    querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+    querySelectorAll(sel) {
+      const out = [];
+      const walk = (n) => {
+        for (const c of n.children || []) {
+          if (
+            (sel === '[role="dialog"]' && c.getAttribute('role') === 'dialog') ||
+            (sel === '[role="dialog"] h2' && c.tagName === 'H2') ||
+            (sel.includes('button') && (c.tagName === 'BUTTON' || c.tagName === 'A' || c.tagName === 'DIV')) ||
+            (sel === '.pp-desc' && c.className === 'pp-desc')
+          ) {
+            out.push(c);
+          }
+          walk(c);
+        }
+        if (n.shadowRoot) walk(n.shadowRoot);
+      };
+      walk(this);
+      return out;
+    }
+  }
+
+  const body = new MiniEl('BODY');
+  const head = new MiniEl('HEAD');
+  const dialog = new MiniEl('DIV');
+  dialog.setAttribute('role', 'dialog');
+  const sidebar = new MiniEl('ASIDE');
+  const scrollWrap = new MiniEl('DIV');
+  const settingsSec = new MiniEl('DIV');
+  const settingsTitle = new MiniEl('DIV');
+  settingsTitle.textContent = 'Settings';
+  const generalBtn = new MiniEl('BUTTON');
+  generalBtn.textContent = 'General';
+  const appearanceBtn = new MiniEl('BUTTON');
+  appearanceBtn.textContent = 'Appearance';
+  settingsSec.appendChild(settingsTitle);
+  settingsSec.appendChild(generalBtn);
+  settingsSec.appendChild(appearanceBtn);
+
+  const notInProjSec = new MiniEl('DIV');
+  const notInProjTitle = new MiniEl('DIV');
+  notInProjTitle.textContent = 'Not in Project';
+  const convBtn = new MiniEl('BUTTON');
+  convBtn.textContent = 'Conversations';
+  notInProjSec.appendChild(notInProjTitle);
+  notInProjSec.appendChild(convBtn);
+
+  scrollWrap.appendChild(settingsSec);
+  scrollWrap.appendChild(notInProjSec);
+
+  const bottomBox = new MiniEl('DIV');
+  const feedbackBtn = new MiniEl('BUTTON');
+  feedbackBtn.textContent = 'Give Feedback';
+  bottomBox.appendChild(feedbackBtn);
+  sidebar.appendChild(scrollWrap);
+  sidebar.appendChild(bottomBox);
+
+  const rightMain = new MiniEl('MAIN');
+  const p6 = new MiniEl('DIV');
+  p6.className = 'p-6';
+  const h2 = new MiniEl('H2');
+  h2.textContent = 'Appearance';
+  p6.appendChild(h2);
+  rightMain.appendChild(p6);
+
+  dialog.appendChild(sidebar);
+  dialog.appendChild(rightMain);
+  body.appendChild(dialog);
+
+  const findById = (n, id) => {
+    if (n.id === id) return n;
+    for (const c of n.children || []) {
+      const hit = findById(c, id);
+      if (hit) return hit;
+    }
+    return null;
+  };
+
+  const doc = {
+    body,
+    head,
+    documentElement: head,
+    activeElement: null,
+    createElement: (tag) => new MiniEl(tag),
+    getElementById: (id) => findById(body, id) || findById(head, id),
+    querySelectorAll: (sel) => body.querySelectorAll(sel),
+    addEventListener() {},
+    removeEventListener() {},
+  };
+
+  const sandbox = { document: doc, globalThis: {} };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(fs.readFileSync(path.resolve('renderer', 'settings-panel.js'), 'utf8'), sandbox);
+
+  const sp = sandbox.__AGY_PAW_PACE_MODS__.settingsPanel.createSettingsPanel({ sendBridge() {} });
+  assert.equal(sp.sync({ version: '0.1.0', config: {} }, { theme: 'light' }), true);
+  assert.equal(sp.getDiagnostics().mode, 'sidebar');
+  assert.equal(sp.getDiagnostics().sidebarActive, false);
+
+  // 验证 Plugins 分组精准插在 Not in Project 大类正下方，且标题为 Plugins
+  const navGroup = doc.getElementById('agy-paw-pace-settings-nav-group');
+  assert.ok(navGroup);
+  assert.equal(navGroup.firstChild.textContent, 'Plugins');
+  assert.equal(scrollWrap.children.indexOf(navGroup), scrollWrap.children.indexOf(notInProjSec) + 1);
+
+  // 点击 Paw Pace 激活覆层，原生节点 p6 丝毫未动
+  const navBtn = doc.getElementById('agy-paw-pace-settings-nav');
+  navBtn.dispatchEvent({ type: 'click' });
+  assert.equal(sp.getDiagnostics().sidebarActive, true);
+  assert.equal(sidebar.getAttribute('data-pp-nav-active'), '1');
+  assert.equal(rightMain.children.includes(p6), true);
+
+  // 点击原生 Appearance 按钮立刻退出 Paw Pace 视图
+  sidebar.dispatchEvent({ type: 'click', target: appearanceBtn });
+  assert.equal(sp.getDiagnostics().sidebarActive, false);
+  assert.equal(sidebar.getAttribute('data-pp-nav-active'), null);
+
+  sp.teardown();
+  assert.equal(doc.getElementById('agy-paw-pace-settings-nav-group'), null);
+  assert.equal(doc.getElementById('agy-paw-pace-settings-sec'), null);
 });
 
 test('sanitizeConfigPatch clamps numbers and rejects invalid repo/sleep values', () => {
@@ -310,7 +521,70 @@ test('daemon handles update_config, reset_calibration, check_update, and apply_u
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(restartCalls, 1);
     assert.equal(daemon.getState().updateState.hasUpdate, false);
+
+    // 切换进度条自动持久化记住上次选择
+    daemon.handleBridgeMessage({ type: 'bar_switched', payload: { barType: 'weekly' } });
+    assert.equal(daemon.store.getConfig().defaultBar, 'weekly');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('daemon runs silent auto-update on startup without immediate restart and supports uninstall_plugin', async () => {
+  const tmpPlugin = fs.mkdtempSync(path.join(os.tmpdir(), 'paw-pace-m4-uninstall-'));
+  const tmpData = path.join(tmpPlugin, 'data');
+  try {
+    let restartCalls = 0;
+    let uninstallRes = null;
+    const daemon = createPawPaceDaemon({
+      pluginRoot: tmpPlugin,
+      dataDir: tmpData,
+      enableCdp: false,
+      enableHttp: false,
+      autoCheckDelayMs: 10,
+      allowRemovePluginRoot: true,
+      lsClient: { isConfigured: () => false },
+      updater: {
+        detectDeployMode: () => 'release',
+        checkForUpdates: async () => ({
+          ok: true,
+          mode: 'release',
+          hasUpdate: true,
+          latestVersion: '0.2.5',
+        }),
+        applyUpdate: async () => ({
+          ok: true,
+          mode: 'release',
+          toVersion: '0.2.5',
+          changedScope: 'sidecar',
+          needsRestart: true,
+        }),
+      },
+      onRestartRequested: async () => {
+        restartCalls += 1;
+      },
+      onUninstallCompleted: async (res) => {
+        uninstallRes = res;
+      },
+    });
+
+    daemon.store.init();
+    daemon.store.saveConfig({ updater: { repo: 'L1keyneko/agy-paw-pace', autoCheckOnStartup: true } });
+    await daemon.start({ registerSignals: false });
+    await new Promise((r) => setTimeout(r, 60));
+
+    // 启动静默更新完成后不立即重启，且带上 silentCompleted 标记供桌宠冒泡提示
+    assert.equal(restartCalls, 0);
+    assert.equal(daemon.getState().updateState.silentCompleted, true);
+    assert.equal(daemon.getState().updateState.silentCompletedVersion, '0.2.5');
+
+    // 卸载插件应清理数据与插件目录
+    daemon.handleBridgeMessage({ type: 'uninstall_plugin', payload: {} });
+    await new Promise((r) => setTimeout(r, 40));
+    assert.ok(uninstallRes && uninstallRes.ok);
+    assert.equal(fs.existsSync(tmpData), false);
+    assert.equal(fs.existsSync(tmpPlugin), false);
+  } finally {
+    fs.rmSync(tmpPlugin, { recursive: true, force: true });
   }
 });

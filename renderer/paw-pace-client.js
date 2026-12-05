@@ -66,6 +66,7 @@
   const SettingsPanelMod = Mods.settingsPanel || null;
   let settingsPanel = null;
   let lastUpdateNoticeVersion = '';
+  let lastSilentUpdateDoneVersion = '';
   let bareLaunchNoticed = false;
 
   let destroyed = false;
@@ -435,8 +436,6 @@
   }
 
   function detectHostTheme() {
-    const cfg = getConfig();
-    if (cfg.theme && cfg.theme.followHostTheme === false) return 'dark';
     try {
       const htmlEl = document.documentElement;
       const agTheme = htmlEl && htmlEl.getAttribute && htmlEl.getAttribute('data-ag-cs-theme');
@@ -1099,11 +1098,57 @@
     bubbleEl.setAttribute('data-open', '0');
   }
 
+  const COLOR_SCHEME_PALETTES = Object.freeze({
+    cat_eyes: { track: '#5E72E4', surplus: '#FF629F', overspend: '#FEDB3D' },
+    neon_sunset: { track: '#FF0055', surplus: '#8800FF', overspend: '#FF5500' },
+    sunflower: { track: '#FFC512', surplus: '#FFB700', overspend: '#FBE8A8' },
+    aurora: { track: '#2B32B2', surplus: '#1488CC', overspend: '#7CFFC4' },
+  });
+
+  function detectHostAccentColor(themeMode) {
+    const fallback = themeMode === 'light' ? '#2563EB' : '#3B82F6';
+    try {
+      if (typeof getComputedStyle !== 'function') return fallback;
+      const rootStyle = document.documentElement ? getComputedStyle(document.documentElement) : null;
+      const bodyStyle = document.body ? getComputedStyle(document.body) : null;
+      const vars = [
+        '--ag-accent',
+        '--accent',
+        '--primary',
+        '--color-primary',
+        '--vscode-focusBorder',
+        '--vscode-button-background',
+        '--vscode-textLink-foreground',
+      ];
+      for (let i = 0; i < vars.length; i++) {
+        const v1 = rootStyle && rootStyle.getPropertyValue(vars[i]).trim();
+        if (v1 && v1 !== 'transparent' && v1 !== 'none') return v1;
+        const v2 = bodyStyle && bodyStyle.getPropertyValue(vars[i]).trim();
+        if (v2 && v2 !== 'transparent' && v2 !== 'none') return v2;
+      }
+    } catch {}
+    return fallback;
+  }
+
+  function resolveColorSchemePalette(cfg, themeMode) {
+    const schemeId = (cfg && cfg.theme && cfg.theme.colorScheme) || 'follow_theme';
+    if (schemeId !== 'follow_theme' && COLOR_SCHEME_PALETTES[schemeId]) {
+      return COLOR_SCHEME_PALETTES[schemeId];
+    }
+    const hostAccent = detectHostAccentColor(themeMode);
+    return {
+      track: hostAccent,
+      surplus: `color-mix(in srgb, ${hostAccent} 74%, #FFFFFF)`,
+      overspend: '#D3D3D3',
+    };
+  }
+
   function scheduleBubbleAutoClose(overrideSec) {
     clearTimeout(bubbleTimer);
     if (!activeBubble.open || bubbleHovered) return;
     const cfg = getConfig();
-    const sec = Number(overrideSec ?? (cfg.bubble && cfg.bubble.autoCloseSec) ?? 6);
+    const rawSec = overrideSec !== undefined ? overrideSec : cfg.bubble && cfg.bubble.autoCloseSec;
+    const sec = rawSec === undefined || rawSec === null ? 5 : Number(rawSec);
     if (!Number.isFinite(sec) || sec <= 0) return;
     bubbleTimer = setTimeout(() => {
       hideBubble();
@@ -1406,17 +1451,17 @@
     }
 
     lastTheme = detectHostTheme();
+    const palette = resolveColorSchemePalette(cfg, lastTheme);
     stageEl.setAttribute('data-theme', lastTheme);
     stageEl.setAttribute('data-direction', cfg.barDirection === 'right_aligned' ? 'right_aligned' : 'standard');
-    stageEl.style.setProperty('--pp-accent', (cfg.theme && cfg.theme.accentColor) || '#F19CBB');
-    stageEl.style.setProperty(
-      '--pp-opacity',
-      String(Number.isFinite(Number(cfg.theme && cfg.theme.opacity)) ? cfg.theme.opacity : 0.92)
-    );
+    stageEl.style.setProperty('--pp-accent', palette.track);
+    stageEl.style.setProperty('--pp-surplus-color', palette.surplus);
+    stageEl.style.setProperty('--pp-overspend-color', palette.overspend);
+    stageEl.style.setProperty('--pp-opacity', '1');
     const compactOp = Number(cfg.theme && cfg.theme.compactBarOpacity);
     stageEl.style.setProperty(
       '--pp-compact-opacity',
-      String(Number.isFinite(compactOp) ? Math.min(1, Math.max(0, compactOp)) : 0.85)
+      String(Number.isFinite(compactOp) ? Math.min(1, Math.max(0, compactOp)) : 0.75)
     );
     stageEl.style.setProperty('--pp-bar-inset', `${barInsetPx}px`);
 
@@ -1478,13 +1523,30 @@
       renderBubbleByCategory('strikeTrigger', { pool, pace, activeBar: effectiveBar, tone: 'strike' });
     }
 
-    // 7.A.4 启动后台检查发现新版本时小宠物冒泡提醒一次（不自动覆盖）
+    // 启动自动检查更新气泡提示与静默更新完成提示
     const updState = state && state.updateState;
-    if (updState && updState.hasUpdate && updState.latestVersion && updState.latestVersion !== lastUpdateNoticeVersion) {
+    const autoUpdEnabled = !cfg.updater || cfg.updater.autoCheckOnStartup !== false;
+    if (
+      autoUpdEnabled &&
+      updState &&
+      updState.hasUpdate &&
+      updState.latestVersion &&
+      updState.latestVersion !== lastUpdateNoticeVersion
+    ) {
       lastUpdateNoticeVersion = updState.latestVersion;
-      showBubble(`发现新版本 ${updState.latestVersion}！可在 Settings → Paw Pace 确认更新~`, {
+      showBubble('有新的更新了喵！', {
         tone: 'normal',
-        autoCloseSec: 10,
+      });
+    }
+    if (
+      updState &&
+      updState.silentCompleted &&
+      updState.silentCompletedVersion &&
+      updState.silentCompletedVersion !== lastSilentUpdateDoneVersion
+    ) {
+      lastSilentUpdateDoneVersion = updState.silentCompletedVersion;
+      showBubble('更新在后台悄悄完成了喵！', {
+        tone: 'normal',
       });
     }
 
@@ -1499,17 +1561,6 @@
 
     if (settingsPanel) {
       settingsPanel.sync(state, { theme: lastTheme });
-    }
-
-    if (cfg.checkInEnabled === false && state && Array.isArray(state.autoCheckInEvents)) {
-      for (let i = 0; i < state.autoCheckInEvents.length; i++) {
-        const evt = state.autoCheckInEvents[i];
-        if (evt && evt.id && !consumedAutoCheckInIds.has(evt.id)) {
-          consumedAutoCheckInIds.add(evt.id);
-          runAutoCheckInSequence(evt, pool, pace);
-          break;
-        }
-      }
     }
 
     // 更新宠物位置与动画帧
@@ -1720,6 +1771,13 @@
   }
 
   function handleSinglePetClick() {
+    const cfg = getConfig();
+    const rawAutoClose = cfg.bubble && cfg.bubble.autoCloseSec;
+    const autoCloseSec = rawAutoClose === undefined || rawAutoClose === null ? 5 : Number(rawAutoClose);
+    if (activeBubble.open && autoCloseSec === 0) {
+      hideBubble();
+      return;
+    }
     const nowMs = Date.now();
     const { pool, pace } = computeCurrentPace(nowMs);
     const cat = BubbleEngine
@@ -1942,6 +2000,15 @@
   bubbleEl.addEventListener('pointerleave', () => {
     bubbleHovered = false;
     scheduleBubbleAutoClose();
+  });
+  bubbleEl.addEventListener('click', (e) => {
+    e.stopPropagation?.();
+    const cfg = getConfig();
+    const rawAutoClose = cfg.bubble && cfg.bubble.autoCloseSec;
+    const autoCloseSec = rawAutoClose === undefined || rawAutoClose === null ? 5 : Number(rawAutoClose);
+    if (activeBubble.open && autoCloseSec === 0) {
+      hideBubble();
+    }
   });
 
   // 打卡拖拽、长按 1s 刷新与点击/双击手势路由

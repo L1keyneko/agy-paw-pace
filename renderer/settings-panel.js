@@ -5,6 +5,10 @@
   if (!G || typeof document === 'undefined') return;
 
   const SETTINGS_SECTION_ID = 'agy-paw-pace-settings-sec';
+  const SETTINGS_NAV_GROUP_ID = 'agy-paw-pace-settings-nav-group';
+  const SETTINGS_NAV_BTN_ID = 'agy-paw-pace-settings-nav';
+  const SETTINGS_SIDEBAR_STYLE_ID = 'agy-paw-pace-sidebar-style';
+
   const SETTINGS_TITLES = [
     'Appearance',
     '外观',
@@ -17,38 +21,52 @@
     '通用',
   ];
 
-  const BUBBLE_CATEGORY_META = Object.freeze([
-    { key: 'slacking', label: '1. 富裕摸鱼态' },
-    { key: 'onPace', label: '2. 节奏刚好态' },
-    { key: 'mildOver', label: '3. 轻微超支态' },
-    { key: 'heavyOver', label: '4. 重度超支态' },
-    { key: 'critical', label: '5. 额度告急态' },
-    { key: 'idle', label: '6. 5h 未激活/待机' },
-    { key: 'calibrating', label: '7. 校准中提示' },
-    { key: 'switchTo5h', label: '8a. 切到 5h 气泡' },
-    { key: 'switchToWeekly', label: '8b. 切到周额度气泡' },
-    { key: 'strikeTrigger', label: '9a. 睡眠罢工触发' },
-    { key: 'strikeClicks', label: '9b. 罢工连击抗议 (1~3)' },
-    { key: 'overtimeUnlocked', label: '9c. 罢工第4下解锁加班' },
-    { key: 'weeklyResetPrompt', label: '10a. 周额度刷新提示' },
-    { key: 'weeklyResetAction', label: '10b. 周额度刷新操作' },
-    { key: 'fiveHourResetPrompt', label: '10c. 5h 额度刷新提示' },
-    { key: 'fiveHourResetAction', label: '10d. 5h 额度刷新操作' },
+  const BOTTOM_NAV_MARKERS = ['Give Feedback', '提供反馈', '反馈', 'Feedback'];
+  const NOT_IN_PROJECT_MARKERS = ['Not in Project', '不在项目中', '非项目'];
+  const CONVERSATIONS_MARKERS = ['Conversations', '对话'];
+  const GROUP_TITLE_MARKERS = ['Settings', 'Projects', 'Not in Project', '设置', '项目', '不在项目中'];
+  const INACTIVE_NAV_PREF = ['Appearance', '外观', 'Shortcuts', 'Notifications', 'Models', 'Environment', 'Browser'];
+  const HOLD_DURATION_MS = 800;
+
+  const CHEVRON_DOWN_SVG = `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  const CHECK_SVG = `<svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M3 7.5L5.8 10.3L11.2 4.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+  const COLOR_SCHEME_OPTIONS = Object.freeze([
+    { value: 'follow_theme', label: '跟随主题' },
+    { value: 'cat_eyes', label: '猫猫瞳色' },
+    { value: 'neon_sunset', label: 'Neon Sunset' },
+    { value: 'sunflower', label: 'Sunflower' },
+    { value: 'aurora', label: 'Aurora' },
   ]);
 
-  const TABS = Object.freeze([
-    { id: 'basic', label: '基础交互' },
-    { id: 'sleep', label: '睡眠算法' },
-    { id: 'pet', label: '宠物台词' },
-    { id: 'update', label: '版本更新' },
+  const SPEED_OPTIONS = Object.freeze([
+    { value: '0.5', label: '快速' },
+    { value: '1', label: '正常' },
+    { value: '1.5', label: '慢速' },
   ]);
 
-  const ACCENT_PRESETS = ['#F19CBB', '#FF629F', '#4F8BFF', '#10B981'];
+  const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 136 136" width="38" height="38" aria-hidden="true"><g shape-rendering="crispEdges"><path fill="#C7D3FF" d="M70 6h12v4h-12zM66 10h4v4h-4zM78 10h4v4h-4zM58 18h4v4h-4zM78 18h4v4h-4zM50 22h8v4h-8zM82 22h8v4h-8zM46 26h4v4h-4zM58 26h24v4h-24zM90 26h4v4h-4zM42 30h8v4h-8zM90 30h8v4h-8zM42 34h8v4h-8zM90 34h4v4h-4zM42 38h4v4h-4zM54 38h4v4h-4zM82 38h4v4h-4zM66 42h4v4h-4zM62 46h4v4h-4zM70 46h4v4h-4zM66 50h4v4h-4zM114 86h4v4h-4z"/><path fill="#95A0F8" d="M70 10h4v4h-4zM42 14h8v4h-8zM66 14h8v4h-8zM90 14h8v4h-8zM38 18h8v4h-8zM50 18h4v4h-4zM86 18h4v4h-4zM94 18h8v4h-8zM38 22h4v4h-4zM98 22h4v4h-4zM34 26h8v4h-8zM98 26h8v4h-8zM34 30h8v4h-8zM58 30h24v4h-24zM98 30h8v4h-8zM34 34h8v4h-8zM50 34h40v4h-40zM102 34h4v4h-4zM34 38h8v4h-8zM46 38h8v4h-8zM58 38h8v4h-8zM74 38h8v4h-8zM86 38h4v4h-4zM106 38h4v4h-4zM34 42h8v4h-8zM46 42h12v4h-12zM62 42h4v4h-4zM70 42h4v4h-4zM78 42h8v4h-8zM90 42h4v4h-4zM34 46h8v4h-8zM46 46h8v4h-8zM66 46h4v4h-4zM74 46h4v4h-4zM86 46h4v4h-4zM94 46h4v4h-4zM34 50h8v4h-8zM46 50h8v4h-8zM86 50h8v4h-8zM98 50h4v4h-4zM34 54h4v4h-4zM42 54h4v4h-4zM94 54h4v4h-4zM34 58h4v4h-4zM42 58h4v4h-4zM94 58h4v4h-4zM34 62h8v4h-8zM98 62h4v4h-4zM34 66h8v4h-8zM98 66h8v4h-8zM38 70h4v4h-4zM94 70h4v4h-4zM38 74h4v4h-4zM94 74h4v4h-4zM110 90h4v4h-4zM110 94h8v4h-8zM110 98h4v4h-4z"/><path fill="#F9BACB" d="M46 18h4v4h-4zM90 18h4v4h-4zM42 22h4v4h-4zM94 22h4v4h-4z"/><path fill="#EFF3FF" d="M62 18h16v4h-16zM58 22h24v4h-24zM50 26h8v4h-8zM82 26h8v4h-8zM50 30h8v4h-8zM82 30h8v4h-8zM66 38h8v4h-8z"/><path fill="#FACC15" d="M118 18h4v4h-4z"/><path fill="#7CEEFF" d="M18 22h4v4h-4zM14 26h4v4h-4zM22 26h4v4h-4zM18 30h4v4h-4zM98 34h4v4h-4zM94 38h4v4h-4zM98 46h4v4h-4z"/><path fill="#FFF7FB" d="M46 22h4v4h-4zM90 22h4v4h-4zM42 26h4v4h-4zM94 26h4v4h-4z"/><path fill="#FFFFFF" d="M18 26h4v4h-4zM98 38h4v4h-4zM54 54h4v4h-4zM82 54h4v4h-4z"/><path fill="#7379DF" d="M30 34h4v4h-4zM106 34h4v4h-4zM30 38h4v4h-4zM110 38h4v4h-4zM30 42h4v4h-4zM42 42h4v4h-4zM106 42h8v4h-8zM30 46h4v4h-4zM42 46h4v4h-4zM90 46h4v4h-4zM106 46h4v4h-4zM30 50h4v4h-4zM42 50h4v4h-4zM94 50h4v4h-4zM102 50h4v4h-4zM30 54h4v4h-4zM38 54h4v4h-4zM46 54h4v4h-4zM90 54h4v4h-4zM98 54h8v4h-8zM30 58h4v4h-4zM38 58h4v4h-4zM46 58h4v4h-4zM90 58h4v4h-4zM98 58h8v4h-8zM30 62h4v4h-4zM42 62h8v4h-8zM90 62h8v4h-8zM102 62h4v4h-4zM30 66h4v4h-4zM42 66h8v4h-8zM90 66h8v4h-8zM30 70h4v4h-4zM42 70h4v4h-4zM90 70h4v4h-4zM102 70h4v4h-4zM42 74h4v4h-4zM90 74h4v4h-4zM42 78h4v4h-4zM94 78h4v4h-4zM106 98h4v4h-4zM106 102h4v4h-4zM106 106h4v4h-4z"/><path fill="#F5C973" d="M94 34h4v4h-4zM90 38h4v4h-4zM94 42h4v4h-4zM102 42h4v4h-4z"/><path fill="#A78BFA" d="M102 38h4v4h-4zM98 42h4v4h-4z"/><path fill="#5C5294" d="M26 42h4v4h-4zM26 46h4v4h-4zM110 46h4v4h-4zM26 50h4v4h-4zM106 50h4v4h-4zM26 54h4v4h-4zM106 54h4v4h-4zM26 58h4v4h-4zM106 58h4v4h-4zM26 62h4v4h-4zM106 62h4v4h-4zM26 66h4v4h-4zM106 66h4v4h-4zM26 70h4v4h-4zM46 70h4v4h-4zM86 70h4v4h-4zM106 70h4v4h-4zM26 74h4v4h-4zM46 74h4v4h-4zM86 74h4v4h-4zM106 74h4v4h-4zM26 78h4v4h-4zM50 98h4v4h-4zM90 98h4v4h-4zM102 98h4v4h-4zM114 98h4v4h-4zM46 102h4v4h-4zM94 102h8v4h-8zM110 102h4v4h-4zM46 106h4v4h-4zM94 106h4v4h-4zM110 106h4v4h-4zM46 110h4v4h-4zM94 110h4v4h-4zM106 110h4v4h-4zM50 122h4v4h-4zM86 122h4v4h-4z"/><path fill="#F3C8BF" d="M58 42h4v4h-4zM74 42h4v4h-4zM86 42h4v4h-4zM54 46h4v4h-4zM82 46h4v4h-4zM66 70h4v4h-4zM46 90h4v4h-4zM90 90h4v4h-4zM46 94h4v4h-4zM90 94h4v4h-4zM54 114h4v4h-4zM82 114h4v4h-4z"/><path fill="#F99CB6" d="M58 46h4v4h-4zM78 46h4v4h-4zM54 66h4v4h-4zM82 66h4v4h-4z"/><path fill="#5455B0" d="M102 46h4v4h-4zM50 54h4v4h-4zM86 54h4v4h-4zM50 58h4v4h-4zM86 58h4v4h-4zM50 62h4v4h-4zM86 62h4v4h-4zM50 66h4v4h-4zM86 66h4v4h-4zM102 102h4v4h-4zM102 106h4v4h-4zM102 110h4v4h-4z"/><path fill="#322757" d="M54 50h12v4h-12zM74 50h12v4h-12zM50 126h4v4h-4zM86 126h4v4h-4z"/><path fill="#FFF0E8" d="M70 50h4v4h-4zM66 54h8v4h-8zM66 58h8v4h-8zM66 62h8v4h-8zM58 66h24v4h-24zM70 70h4v4h-4zM50 90h4v4h-4zM86 90h4v4h-4zM50 94h4v4h-4zM86 94h4v4h-4zM58 114h4v4h-4zM78 114h4v4h-4z"/><path fill="#7B25A8" d="M58 54h4v4h-4z"/><path fill="#DC4DF0" d="M62 54h4v4h-4zM58 58h8v4h-8zM62 62h4v4h-4z"/><path fill="#F5A613" d="M74 54h4v4h-4zM74 58h8v4h-8zM74 62h4v4h-4z"/><path fill="#B85D0E" d="M78 54h4v4h-4z"/><path fill="#F3F4FF" d="M54 58h4v4h-4zM82 58h4v4h-4zM54 62h4v4h-4zM82 62h4v4h-4zM54 74h4v4h-4zM82 74h4v4h-4zM50 78h8v4h-8zM82 78h8v4h-8zM50 82h8v4h-8zM82 82h8v4h-8zM58 86h4v4h-4zM78 86h4v4h-4zM58 118h4v4h-4zM78 118h4v4h-4z"/><path fill="#F7BEFC" d="M58 62h4v4h-4z"/><path fill="#FDE456" d="M78 62h4v4h-4z"/><path fill="#CA7EE6" d="M34 70h4v4h-4zM98 70h4v4h-4zM34 74h4v4h-4zM98 74h4v4h-4zM38 78h4v4h-4zM98 78h4v4h-4zM42 82h4v4h-4zM94 82h4v4h-4z"/><path fill="#3B3678" d="M50 70h4v4h-4zM62 70h4v4h-4zM74 70h4v4h-4zM50 74h4v4h-4zM58 74h4v4h-4zM78 74h4v4h-4zM66 78h8v4h-8zM66 82h4v4h-4zM46 86h4v4h-4zM90 86h4v4h-4zM58 90h8v4h-8zM74 90h8v4h-8zM66 94h4v4h-4zM66 98h4v4h-4zM82 98h4v4h-4zM62 102h4v4h-4zM78 102h4v4h-4zM54 106h4v4h-4zM66 106h4v4h-4zM78 106h4v4h-4zM54 110h4v4h-4zM66 110h4v4h-4zM78 110h4v4h-4zM54 122h4v4h-4zM82 122h4v4h-4z"/><path fill="#5851A8" d="M54 70h8v4h-8zM78 70h8v4h-8zM62 74h4v4h-4zM74 74h4v4h-4zM62 78h4v4h-4zM74 78h4v4h-4zM62 82h4v4h-4zM70 82h8v4h-8zM50 86h4v4h-4zM66 86h8v4h-8zM86 86h4v4h-4zM66 90h4v4h-4zM58 94h4v4h-4zM70 94h4v4h-4zM78 94h4v4h-4zM58 98h4v4h-4zM74 98h4v4h-4zM54 102h4v4h-4zM70 102h4v4h-4zM82 102h4v4h-4zM58 106h4v4h-4zM70 106h4v4h-4zM82 106h4v4h-4zM70 110h4v4h-4zM82 110h4v4h-4zM58 122h4v4h-4zM78 122h4v4h-4z"/><path fill="#F0AEF9" d="M30 74h4v4h-4zM102 74h4v4h-4zM30 78h8v4h-8zM102 78h8v4h-8zM34 82h8v4h-8zM98 82h8v4h-8zM38 86h4v4h-4zM98 86h4v4h-4zM114 90h4v4h-4z"/><path fill="#7E76D1" d="M66 74h8v4h-8zM70 90h4v4h-4zM62 94h4v4h-4zM74 94h4v4h-4zM62 98h4v4h-4zM78 98h4v4h-4zM58 102h4v4h-4zM74 102h4v4h-4zM86 102h4v4h-4zM74 106h4v4h-4zM86 106h4v4h-4z"/><path fill="#DBD8F5" d="M46 78h4v4h-4zM58 78h4v4h-4zM78 78h4v4h-4zM90 78h4v4h-4zM46 82h4v4h-4zM58 82h4v4h-4zM78 82h4v4h-4zM90 82h4v4h-4zM54 86h4v4h-4zM62 86h4v4h-4zM74 86h4v4h-4zM82 86h4v4h-4zM54 118h4v4h-4zM82 118h4v4h-4z"/><path fill="#8A83CC" d="M110 78h4v4h-4zM30 82h4v4h-4zM106 82h4v4h-4zM34 86h4v4h-4zM42 86h4v4h-4zM94 86h4v4h-4zM102 86h4v4h-4zM110 86h4v4h-4zM118 86h4v4h-4zM106 90h4v4h-4zM118 90h4v4h-4zM106 94h4v4h-4zM118 94h4v4h-4z"/><path fill="#2B265C" d="M54 90h4v4h-4zM82 90h4v4h-4zM54 94h4v4h-4zM82 94h4v4h-4zM54 98h4v4h-4zM70 98h4v4h-4zM86 98h4v4h-4zM50 102h4v4h-4zM66 102h4v4h-4zM90 102h4v4h-4zM50 106h4v4h-4zM62 106h4v4h-4zM90 106h4v4h-4zM98 106h4v4h-4zM50 110h4v4h-4zM62 110h4v4h-4zM86 110h4v4h-4zM98 110h4v4h-4zM54 126h8v4h-8zM78 126h8v4h-8z"/></g></svg>`;
+
+  const SAFE_NO_I18N_ATTRS = Object.freeze([
+    ['data-ag-no-i18n', ''],
+    ['translate', 'no'],
+    ['data-no-translate', 'true'],
+    ['data-ag-localization-skip', 'true'],
+    ['data-agy-no-translate', 'true'],
+    ['data-antigravity-zh-skip', '1'],
+  ]);
+
+  function applyNoI18n(el) {
+    if (!el || typeof el.setAttribute !== 'function') return;
+    for (const [k, v] of SAFE_NO_I18N_ATTRS) {
+      el.setAttribute(k, v);
+    }
+  }
 
   function findClosest(el, predicate) {
     let cur = el;
     let guard = 0;
-    while (cur && guard < 20) {
+    while (cur && guard < 24) {
       if (predicate(cur)) return cur;
       cur = cur.parentElement || cur.parentNode || null;
       guard += 1;
@@ -70,8 +88,26 @@
     return el.className.split(/\s+/).includes(clsName);
   }
 
+  function containsSafe(parent, child) {
+    if (!parent || !child) return false;
+    if (parent === child) return true;
+    if (typeof parent.contains === 'function') {
+      try {
+        return parent.contains(child);
+      } catch {}
+    }
+    let cur = child.parentElement || child.parentNode || null;
+    let guard = 0;
+    while (cur && guard < 30) {
+      if (cur === parent) return true;
+      cur = cur.parentElement || cur.parentNode || null;
+      guard += 1;
+    }
+    return false;
+  }
+
   /**
-   * 多级容错定位 Antigravity 原生 Settings 面板容器。
+   * 定位 Antigravity 原生 Settings 面板容器（兼容降级内联模式）。
    */
   function findSettingsPanel(doc) {
     const d = doc || document;
@@ -111,309 +147,1186 @@
     return null;
   }
 
+  /**
+   * 识别 Antigravity Settings 双栏结构（左侧边栏 + 右侧内容区）；若不存在侧边栏则返回 inline 降级模式。
+   */
+  function findSettingsLayout(doc) {
+    const d = doc || document;
+    if (!d) return null;
+
+    const scopeCandidates = [
+      ...queryAllSafe(d, '[role="dialog"]'),
+      ...queryAllSafe(d, '[data-testid="settings-dialog"]'),
+      ...queryAllSafe(d, '[data-testid="settings-page"]'),
+    ];
+    if (scopeCandidates.length === 0 && d.body) {
+      scopeCandidates.push(d.body);
+    }
+
+    for (const rootEl of scopeCandidates) {
+      const navCandidates = queryAllSafe(rootEl, 'aside button, nav button, [role="tablist"] button, [role="tab"], aside a, nav a, button');
+      const appearanceBtn =
+        navCandidates.find((el) => {
+          if (!el || el.id === SETTINGS_NAV_BTN_ID) return false;
+          const txt = String(el.textContent || '').trim();
+          return txt.length > 0 && txt.length <= 28 && INACTIVE_NAV_PREF.includes(txt);
+        }) ||
+        navCandidates.find((el) => {
+          if (!el || el.id === SETTINGS_NAV_BTN_ID) return false;
+          const txt = String(el.textContent || '').trim();
+          return txt.length > 0 && txt.length <= 28 && SETTINGS_TITLES.includes(txt);
+        });
+      if (!appearanceBtn) continue;
+
+      // 侧边栏根容器：优先语义标签，或向上包含 Not in Project / Projects / Give Feedback 的整个左侧栏
+      let sidebarEl = findClosest(appearanceBtn, (n) => {
+        if (n === rootEl || n === d.body) return false;
+        const tag = String(n.tagName || '').toUpperCase();
+        if (tag === 'ASIDE' || tag === 'NAV') return true;
+        if (n.getAttribute && n.getAttribute('role') === 'tablist') return true;
+        if (n.getAttribute && String(n.getAttribute('data-testid') || '').includes('sidebar')) return true;
+        return false;
+      });
+
+      if (!sidebarEl) {
+        let cur = appearanceBtn.parentElement || appearanceBtn.parentNode;
+        let best = cur;
+        let guard = 0;
+        while (cur && cur !== rootEl && cur !== d.body && guard < 8) {
+          const allText = String(cur.textContent || '');
+          const hasRightHeading = queryAllSafe(cur, 'h2').some((h) =>
+            SETTINGS_TITLES.includes(String(h.textContent || '').trim())
+          );
+          if (hasRightHeading) break;
+          best = cur;
+          if (
+            allText.includes('Not in Project') ||
+            allText.includes('Give Feedback') ||
+            allText.includes('Projects')
+          ) {
+            break;
+          }
+          cur = cur.parentElement || cur.parentNode;
+          guard += 1;
+        }
+        sidebarEl = best;
+      }
+
+      if (!sidebarEl || sidebarEl === rootEl || sidebarEl === d.body) continue;
+
+      const sideDescendants = queryAllSafe(sidebarEl, 'button, a, div, span, p, h2, h3, label');
+
+      // 继承原生标题分组样式
+      const referenceGroupTitleEl =
+        sideDescendants.find((el) => {
+          if (!el || el.id === SETTINGS_NAV_BTN_ID || el.id === SETTINGS_NAV_GROUP_ID) return false;
+          if (el.children && el.children.length > 0) return false;
+          const tag = String(el.tagName || '').toUpperCase();
+          if (tag === 'BUTTON' || tag === 'A') return false;
+          const txt = String(el.textContent || '').trim();
+          return GROUP_TITLE_MARKERS.includes(txt);
+        }) || null;
+
+      // 寻找 Not in Project 大类锚点，用于将 Plugins 整体放在 Not in Project 下方
+      let insertAfterEl = null;
+      let insertContainerEl = null;
+
+      const notInProjectTitle = sideDescendants.find((el) => {
+        if (!el || el.id === SETTINGS_NAV_BTN_ID || el.id === SETTINGS_NAV_GROUP_ID) return false;
+        const txt = String(el.textContent || '').trim();
+        return txt.length > 0 && txt.length <= 28 && NOT_IN_PROJECT_MARKERS.includes(txt);
+      });
+      const conversationsEl = sideDescendants.find((el) => {
+        if (!el || el.id === SETTINGS_NAV_BTN_ID || el.id === SETTINGS_NAV_GROUP_ID) return false;
+        const txt = String(el.textContent || '').trim();
+        return txt.length > 0 && txt.length <= 28 && CONVERSATIONS_MARKERS.includes(txt);
+      });
+
+      const anchorSeed = notInProjectTitle || conversationsEl;
+      if (anchorSeed) {
+        // 向上找到包含 Not in Project 且与 Settings 分组为同级兄弟的区块容器
+        let cur = anchorSeed;
+        let guard = 0;
+        while (cur && cur.parentNode && cur !== sidebarEl && guard < 12) {
+          const parent = cur.parentNode;
+          if (containsSafe(parent, appearanceBtn)) {
+            // 如果 Not in Project 标题和 Conversations 是平铺在同一个 parent 中，插在 Conversations 后面
+            if (
+              conversationsEl &&
+              conversationsEl.parentNode === parent &&
+              cur === notInProjectTitle
+            ) {
+              insertContainerEl = parent;
+              insertAfterEl = conversationsEl;
+            } else {
+              insertContainerEl = parent;
+              insertAfterEl = cur;
+            }
+            break;
+          }
+          cur = parent;
+          guard += 1;
+        }
+      }
+
+      // 备选锚点：底部 Give Feedback / 账号区块上方
+      let bottomAnchorEl = null;
+      const feedbackEl = sideDescendants.find((el) => {
+        if (!el || el.id === SETTINGS_NAV_BTN_ID || el.id === SETTINGS_NAV_GROUP_ID) return false;
+        const txt = String(el.textContent || '').trim();
+        return txt.length > 0 && txt.length <= 32 && BOTTOM_NAV_MARKERS.includes(txt);
+      });
+      if (feedbackEl) {
+        let cur = feedbackEl;
+        while (cur && cur.parentNode && cur.parentNode !== sidebarEl) {
+          cur = cur.parentNode;
+        }
+        if (cur && cur.parentNode === sidebarEl && !containsSafe(cur, appearanceBtn)) {
+          bottomAnchorEl = cur;
+        }
+      }
+
+      const navListEl = appearanceBtn.parentElement || appearanceBtn.parentNode || sidebarEl;
+
+      // 寻找与左侧边栏并排的右侧主内容容器
+      let contentEl = null;
+      const rightPanel = findSettingsPanel(d);
+      if (rightPanel && !containsSafe(sidebarEl, rightPanel)) {
+        let cur = rightPanel;
+        let best = rightPanel;
+        let guard = 0;
+        while (cur && cur !== rootEl && cur !== d.body && guard < 10) {
+          const parent = cur.parentElement || cur.parentNode;
+          if (!parent || containsSafe(cur, sidebarEl)) break;
+          best = cur;
+          if (containsSafe(parent, sidebarEl)) break;
+          cur = parent;
+          guard += 1;
+        }
+        contentEl = best;
+      }
+
+      if (!contentEl) {
+        const rightCandidates = queryAllSafe(rootEl, 'main, [data-testid="settings-panel"], [data-testid*="settings-content"], div.p-6');
+        contentEl = rightCandidates.find(
+          (el) => el && el !== sidebarEl && !containsSafe(sidebarEl, el) && !containsSafe(el, sidebarEl)
+        ) || null;
+      }
+
+      if (sidebarEl && contentEl) {
+        return {
+          mode: 'sidebar',
+          rootEl,
+          sidebarEl,
+          navListEl,
+          insertContainerEl,
+          insertAfterEl,
+          bottomAnchorEl,
+          appearanceBtn,
+          referenceGroupTitleEl,
+          contentEl,
+        };
+      }
+    }
+
+    const inlinePanel = findSettingsPanel(d);
+    if (inlinePanel) {
+      return {
+        mode: 'inline',
+        panelEl: inlinePanel,
+      };
+    }
+
+    return null;
+  }
+
+  function ensureSidebarHelperStyle(doc) {
+    const d = doc || document;
+    if (!d || typeof d.createElement !== 'function') return;
+    if (d.getElementById && d.getElementById(SETTINGS_SIDEBAR_STYLE_ID)) return;
+    const st = d.createElement('style');
+    st.id = SETTINGS_SIDEBAR_STYLE_ID;
+    st.textContent = `
+#${SETTINGS_NAV_GROUP_ID} {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 16px;
+  padding: 0;
+  font-family: inherit;
+}
+#${SETTINGS_NAV_GROUP_ID} .pp-nav-group-title {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  padding: 4px 10px 6px;
+  color: rgba(107, 114, 128, 0.92);
+  user-select: none;
+}
+#${SETTINGS_NAV_GROUP_ID}[data-theme="dark"] .pp-nav-group-title {
+  color: rgba(156, 163, 175, 0.82);
+}
+#${SETTINGS_NAV_BTN_ID} {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  width: 100%;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: #1F2937;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+  box-sizing: border-box;
+}
+#${SETTINGS_NAV_BTN_ID}:hover {
+  background: rgba(15, 23, 42, 0.055);
+  color: #111827;
+}
+#${SETTINGS_NAV_BTN_ID}[data-active="1"] {
+  background: rgba(15, 23, 42, 0.085);
+  color: #111827;
+  font-weight: 500;
+}
+#${SETTINGS_NAV_GROUP_ID}[data-theme="dark"] #${SETTINGS_NAV_BTN_ID} {
+  color: #D1D5DB;
+}
+#${SETTINGS_NAV_GROUP_ID}[data-theme="dark"] #${SETTINGS_NAV_BTN_ID}:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #F9FAFB;
+}
+#${SETTINGS_NAV_GROUP_ID}[data-theme="dark"] #${SETTINGS_NAV_BTN_ID}[data-active="1"] {
+  background: rgba(255, 255, 255, 0.11);
+  color: #FFFFFF;
+  font-weight: 500;
+}
+[data-pp-nav-active="1"] button:not(#${SETTINGS_NAV_BTN_ID}),
+[data-pp-nav-active="1"] a:not(#${SETTINGS_NAV_BTN_ID}),
+[data-pp-nav-active="1"] [role="tab"]:not(#${SETTINGS_NAV_BTN_ID}) {
+  background-color: transparent !important;
+  box-shadow: none !important;
+  font-weight: 400 !important;
+}
+`;
+    const head = d.head || d.documentElement || d.body;
+    if (head && typeof head.appendChild === 'function') {
+      head.appendChild(st);
+    }
+  }
+
   function getSettingsCss() {
     return `
 :host {
   all: initial;
   display: block;
-  margin-top: 10px;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
-}
-
-.pp-set-wrap {
-  --pp-s-bg: rgba(24, 29, 44, 0.78);
-  --pp-s-card: rgba(15, 20, 32, 0.56);
-  --pp-s-border: rgba(148, 163, 184, 0.22);
-  --pp-s-text: #F1F5F9;
-  --pp-s-muted: #94A3B8;
-  --pp-s-accent: #4F8BFF;
-  --pp-s-pill: rgba(148, 163, 184, 0.14);
-  border-radius: 12px;
-  border: 1px solid var(--pp-s-border);
-  background: var(--pp-s-bg);
-  color: var(--pp-s-text);
-  overflow: hidden;
   box-sizing: border-box;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+  color-scheme: light dark;
 }
 
-.pp-set-wrap[data-theme="light"] {
-  --pp-s-bg: rgba(248, 250, 252, 0.92);
-  --pp-s-card: rgba(255, 255, 255, 0.88);
-  --pp-s-border: rgba(15, 23, 42, 0.14);
-  --pp-s-text: #0F172A;
-  --pp-s-muted: #475569;
-  --pp-s-pill: rgba(15, 23, 42, 0.08);
+.pp-page {
+  --pp-bg: #F8FAFC;
+  --pp-card: #FFFFFF;
+  --pp-border: #E5E7EB;
+  --pp-divider: #F1F5F9;
+  --pp-text: #111827;
+  --pp-muted: #6B7280;
+  --pp-input-bg: #F3F4F6;
+  --pp-input-hover: #E5E7EB;
+  --pp-seg-bg: #F3F4F6;
+  --pp-seg-active: #FFFFFF;
+  --pp-seg-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  --pp-blue: #2873D3;
+  --pp-blue-soft: rgba(40, 115, 211, 0.10);
+  --pp-blue-border: rgba(40, 115, 211, 0.36);
+  --pp-slider-fill: #2873D3;
+  --pp-slider-track: #ECEEF1;
+  --pp-dropdown-bg: #FFFFFF;
+  --pp-dropdown-shadow: 0 4px 12px rgba(15, 23, 42, 0.10), 0 1px 3px rgba(15, 23, 42, 0.06);
+  --pp-dropdown-trigger-shadow: inset 0 1px 2.5px rgba(15, 23, 42, 0.09), inset 0 0.5px 1px rgba(15, 23, 42, 0.05);
+  --pp-dropdown-active-bg: #F3F4F6;
+  --pp-dropdown-active-border: #E5E7EB;
+  --pp-toggle-off: #D1D5DB;
+  --pp-danger: #EF4444;
+  --pp-danger-hover: #DC2626;
+  --pp-danger-border: rgba(239, 68, 68, 0.45);
+  --pp-danger-soft: rgba(239, 68, 68, 0.06);
+  --pp-modal-bg: #FFFFFF;
+  --pp-backdrop: rgba(15, 23, 42, 0.42);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 100%;
+  background: var(--pp-bg);
+  color: var(--pp-text);
+  padding: 24px 28px 40px;
 }
 
-.pp-set-head {
+.pp-page[data-mode="inline"] {
+  border-radius: 12px;
+  border: 1px solid var(--pp-border);
+  margin-top: 12px;
+  padding: 20px 22px 26px;
+  min-height: auto;
+}
+
+.pp-page[data-theme="dark"] {
+  --pp-bg: #14171F;
+  --pp-card: #1B1F2A;
+  --pp-border: rgba(255, 255, 255, 0.09);
+  --pp-divider: rgba(255, 255, 255, 0.07);
+  --pp-text: #F3F4F6;
+  --pp-muted: #9CA3AF;
+  --pp-input-bg: rgba(255, 255, 255, 0.07);
+  --pp-input-hover: rgba(255, 255, 255, 0.11);
+  --pp-seg-bg: rgba(255, 255, 255, 0.06);
+  --pp-seg-active: rgba(255, 255, 255, 0.14);
+  --pp-seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --pp-blue: #3B82F6;
+  --pp-blue-soft: rgba(59, 130, 246, 0.16);
+  --pp-blue-border: rgba(59, 130, 246, 0.45);
+  --pp-slider-fill: #3B82F6;
+  --pp-slider-track: rgba(255, 255, 255, 0.14);
+  --pp-dropdown-bg: #222634;
+  --pp-dropdown-shadow: 0 6px 16px rgba(0, 0, 0, 0.36), 0 1px 4px rgba(0, 0, 0, 0.22);
+  --pp-dropdown-trigger-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.36), inset 0 0.5px 1px rgba(0, 0, 0, 0.20);
+  --pp-dropdown-active-bg: rgba(255, 255, 255, 0.08);
+  --pp-dropdown-active-border: rgba(255, 255, 255, 0.12);
+  --pp-toggle-off: rgba(255, 255, 255, 0.20);
+  --pp-danger: #EF4444;
+  --pp-danger-hover: #DC2626;
+  --pp-danger-border: rgba(248, 113, 113, 0.48);
+  --pp-danger-soft: rgba(239, 68, 68, 0.10);
+  --pp-modal-bg: #1E222E;
+  --pp-backdrop: rgba(0, 0, 0, 0.62);
+}
+
+.pp-inner {
+  max-width: 760px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* 顶部插件 Header */
+.pp-hero {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 11px 14px;
-  cursor: pointer;
+  gap: 16px;
+  padding-bottom: 4px;
 }
 
-.pp-set-head-left {
+.pp-hero-left {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 14px;
   min-width: 0;
 }
 
-.pp-set-title {
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.pp-set-badge {
-  font-size: 11px;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--pp-s-accent) 18%, transparent);
-  border: 1px solid color-mix(in srgb, var(--pp-s-accent) 42%, transparent);
-  color: var(--pp-s-text);
-}
-
-.pp-set-head-right {
+.pp-logo-box {
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  background: var(--pp-card);
+  border: 1px solid var(--pp-border);
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
 }
 
-.pp-set-body {
-  border-top: 1px solid var(--pp-s-border);
-  padding: 10px 14px 14px;
+.pp-hero-meta {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-}
-
-.pp-set-body[hidden] {
-  display: none;
-}
-
-.pp-tabs {
-  display: inline-flex;
-  flex-wrap: wrap;
   gap: 4px;
-  padding: 3px;
-  border-radius: 9px;
-  background: var(--pp-s-card);
-  border: 1px solid var(--pp-s-border);
-  width: fit-content;
+  min-width: 0;
 }
 
-.pp-tab-btn {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: var(--pp-s-muted);
-  font-size: 11.5px;
-  font-weight: 500;
-  height: 24px;
-  padding: 0 10px;
-  border-radius: 6px;
-  cursor: pointer;
+.pp-hero-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
-.pp-tab-btn[aria-selected="true"] {
-  background: color-mix(in srgb, var(--pp-s-accent) 22%, transparent);
-  color: var(--pp-s-text);
+.pp-hero-title {
+  margin: 0;
+  font-size: 18px;
   font-weight: 600;
+  line-height: 1.25;
+  color: var(--pp-text);
 }
 
-.pp-pane {
+.pp-ver-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--pp-blue);
+  background: var(--pp-blue-soft);
+  border: 1px solid var(--pp-blue-border);
+  font-variant-numeric: tabular-nums;
+}
+
+.pp-hero-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--pp-muted);
+}
+
+/* 分组与圆角卡片 */
+.pp-group {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-.pp-pane[hidden] {
-  display: none;
+.pp-group-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--pp-text);
+  padding-left: 2px;
+}
+
+.pp-group-title[data-danger="1"] {
+  color: var(--pp-danger);
+}
+
+.pp-card {
+  background: var(--pp-card);
+  border: 1px solid var(--pp-border);
+  border-radius: 12px;
+  overflow: visible;
+}
+
+.pp-card[data-danger="1"] {
+  border-color: var(--pp-danger-border);
 }
 
 .pp-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: 8px 10px;
-  border-radius: 9px;
-  background: var(--pp-s-card);
-  border: 1px solid var(--pp-s-border);
+  gap: 16px;
+  padding: 14px 16px;
+  box-sizing: border-box;
 }
 
-.pp-row-info {
+.pp-row + .pp-row {
+  border-top: 1px solid var(--pp-divider);
+}
+
+.pp-row-col {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  flex: 1 1 180px;
-  min-width: 160px;
+  gap: 12px;
+  padding: 14px 16px;
+  box-sizing: border-box;
 }
 
-.pp-row-title {
-  font-size: 12.5px;
+.pp-row-col + .pp-row,
+.pp-row + .pp-row-col,
+.pp-row-col + .pp-row-col {
+  border-top: 1px solid var(--pp-divider);
+}
+
+.pp-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.pp-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.pp-row-col > .pp-info {
+  flex: 0 0 auto;
+}
+
+.pp-label {
+  font-size: 13.5px;
   font-weight: 500;
+  line-height: 1.35;
+  color: var(--pp-text);
 }
 
-.pp-row-desc {
-  font-size: 11px;
-  color: var(--pp-s-muted);
-  line-height: 1.4;
+.pp-desc {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--pp-muted);
 }
 
 .pp-ctrl {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  flex-shrink: 0;
   flex-wrap: wrap;
 }
 
+/* 原生风格 Toggle 开关（修长轨道 + 精致小圆滑块） */
+.pp-toggle {
+  position: relative;
+  appearance: none;
+  border: 0;
+  width: 44px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--pp-toggle-off);
+  cursor: pointer;
+  padding: 0;
+  transition: background-color 160ms ease;
+  flex-shrink: 0;
+}
+
+.pp-toggle::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #FFFFFF;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pp-toggle[aria-checked="true"] {
+  background: var(--pp-blue);
+}
+
+.pp-toggle[aria-checked="true"]::after {
+  transform: translateX(22px);
+}
+
+/* 原生风格单选分段胶囊组 */
 .pp-seg {
   display: inline-flex;
-  gap: 3px;
-  padding: 2px;
-  border-radius: 8px;
-  background: var(--pp-s-pill);
-  border: 1px solid var(--pp-s-border);
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--pp-seg-bg);
+  flex-wrap: wrap;
 }
 
-.pp-btn {
+.pp-seg-btn {
   appearance: none;
-  border: 1px solid var(--pp-s-border);
-  background: var(--pp-s-pill);
-  color: var(--pp-s-text);
-  border-radius: 7px;
-  height: 26px;
-  padding: 0 10px;
-  font-size: 11.5px;
-  cursor: pointer;
-}
-
-.pp-btn:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--pp-s-accent) 60%, transparent);
-}
-
-.pp-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.pp-btn[data-active="1"],
-.pp-btn[data-primary="1"] {
-  background: color-mix(in srgb, var(--pp-s-accent) 22%, transparent);
-  border-color: color-mix(in srgb, var(--pp-s-accent) 55%, transparent);
-  font-weight: 600;
-}
-
-.pp-btn[data-danger="1"] {
-  border-color: rgba(244, 63, 94, 0.48);
-  color: #FB7185;
-}
-
-.pp-seg .pp-btn {
   border: 0;
   background: transparent;
-  height: 22px;
-  padding: 0 9px;
-}
-
-.pp-seg .pp-btn[data-active="1"] {
-  background: color-mix(in srgb, var(--pp-s-accent) 26%, transparent);
-}
-
-.pp-input,
-.pp-select,
-.pp-textarea {
-  box-sizing: border-box;
-  border-radius: 7px;
-  border: 1px solid var(--pp-s-border);
-  background: var(--pp-s-pill);
-  color: var(--pp-s-text);
+  color: var(--pp-muted);
   font-family: inherit;
   font-size: 12px;
-  padding: 4px 8px;
+  font-weight: 500;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+  white-space: nowrap;
 }
 
-.pp-input[type="number"] {
-  width: 68px;
+.pp-seg-btn:hover {
+  color: var(--pp-text);
 }
 
-.pp-input[type="time"] {
-  width: 96px;
+.pp-seg-btn[data-active="1"] {
+  background: var(--pp-seg-active);
+  color: var(--pp-text);
+  font-weight: 600;
+  box-shadow: var(--pp-seg-shadow);
+}
+
+/* 原生风格滑块（图三：圆角粗轨道左蓝右灰 + 纯蓝实心圆把手） */
+.pp-slider-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
 }
 
 .pp-range {
-  width: 112px;
-  accent-color: var(--pp-s-accent);
-  cursor: pointer;
-}
-
-.pp-range-val {
-  min-width: 34px;
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-  color: var(--pp-s-muted);
-  text-align: right;
-}
-
-.pp-input-wide {
-  width: 200px;
-}
-
-.pp-textarea {
-  width: 100%;
-  min-height: 76px;
-  resize: vertical;
-  line-height: 1.45;
-}
-
-.pp-swatch {
-  width: 18px;
-  height: 18px;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 156px;
+  height: 6px;
   border-radius: 999px;
-  border: 2px solid transparent;
+  outline: none;
   cursor: pointer;
-  padding: 0;
+  background: linear-gradient(
+    90deg,
+    var(--pp-slider-fill) 0%,
+    var(--pp-slider-fill) var(--pp-pct, 50%),
+    var(--pp-slider-track) var(--pp-pct, 50%),
+    var(--pp-slider-track) 100%
+  );
+  transition: filter 140ms ease;
 }
 
-.pp-swatch[data-active="1"] {
-  border-color: var(--pp-s-text);
+.pp-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: transparent;
 }
 
-.pp-cal-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+.pp-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -4px;
+  border-radius: 999px;
+  background: var(--pp-slider-fill);
+  border: none;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.16);
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+
+.pp-range:hover::-webkit-slider-thumb {
+  transform: scale(1.08);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--pp-slider-fill) 18%, transparent);
+}
+
+.pp-range:active::-webkit-slider-thumb {
+  transform: scale(1.12);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--pp-slider-fill) 24%, transparent);
+}
+
+.pp-slider-val {
+  min-width: 40px;
+  text-align: right;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--pp-text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 浅灰圆角输入框 & 原生风格自定义下拉菜单（图二） */
+.pp-input {
+  appearance: none;
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  background: var(--pp-input-bg);
+  color: var(--pp-text);
+  font-family: inherit;
+  font-size: 12.5px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 8px;
+  outline: none;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.pp-input:hover:not(:disabled) {
+  background: var(--pp-input-hover);
+}
+
+.pp-input:focus {
+  border-color: var(--pp-blue);
+  background: var(--pp-card);
+}
+
+.pp-input:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.pp-input-full {
   width: 100%;
 }
 
-.pp-cal-item {
-  display: flex;
+.pp-input-repo {
+  width: 240px;
+}
+
+.pp-dd {
+  position: relative;
+  display: inline-block;
+}
+
+.pp-dd-trigger {
+  appearance: none;
+  display: inline-flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 11.5px;
-  padding: 5px 8px;
-  border-radius: 7px;
-  background: var(--pp-s-pill);
+  min-width: 96px;
+  height: 32px;
+  padding: 0 10px 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--pp-border);
+  background: var(--pp-input-bg);
+  box-shadow: var(--pp-dropdown-trigger-shadow);
+  color: var(--pp-text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+  box-sizing: border-box;
 }
 
-.pp-pre-log {
-  width: 100%;
-  margin: 0;
-  padding: 8px;
-  border-radius: 7px;
-  background: var(--pp-s-pill);
-  color: var(--pp-s-muted);
-  font-family: ui-monospace, monospace;
-  font-size: 11px;
-  line-height: 1.45;
-  white-space: pre-wrap;
-  word-break: break-word;
+.pp-dd-trigger:hover {
+  background: var(--pp-input-hover);
+}
+
+.pp-dd-caret {
+  display: inline-flex;
+  align-items: center;
+  color: var(--pp-muted);
+  transition: transform 160ms ease;
+}
+
+.pp-dd[data-open="1"] .pp-dd-caret {
+  transform: rotate(180deg);
+}
+
+.pp-dd-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 148px;
+  padding: 5px;
+  border-radius: 12px;
+  background: var(--pp-dropdown-bg);
+  border: 1px solid var(--pp-border);
+  box-shadow: var(--pp-dropdown-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 80;
   box-sizing: border-box;
+  transform-origin: top right;
+  animation: pp-dd-in 130ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pp-dd-menu[hidden] {
+  display: none;
+}
+
+@keyframes pp-dd-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.pp-dd-opt {
+  position: relative;
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--pp-text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px 0 12px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 120ms ease;
+  box-sizing: border-box;
+}
+
+.pp-dd-opt:hover {
+  background: var(--pp-dropdown-active-bg);
+}
+
+.pp-dd-opt[data-selected="1"] {
+  background: var(--pp-dropdown-active-bg);
+  border-color: var(--pp-dropdown-active-border);
+  font-weight: 500;
+}
+
+.pp-dd-opt[data-selected="1"]::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 5px;
+  bottom: 5px;
+  width: 2px;
+  border-radius: 999px;
+  background: var(--pp-blue);
+}
+
+.pp-dd-check {
+  display: inline-flex;
+  align-items: center;
+  color: var(--pp-text);
+  opacity: 0;
+}
+
+.pp-dd-opt[data-selected="1"] .pp-dd-check {
+  opacity: 1;
+}
+
+.pp-num-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--pp-input-bg);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  height: 32px;
+  padding: 0 10px;
+  box-sizing: border-box;
+}
+
+.pp-num-box:focus-within {
+  border-color: var(--pp-blue);
+  background: var(--pp-card);
+}
+
+.pp-num-box input {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--pp-text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  width: 44px;
+  outline: none;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.pp-num-unit {
+  font-size: 12px;
+  color: var(--pp-muted);
+  user-select: none;
+}
+
+/* 睡眠时间双输入框 */
+.pp-time-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pp-time-inp {
+  width: 120px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pp-time-sep {
+  font-size: 13px;
+  color: var(--pp-muted);
+  user-select: none;
+}
+
+/* 按钮体系 */
+.pp-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  background: var(--pp-input-bg);
+  color: var(--pp-text);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease, transform 140ms ease;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+
+.pp-btn:hover:not(:disabled) {
+  background: var(--pp-input-hover);
+}
+
+.pp-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.pp-btn-danger-outline {
+  background: transparent;
+  border-color: var(--pp-danger-border);
+  color: var(--pp-danger);
+}
+
+.pp-btn-danger-outline:hover:not(:disabled) {
+  background: var(--pp-danger-soft);
+  border-color: var(--pp-danger);
+}
+
+.pp-btn-danger-solid {
+  background: var(--pp-danger);
+  border-color: var(--pp-danger);
+  color: #FFFFFF;
+}
+
+.pp-btn-danger-solid:hover:not(:disabled) {
+  background: var(--pp-danger-hover);
+  border-color: var(--pp-danger-hover);
+}
+
+/* 长按防误触按钮：长按向右扫满充能 + 触发后白字闪回原色且红浪继续向右扫过不回退 */
+.pp-hold-btn {
+  position: relative;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.pp-hold-fill {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(239, 68, 68, 0.24), rgba(239, 68, 68, 0.46));
+  transform-origin: left center;
+  transform: scaleX(0);
+  opacity: 0;
+  transition: transform 140ms ease-out, opacity 140ms ease-out;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.pp-hold-btn[data-holding="1"] {
+  transform: scale(0.97);
+  border-color: var(--pp-danger);
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.16);
+}
+
+.pp-hold-btn[data-holding="1"] .pp-hold-fill {
+  transform-origin: left center;
+  transform: scaleX(1);
+  opacity: 1;
+  transition: transform var(--pp-hold-ms, 800ms) linear, opacity 80ms ease;
+}
+
+.pp-hold-btn[data-activated="1"] {
+  background: transparent;
+  border-color: var(--pp-danger);
+  animation: pp-hold-activate 600ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.pp-hold-btn[data-activated="1"] .pp-hold-fill {
+  background: var(--pp-danger);
+  transition: none;
+  animation: pp-hold-sweep-out 560ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+@keyframes pp-hold-activate {
+  0% {
+    color: #FFFFFF;
+    transform: scale(0.96);
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.50);
+  }
+  32% {
+    color: #FFFFFF;
+    transform: scale(1.04);
+    box-shadow: 0 0 0 7px rgba(239, 68, 68, 0);
+  }
+  68% {
+    color: var(--pp-danger);
+    transform: scale(1);
+    box-shadow: 0 0 0 9px rgba(239, 68, 68, 0);
+  }
+  100% {
+    color: var(--pp-danger);
+    transform: scale(1);
+    box-shadow: 0 0 0 10px rgba(239, 68, 68, 0);
+  }
+}
+
+@keyframes pp-hold-sweep-out {
+  0% {
+    transform-origin: right center;
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  26% {
+    transform-origin: right center;
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  100% {
+    transform-origin: right center;
+    transform: scaleX(0);
+    opacity: 0;
+  }
+}
+
+.pp-hold-label {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pp-cal-reset-btn {
+  min-width: 76px;
+  height: auto;
+  align-self: stretch;
+  border-radius: 9px;
+}
+
+.pp-overtime-btn {
+  min-width: 78px;
+}
+
+.pp-overtime-btn .pp-hold-label {
+  padding-left: 0.28em;
+}
+
+/* 动态配速算法双列校准卡片 */
+.pp-cal-grid {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.pp-cal-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  flex: 1 1 360px;
+}
+
+.pp-cal-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--pp-bg);
+  border: 1px solid var(--pp-border);
+  min-width: 0;
+}
+
+.pp-cal-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pp-cal-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--pp-text);
+}
+
+.pp-cal-sub {
+  font-size: 11px;
+  color: var(--pp-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pp-cal-pill {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--pp-text);
+  background: var(--pp-input-bg);
+  border-radius: 7px;
+  padding: 6px 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pp-cal-pill[data-empty="1"] {
+  color: var(--pp-muted);
+}
+
+.pp-cal-actions {
+  display: flex;
+  align-items: stretch;
+  flex-shrink: 0;
+}
+
+.pp-status-hint {
+  font-size: 11.5px;
+  color: var(--pp-muted);
+  margin-top: 2px;
+}
+
+/* 删除插件二次确认弹窗（原生删除项目风格） */
+.pp-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 999999;
+  background: var(--pp-backdrop);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  box-sizing: border-box;
+}
+
+.pp-modal-backdrop[hidden] {
+  display: none;
+}
+
+.pp-modal {
+  width: min(420px, 100%);
+  background: var(--pp-modal-bg);
+  border: 1px solid var(--pp-border);
+  border-radius: 14px;
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.28);
+  padding: 20px 22px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+}
+
+.pp-modal-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--pp-text);
+}
+
+.pp-modal-body {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--pp-muted);
+}
+
+.pp-modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
 }
 `;
   }
@@ -421,20 +1334,19 @@
   function createSettingsPanel({ sendBridge } = {}) {
     let secEl = null;
     let shadow = null;
-    let wrapEl = null;
-    let bodyEl = null;
-    let badgeEl = null;
-    let toggleOpenBtn = null;
-    let topEnableBtn = null;
-    let activeTab = 'basic';
-    let isOpen = false;
+    let pageEl = null;
+    let navGroupEl = null;
+    let navTitleEl = null;
+    let navBtnEl = null;
+    let currentLayout = null;
+    let boundSidebarEl = null;
+    let savedContentPosition = null;
+    let sidebarActive = false;
+    let deleteModalOpen = false;
     let latestState = null;
     let latestTheme = 'dark';
-    let selectedLineCat = 'slacking';
-    let dirtyLineCat = false;
+    const openDropdownClosers = new Set();
 
-    const tabBtns = Object.create(null);
-    const paneEls = Object.create(null);
     const refs = Object.create(null);
 
     function emit(type, payload) {
@@ -462,15 +1374,44 @@
       return el;
     }
 
+    function makeGroup(title, { danger = false } = {}) {
+      const group = makeEl('div', 'pp-group');
+      const h3 = makeEl('h3', 'pp-group-title', title);
+      if (danger) h3.setAttribute('data-danger', '1');
+      const card = makeEl('div', 'pp-card');
+      if (danger) card.setAttribute('data-danger', '1');
+      group.appendChild(h3);
+      group.appendChild(card);
+      return { group, card };
+    }
+
     function makeRow(title, desc) {
       const row = makeEl('div', 'pp-row');
-      const info = makeEl('div', 'pp-row-info');
-      info.appendChild(makeEl('div', 'pp-row-title', title));
-      if (desc) info.appendChild(makeEl('div', 'pp-row-desc', desc));
+      const info = makeEl('div', 'pp-info');
+      info.appendChild(makeEl('div', 'pp-label', title));
+      if (desc) info.appendChild(makeEl('div', 'pp-desc', desc));
       const ctrl = makeEl('div', 'pp-ctrl');
       row.appendChild(info);
       row.appendChild(ctrl);
       return { row, info, ctrl };
+    }
+
+    function makeToggle(onChange) {
+      const btn = makeEl('button', 'pp-toggle');
+      btn.type = 'button';
+      btn.setAttribute('role', 'switch');
+      btn.setAttribute('aria-checked', 'false');
+      btn.addEventListener('click', () => {
+        const next = btn.getAttribute('aria-checked') !== 'true';
+        btn.setAttribute('aria-checked', next ? 'true' : 'false');
+        onChange(next);
+      });
+      return {
+        el: btn,
+        setChecked(val) {
+          btn.setAttribute('aria-checked', val ? 'true' : 'false');
+        },
+      };
     }
 
     function makeSeg(options, onSelect) {
@@ -478,7 +1419,7 @@
       const buttons = [];
       for (let i = 0; i < options.length; i++) {
         const opt = options[i];
-        const btn = makeEl('button', 'pp-btn', opt.label);
+        const btn = makeEl('button', 'pp-seg-btn', opt.label);
         btn.type = 'button';
         btn.setAttribute('data-val', String(opt.value));
         btn.addEventListener('click', () => onSelect(opt.value));
@@ -498,538 +1439,828 @@
       };
     }
 
-    function setOpen(nextOpen) {
-      isOpen = Boolean(nextOpen);
-      if (bodyEl) bodyEl.hidden = !isOpen;
-      if (toggleOpenBtn) toggleOpenBtn.textContent = isOpen ? '收起' : '展开';
-      if (secEl) secEl.setAttribute('data-open', isOpen ? '1' : '0');
+    function updateSliderVisual(inp) {
+      if (!inp || !inp.style) return;
+      const min = Number(inp.min ?? 0);
+      const max = Number(inp.max ?? 100);
+      const val = Number(inp.value ?? min);
+      const span = max - min;
+      const pct = span > 0 ? Math.min(100, Math.max(0, ((val - min) / span) * 100)) : 0;
+      inp.style.setProperty('--pp-pct', `${pct}%`);
     }
 
-    function setTab(nextTab) {
-      activeTab = TABS.some((t) => t.id === nextTab) ? nextTab : 'basic';
-      for (const t of TABS) {
-        if (tabBtns[t.id]) {
-          tabBtns[t.id].setAttribute('aria-selected', t.id === activeTab ? 'true' : 'false');
+    function closeAllDropdowns(exceptCloser = null) {
+      for (const closer of openDropdownClosers) {
+        if (closer !== exceptCloser) closer();
+      }
+    }
+
+    function makeDropdown(options, onChange) {
+      const wrap = makeEl('div', 'pp-dd');
+      wrap.setAttribute('data-open', '0');
+
+      const trigger = makeEl('button', 'pp-dd-trigger');
+      trigger.type = 'button';
+      trigger.setAttribute('role', 'combobox');
+      trigger.setAttribute('aria-expanded', 'false');
+      const labelSpan = makeEl('span', 'pp-dd-label', (options[0] && options[0].label) || '');
+      const caretSpan = makeEl('span', 'pp-dd-caret');
+      caretSpan.innerHTML = CHEVRON_DOWN_SVG;
+      trigger.appendChild(labelSpan);
+      trigger.appendChild(caretSpan);
+
+      const menu = makeEl('div', 'pp-dd-menu');
+      menu.setAttribute('role', 'listbox');
+      menu.hidden = true;
+
+      let currentVal = options[0] ? String(options[0].value) : '';
+      const optBtns = [];
+
+      const close = () => {
+        wrap.setAttribute('data-open', '0');
+        trigger.setAttribute('aria-expanded', 'false');
+        menu.hidden = true;
+      };
+      openDropdownClosers.add(close);
+
+      const setValue = (val) => {
+        currentVal = String(val);
+        let matchedLabel = '';
+        for (const item of optBtns) {
+          const sel = item.val === currentVal;
+          item.btn.setAttribute('data-selected', sel ? '1' : '0');
+          item.btn.setAttribute('aria-selected', sel ? 'true' : 'false');
+          if (sel) matchedLabel = item.label;
         }
-        if (paneEls[t.id]) {
-          paneEls[t.id].hidden = t.id !== activeTab;
+        if (matchedLabel) labelSpan.textContent = matchedLabel;
+      };
+
+      for (const opt of options) {
+        const valStr = String(opt.value);
+        const btn = makeEl('button', 'pp-dd-opt');
+        btn.type = 'button';
+        btn.setAttribute('role', 'option');
+        btn.setAttribute('data-val', valStr);
+        btn.setAttribute('data-selected', '0');
+        btn.appendChild(makeEl('span', '', opt.label));
+        const chk = makeEl('span', 'pp-dd-check');
+        chk.innerHTML = CHECK_SVG;
+        btn.appendChild(chk);
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation?.();
+          setValue(valStr);
+          close();
+          onChange(valStr);
+        });
+        menu.appendChild(btn);
+        optBtns.push({ val: valStr, label: opt.label, btn });
+      }
+
+      trigger.addEventListener('click', (e) => {
+        e.stopPropagation?.();
+        const isOpen = wrap.getAttribute('data-open') === '1';
+        closeAllDropdowns(close);
+        if (isOpen) {
+          close();
+        } else {
+          wrap.setAttribute('data-open', '1');
+          trigger.setAttribute('aria-expanded', 'true');
+          menu.hidden = false;
+        }
+      });
+
+      wrap.appendChild(trigger);
+      wrap.appendChild(menu);
+      setValue(currentVal);
+
+      return {
+        wrap,
+        trigger,
+        menu,
+        setValue,
+        getValue: () => currentVal,
+        close,
+      };
+    }
+
+    function makeHoldButton({ label, extraClass = '', holdMs = HOLD_DURATION_MS, onTrigger }) {
+      const btn = makeEl('button', `pp-btn pp-hold-btn ${extraClass}`.trim());
+      btn.type = 'button';
+      btn.title = '长按确认触发';
+      btn.style.setProperty('--pp-hold-ms', `${holdMs}ms`);
+      btn.setAttribute('data-holding', '0');
+      btn.setAttribute('data-activated', '0');
+
+      const fill = makeEl('span', 'pp-hold-fill');
+      const textSpan = makeEl('span', 'pp-hold-label', label);
+      btn.appendChild(fill);
+      btn.appendChild(textSpan);
+
+      let holdTimer = 0;
+      let activateTimer = 0;
+
+      const cancelHold = () => {
+        if (holdTimer) {
+          clearTimeout(holdTimer);
+          holdTimer = 0;
+        }
+        btn.setAttribute('data-holding', '0');
+      };
+
+      const startHold = (e) => {
+        if (btn.disabled) return;
+        if (e && typeof e.button === 'number' && e.button !== 0) return;
+        cancelHold();
+        btn.setAttribute('data-activated', '0');
+        btn.setAttribute('data-holding', '1');
+        holdTimer = setTimeout(() => {
+          holdTimer = 0;
+          btn.setAttribute('data-holding', '0');
+          btn.setAttribute('data-activated', '1');
+          if (activateTimer) clearTimeout(activateTimer);
+          activateTimer = setTimeout(() => {
+            activateTimer = 0;
+            btn.setAttribute('data-activated', '0');
+          }, 620);
+          if (typeof onTrigger === 'function') onTrigger();
+        }, holdMs);
+      };
+
+      btn.addEventListener('pointerdown', startHold);
+      btn.addEventListener('pointerup', cancelHold);
+      btn.addEventListener('pointerleave', cancelHold);
+      btn.addEventListener('pointercancel', cancelHold);
+      btn.addEventListener('blur', cancelHold);
+
+      return { btn, cancelHold };
+    }
+
+    function setDeleteModalOpen(open) {
+      deleteModalOpen = Boolean(open);
+      if (refs.deleteModalBackdrop) {
+        refs.deleteModalBackdrop.hidden = !deleteModalOpen;
+      }
+    }
+
+    function setSidebarActive(nextActive) {
+      sidebarActive = Boolean(nextActive);
+      if (navBtnEl) {
+        navBtnEl.setAttribute('data-active', sidebarActive ? '1' : '0');
+        navBtnEl.setAttribute('aria-selected', sidebarActive ? 'true' : 'false');
+      }
+      if (boundSidebarEl && typeof boundSidebarEl.setAttribute === 'function') {
+        if (sidebarActive) boundSidebarEl.setAttribute('data-pp-nav-active', '1');
+        else if (typeof boundSidebarEl.removeAttribute === 'function') {
+          boundSidebarEl.removeAttribute('data-pp-nav-active');
         }
       }
+      if (secEl && currentLayout && currentLayout.mode === 'sidebar') {
+        secEl.style.display = sidebarActive ? 'block' : 'none';
+      }
+      if (!sidebarActive) {
+        setDeleteModalOpen(false);
+      }
+    }
+
+    function onSidebarClickCapture(e) {
+      const target = e && e.target;
+      if (!target) return;
+      if (navGroupEl && containsSafe(navGroupEl, target)) return;
+      const clickedNav = findClosest(target, (n) => {
+        if (!n || n === boundSidebarEl) return false;
+        const tag = String(n.tagName || '').toUpperCase();
+        return tag === 'BUTTON' || tag === 'A' || (n.getAttribute && n.getAttribute('role') === 'tab');
+      });
+      if (clickedNav && sidebarActive) {
+        setSidebarActive(false);
+      }
+    }
+
+    function onModalKeyDown(e) {
+      if (e && e.key === 'Escape') {
+        closeAllDropdowns();
+        if (deleteModalOpen) {
+          e.stopPropagation?.();
+          setDeleteModalOpen(false);
+        }
+      }
+    }
+
+    function onDocumentClickCloseDropdowns() {
+      closeAllDropdowns();
     }
 
     function buildDom() {
       secEl = document.createElement('section');
       secEl.id = SETTINGS_SECTION_ID;
-      const safeAttrs = [
-        ['data-ag-no-i18n', ''],
-        ['translate', 'no'],
-        ['data-no-translate', 'true'],
-        ['data-ag-localization-skip', 'true'],
-        ['data-agy-no-translate', 'true'],
-        ['data-antigravity-zh-skip', '1'],
-        ['data-open', '0'],
-      ];
-      for (const [k, v] of safeAttrs) {
-        secEl.setAttribute(k, v);
-      }
+      applyNoI18n(secEl);
 
       shadow = secEl.attachShadow ? secEl.attachShadow({ mode: 'open' }) : secEl;
       const st = document.createElement('style');
       st.textContent = getSettingsCss();
       shadow.appendChild(st);
 
-      wrapEl = makeEl('div', 'pp-set-wrap');
-      wrapEl.setAttribute('data-theme', latestTheme);
-      shadow.appendChild(wrapEl);
+      pageEl = makeEl('div', 'pp-page');
+      pageEl.setAttribute('data-theme', latestTheme);
+      shadow.appendChild(pageEl);
 
-      // 折叠手风琴头部
-      const head = makeEl('div', 'pp-set-head');
-      const headLeft = makeEl('div', 'pp-set-head-left');
-      headLeft.appendChild(makeEl('span', 'pp-set-title', 'Paw Pace · 额度配速与像素宠物'));
-      badgeEl = makeEl('span', 'pp-set-badge', 'v0.1.0');
-      headLeft.appendChild(badgeEl);
+      const inner = makeEl('div', 'pp-inner');
+      pageEl.appendChild(inner);
 
-      const headRight = makeEl('div', 'pp-set-head-right');
-      topEnableBtn = makeEl('button', 'pp-btn', '已启用');
-      topEnableBtn.type = 'button';
-      topEnableBtn.addEventListener('click', (e) => {
-        e.stopPropagation?.();
-        const cur = !(latestState && latestState.config && latestState.config.enabled === false);
-        sendPatch({ enabled: !cur });
-      });
+      // 顶部插件 Header
+      const hero = makeEl('div', 'pp-hero');
+      const heroLeft = makeEl('div', 'pp-hero-left');
+      const logoBox = makeEl('div', 'pp-logo-box');
+      logoBox.innerHTML = LOGO_SVG;
 
-      toggleOpenBtn = makeEl('button', 'pp-btn', '展开');
-      toggleOpenBtn.type = 'button';
-      toggleOpenBtn.addEventListener('click', (e) => {
-        e.stopPropagation?.();
-        setOpen(!isOpen);
-      });
+      const heroMeta = makeEl('div', 'pp-hero-meta');
+      const titleRow = makeEl('div', 'pp-hero-title-row');
+      titleRow.appendChild(makeEl('h2', 'pp-hero-title', 'Paw Pace · 猫猫配速'));
+      refs.verBadge = makeEl('span', 'pp-ver-badge', 'v0.1.0');
+      titleRow.appendChild(refs.verBadge);
+      heroMeta.appendChild(titleRow);
+      heroMeta.appendChild(
+        makeEl(
+          'p',
+          'pp-hero-desc',
+          '面向 Google Antigravity 2.0 的零侵入式 额度配速进度条 插件，和极其猫一起轻松把握工作节奏~'
+        )
+      );
+      heroLeft.appendChild(logoBox);
+      heroLeft.appendChild(heroMeta);
 
-      head.addEventListener('click', () => setOpen(!isOpen));
-      headRight.appendChild(topEnableBtn);
-      headRight.appendChild(toggleOpenBtn);
-      head.appendChild(headLeft);
-      head.appendChild(headRight);
-      wrapEl.appendChild(head);
+      refs.enabledToggle = makeToggle((val) => sendPatch({ enabled: val }));
+      hero.appendChild(heroLeft);
+      hero.appendChild(refs.enabledToggle.el);
+      inner.appendChild(hero);
 
-      bodyEl = makeEl('div', 'pp-set-body');
-      bodyEl.hidden = true;
-      wrapEl.appendChild(bodyEl);
-
-      // 4 个子 Tab
-      const tabsEl = makeEl('div', 'pp-tabs');
-      for (const t of TABS) {
-        const btn = makeEl('button', 'pp-tab-btn', t.label);
-        btn.type = 'button';
-        btn.setAttribute('data-tab', t.id);
-        btn.setAttribute('aria-selected', t.id === activeTab ? 'true' : 'false');
-        btn.addEventListener('click', () => setTab(t.id));
-        tabsEl.appendChild(btn);
-        tabBtns[t.id] = btn;
-      }
-      bodyEl.appendChild(tabsEl);
-
-      // Pane 1: 基础交互
-      const pBasic = makeEl('div', 'pp-pane');
-      paneEls.basic = pBasic;
-
+      // 1. 外观
       {
-        const r = makeRow('启用悬浮层与宠物', '关闭后暂停显示输入框上方悬浮层，保留配置与数据');
-        refs.enabledSeg = makeSeg(
-          [
-            { value: 'true', label: '开启' },
-            { value: 'false', label: '暂停' },
-          ],
-          (v) => sendPatch({ enabled: v === 'true' })
-        );
-        r.ctrl.appendChild(refs.enabledSeg.wrap);
-        pBasic.appendChild(r.row);
-      }
+        const { group, card } = makeGroup('外观');
 
-      {
-        const r = makeRow('默认绑定进度条', '折叠时宠物默认锚定的进度条（亦可双击宠物实时切换）');
-        refs.defaultBarSeg = makeSeg(
-          [
-            { value: '5h', label: '5h 额度' },
-            { value: 'weekly', label: '周额度' },
-          ],
-          (v) => sendPatch({ defaultBar: v })
-        );
-        r.ctrl.appendChild(refs.defaultBarSeg.wrap);
-        pBasic.appendChild(r.row);
-      }
-
-      {
-        const r = makeRow('进度条方向', '标准余量条（左满右空）/ 右对齐余量条（消耗从左往右掏空）');
-        refs.dirSeg = makeSeg(
-          [
-            { value: 'standard', label: '标准余量条' },
-            { value: 'right_aligned', label: '左空右满' },
-          ],
-          (v) => sendPatch({ barDirection: v })
-        );
-        r.ctrl.appendChild(refs.dirSeg.wrap);
-        pBasic.appendChild(r.row);
-      }
-
-      {
-        const r = makeRow('展开详情的悬浮时间', '鼠标悬停宠物多久后展开详情（点击宠物会中断本次计时）');
-        refs.hoverExpandSeg = makeSeg(
-          [
-            { value: '0.5', label: '快速' },
-            { value: '1', label: '正常' },
-            { value: '1.5', label: '慢速' },
-          ],
-          (v) => sendPatch({ hoverExpandSec: Number(v) })
-        );
-        r.ctrl.appendChild(refs.hoverExpandSeg.wrap);
-        pBasic.appendChild(r.row);
-      }
-
-      {
-        const r = makeRow('展开详情的保持时间', '鼠标移出宠物、进度条与标题包围区域后多久缩回简洁态');
-        refs.autoHideSeg = makeSeg(
-          [
-            { value: '0.5', label: '快速' },
-            { value: '1', label: '正常' },
-            { value: '1.5', label: '慢速' },
-          ],
-          (v) => sendPatch({ autoHideSec: Number(v) })
-        );
-        r.ctrl.appendChild(refs.autoHideSeg.wrap);
-        pBasic.appendChild(r.row);
-      }
-
-      {
-        const r = makeRow('重置打卡模式', '开启后在线检测到任意重置需手动拖拽打卡；关闭则自动奔跑打卡');
-        refs.checkInSeg = makeSeg(
-          [
-            { value: 'true', label: '手动拖拽打卡' },
-            { value: 'false', label: '自动打卡' },
-          ],
-          (v) => sendPatch({ checkInEnabled: v === 'true' })
-        );
-        r.ctrl.appendChild(refs.checkInSeg.wrap);
-        pBasic.appendChild(r.row);
-      }
-
-      {
-        const r = makeRow('省电模式', '开启后在窗口失焦或隐藏时冻结宠物与进度条动效；关闭则始终保持动效运行');
-        refs.powerSaveSeg = makeSeg(
-          [
-            { value: 'true', label: '开启' },
-            { value: 'false', label: '关闭' },
-          ],
-          (v) => sendPatch({ powerSaveMode: v === 'true' })
-        );
-        r.ctrl.appendChild(refs.powerSaveSeg.wrap);
-        pBasic.appendChild(r.row);
-      }
-
-      // Pane 2: 睡眠算法
-      const pSleep = makeEl('div', 'pp-pane');
-      pSleep.hidden = true;
-      paneEls.sleep = pSleep;
-
-      {
-        const r = makeRow('每日睡眠时间', '睡眠期内虚拟消耗自动冻结；支持跨午夜区间（如 23:30 ~ 07:30）');
-        refs.sleepSeg = makeSeg(
-          [
-            { value: 'true', label: '开启' },
-            { value: 'false', label: '关闭' },
-          ],
-          (v) => sendPatch({ sleep: { enabled: v === 'true' } })
-        );
-        const startInp = makeEl('input', 'pp-input');
-        startInp.type = 'time';
-        startInp.addEventListener('change', () => sendPatch({ sleep: { start: startInp.value } }));
-        const endInp = makeEl('input', 'pp-input');
-        endInp.type = 'time';
-        endInp.addEventListener('change', () => sendPatch({ sleep: { end: endInp.value } }));
-        refs.sleepStartInp = startInp;
-        refs.sleepEndInp = endInp;
-        r.ctrl.appendChild(refs.sleepSeg.wrap);
-        r.ctrl.appendChild(startInp);
-        r.ctrl.appendChild(makeEl('span', 'pp-row-desc', '~'));
-        r.ctrl.appendChild(endInp);
-        pSleep.appendChild(r.row);
-      }
-
-      {
-        const r = makeRow('加班模式状态与豁免范围', '罢工态 4 连击激活本轮加班；方案 1 激活瞬间 0 突跳');
-        refs.overtimeDescEl = r.info.querySelector('.pp-row-desc') || r.info.lastChild;
-        refs.exemptSeg = makeSeg(
-          [
-            { value: 'from_activation', label: '激活起豁免' },
-            { value: 'full_night', label: '豁免整晚' },
-          ],
-          (v) => sendPatch({ overtimeExemptMode: v })
-        );
-        const endOtBtn = makeEl('button', 'pp-btn', '手动结束加班');
-        endOtBtn.type = 'button';
-        endOtBtn.setAttribute('data-danger', '1');
-        endOtBtn.addEventListener('click', () => emit('end_overtime', { ts: Date.now() }));
-        refs.endOtBtn = endOtBtn;
-        r.ctrl.appendChild(refs.exemptSeg.wrap);
-        r.ctrl.appendChild(endOtBtn);
-        pSleep.appendChild(r.row);
-      }
-
-      {
-        const r = makeRow('5h 进度条换算模式', '智能换算按周余量动态折算（花不完回落普通）；独立模式始终按普通模式');
-        refs.fiveModeSeg = makeSeg(
-          [
-            { value: 'smart', label: '智能换算' },
-            { value: 'independent', label: '独立模式' },
-          ],
-          (v) => sendPatch({ fiveHourMode: v })
-        );
-        r.ctrl.appendChild(refs.fiveModeSeg.wrap);
-        pSleep.appendChild(r.row);
-      }
-
-      {
-        const r = makeRow('额度告急警报阈值 (%)', '实际可用余量低于该百分比时触发告急红条与台词');
-        const inp = makeEl('input', 'pp-input');
-        inp.type = 'number';
-        inp.min = '1';
-        inp.max = '50';
-        inp.step = '1';
-        inp.addEventListener('change', () => sendPatch({ lowQuotaThresholdPct: Number(inp.value) }));
-        refs.lowPctInp = inp;
-        r.ctrl.appendChild(inp);
-        pSleep.appendChild(r.row);
-      }
-
-      {
-        const r = makeRow('实时动态换算监控 (k_pool)', '各配额池独立观测 Δ5h / Δweek，累计 ≥0.5% 周消耗后生效');
-        const resetAllBtn = makeEl('button', 'pp-btn', '全部重置校准');
-        resetAllBtn.type = 'button';
-        resetAllBtn.setAttribute('data-danger', '1');
-        resetAllBtn.addEventListener('click', () => emit('reset_calibration', { poolId: '' }));
-        r.ctrl.appendChild(resetAllBtn);
-        const calList = makeEl('div', 'pp-cal-list');
-        refs.calList = calList;
-        r.row.appendChild(calList);
-        pSleep.appendChild(r.row);
-      }
-
-      // Pane 3: 宠物台词
-      const pPet = makeEl('div', 'pp-pane');
-      pPet.hidden = true;
-      paneEls.pet = pPet;
-
-      {
-        const r = makeRow('主题与自定义主色', '默认跟随 Antigravity 明暗主题，进度条默认 Amaranth Pink (#F19CBB)');
-        refs.followThemeSeg = makeSeg(
-          [
-            { value: 'true', label: '跟随宿主' },
-            { value: 'false', label: '固定深色' },
-          ],
-          (v) => sendPatch({ theme: { followHostTheme: v === 'true' } })
-        );
-        r.ctrl.appendChild(refs.followThemeSeg.wrap);
-
-        refs.swatchBtns = [];
-        for (const color of ACCENT_PRESETS) {
-          const sw = makeEl('button', 'pp-swatch');
-          sw.type = 'button';
-          sw.style.background = color;
-          sw.setAttribute('data-color', color);
-          sw.addEventListener('click', () => sendPatch({ theme: { accentColor: color } }));
-          r.ctrl.appendChild(sw);
-          refs.swatchBtns.push(sw);
+        {
+          const r = makeRow('配色方案', '更改跑道的主题颜色配置。');
+          refs.colorSchemeSeg = makeSeg(COLOR_SCHEME_OPTIONS, (v) =>
+            sendPatch({ theme: { colorScheme: v } })
+          );
+          r.ctrl.appendChild(refs.colorSchemeSeg.wrap);
+          card.appendChild(r.row);
         }
 
-        const colorInp = makeEl('input', 'pp-input');
-        colorInp.type = 'color';
-        colorInp.addEventListener('change', () => sendPatch({ theme: { accentColor: colorInp.value } }));
-        refs.accentColorInp = colorInp;
-        r.ctrl.appendChild(colorInp);
+        {
+          const r = makeRow('跑道透明度', '调整跑道的透明度。');
+          const wrap = makeEl('div', 'pp-slider-wrap');
+          const range = makeEl('input', 'pp-range');
+          range.type = 'range';
+          range.min = '0';
+          range.max = '1';
+          range.step = '0.05';
+          range.setAttribute('data-setting', 'compact-bar-opacity');
+          const valEl = makeEl('span', 'pp-slider-val', '75%');
+          const onOpacity = () => {
+            const v = Number(range.value);
+            updateSliderVisual(range);
+            valEl.textContent = `${Math.round(v * 100)}%`;
+            sendPatch({ theme: { compactBarOpacity: v } });
+          };
+          range.addEventListener('input', onOpacity);
+          range.addEventListener('change', onOpacity);
+          updateSliderVisual(range);
+          refs.compactOpacityInp = range;
+          refs.compactOpacityVal = valEl;
+          wrap.appendChild(range);
+          wrap.appendChild(valEl);
+          r.ctrl.appendChild(wrap);
+          card.appendChild(r.row);
+        }
 
-        const opInp = makeEl('input', 'pp-input');
-        opInp.type = 'number';
-        opInp.min = '0.3';
-        opInp.max = '1';
-        opInp.step = '0.05';
-        opInp.addEventListener('change', () => sendPatch({ theme: { opacity: Number(opInp.value) } }));
-        refs.opacityInp = opInp;
-        r.ctrl.appendChild(opInp);
-        pPet.appendChild(r.row);
+        {
+          const r = makeRow('跑道方向', '决定猫猫从右往左跑，还是从左往右跑。');
+          refs.dirSeg = makeSeg(
+            [
+              { value: 'standard', label: '标准余量' },
+              { value: 'right_aligned', label: '反向余量' },
+            ],
+            (v) => sendPatch({ barDirection: v })
+          );
+          r.ctrl.appendChild(refs.dirSeg.wrap);
+          card.appendChild(r.row);
+        }
+
+        {
+          const r = makeRow('限额告警阈值', '实际可用余量低于告警阈值时触发跑道红条和台词。');
+          const wrap = makeEl('div', 'pp-slider-wrap');
+          const range = makeEl('input', 'pp-range');
+          range.type = 'range';
+          range.min = '1';
+          range.max = '50';
+          range.step = '1';
+          const valEl = makeEl('span', 'pp-slider-val', '10%');
+          const onLowPct = () => {
+            const v = Number(range.value);
+            updateSliderVisual(range);
+            valEl.textContent = `${Math.round(v)}%`;
+            sendPatch({ lowQuotaThresholdPct: v });
+          };
+          range.addEventListener('input', onLowPct);
+          range.addEventListener('change', onLowPct);
+          updateSliderVisual(range);
+          refs.lowPctInp = range;
+          refs.lowPctVal = valEl;
+          wrap.appendChild(range);
+          wrap.appendChild(valEl);
+          r.ctrl.appendChild(wrap);
+          card.appendChild(r.row);
+        }
+
+        {
+          const r = makeRow('省电模式', '开启省电模式后，在窗口失焦或隐藏时冻结宠物与进度条动效。');
+          refs.powerSaveToggle = makeToggle((val) => sendPatch({ powerSaveMode: val }));
+          r.ctrl.appendChild(refs.powerSaveToggle.el);
+          card.appendChild(r.row);
+        }
+
+        inner.appendChild(group);
       }
 
+      // 2. 交互
       {
-        const r = makeRow('细进度条透明度', '调整未展开简洁态下对话框上沿细进度条的整体透明度 (0%~100%)');
-        const rangeInp = makeEl('input', 'pp-range');
-        rangeInp.type = 'range';
-        rangeInp.min = '0';
-        rangeInp.max = '1';
-        rangeInp.step = '0.05';
-        rangeInp.setAttribute('data-setting', 'compact-bar-opacity');
-        const valSpan = makeEl('span', 'pp-range-val', '85%');
-        rangeInp.addEventListener('input', () => {
-          const v = Number(rangeInp.value);
-          valSpan.textContent = `${Math.round(v * 100)}%`;
-          sendPatch({ theme: { compactBarOpacity: v } });
-        });
-        rangeInp.addEventListener('change', () => {
-          const v = Number(rangeInp.value);
-          valSpan.textContent = `${Math.round(v * 100)}%`;
-          sendPatch({ theme: { compactBarOpacity: v } });
-        });
-        refs.compactOpacityInp = rangeInp;
-        refs.compactOpacityVal = valSpan;
-        r.ctrl.appendChild(rangeInp);
-        r.ctrl.appendChild(valSpan);
-        pPet.appendChild(r.row);
+        const { group, card } = makeGroup('交互');
+
+        {
+          const r = makeRow('气泡自动关闭时长', '默认 5s，悬停气泡期间暂停倒计时（0 表示不自动关闭，再次点击关闭）。');
+          const box = makeEl('div', 'pp-num-box');
+          const inp = makeEl('input', '');
+          inp.type = 'number';
+          inp.min = '0';
+          inp.max = '20';
+          inp.step = '1';
+          const commitBubbleSec = () => {
+            const raw = Number(inp.value);
+            const clamped = Number.isFinite(raw) ? Math.min(20, Math.max(0, Math.round(raw))) : 5;
+            inp.value = String(clamped);
+            sendPatch({ bubble: { autoCloseSec: clamped } });
+          };
+          inp.addEventListener('change', commitBubbleSec);
+          inp.addEventListener('blur', commitBubbleSec);
+          inp.addEventListener('keydown', (e) => {
+            if (e && e.key === 'Enter') commitBubbleSec();
+          });
+          box.appendChild(inp);
+          box.appendChild(makeEl('span', 'pp-num-unit', 'seconds'));
+          refs.bubbleAutoCloseInp = inp;
+          r.ctrl.appendChild(box);
+          card.appendChild(r.row);
+        }
+
+        {
+          const r = makeRow('展开详情悬停速度', '光标悬停时展开详情，在这里设置触发偏好。');
+          refs.hoverExpandDd = makeDropdown(SPEED_OPTIONS, (v) =>
+            sendPatch({ hoverExpandSec: Number(v) })
+          );
+          r.ctrl.appendChild(refs.hoverExpandDd.wrap);
+          card.appendChild(r.row);
+        }
+
+        {
+          const r = makeRow(
+            '展开详情隐藏速度',
+            '详情展开后自动隐藏回简洁状态的速度，从光标移开后开始计时，在这里设置触发偏好。'
+          );
+          refs.autoHideDd = makeDropdown(SPEED_OPTIONS, (v) =>
+            sendPatch({ autoHideSec: Number(v) })
+          );
+          r.ctrl.appendChild(refs.autoHideDd.wrap);
+          card.appendChild(r.row);
+        }
+
+        inner.appendChild(group);
       }
 
+      // 3. 宠物
       {
-        const r = makeRow('宠物尺寸 & 精灵表', '默认 32px；可填写外部 7×4 精灵图路径/URL，失败自动回退');
-        const sizeInp = makeEl('input', 'pp-input');
-        sizeInp.type = 'number';
-        sizeInp.min = '20';
-        sizeInp.max = '72';
-        sizeInp.step = '2';
-        sizeInp.addEventListener('change', () => sendPatch({ pet: { sizePx: Number(sizeInp.value) } }));
-        const spriteInp = makeEl('input', 'pp-input pp-input-wide');
-        spriteInp.type = 'text';
-        spriteInp.placeholder = '留空使用内置像素猫娘';
-        spriteInp.addEventListener('change', () => sendPatch({ pet: { spritePath: spriteInp.value.trim() } }));
-        refs.petSizeInp = sizeInp;
-        refs.spritePathInp = spriteInp;
-        r.ctrl.appendChild(sizeInp);
-        r.ctrl.appendChild(spriteInp);
-        pPet.appendChild(r.row);
+        const { group, card } = makeGroup('宠物');
+
+        {
+          const r = makeRow('尺寸', '默认 32px，移动滑块调整宠物大小。');
+          const wrap = makeEl('div', 'pp-slider-wrap');
+          const range = makeEl('input', 'pp-range');
+          range.type = 'range';
+          range.min = '20';
+          range.max = '72';
+          range.step = '2';
+          const valEl = makeEl('span', 'pp-slider-val', '32px');
+          const onSize = () => {
+            const v = Number(range.value);
+            updateSliderVisual(range);
+            valEl.textContent = `${Math.round(v)}px`;
+            sendPatch({ pet: { sizePx: v } });
+          };
+          range.addEventListener('input', onSize);
+          range.addEventListener('change', onSize);
+          updateSliderVisual(range);
+          refs.petSizeInp = range;
+          refs.petSizeVal = valEl;
+          wrap.appendChild(range);
+          wrap.appendChild(valEl);
+          r.ctrl.appendChild(wrap);
+          card.appendChild(r.row);
+        }
+
+        {
+          const row = makeEl('div', 'pp-row-col');
+          const info = makeEl('div', 'pp-info');
+          info.appendChild(makeEl('div', 'pp-label', '自定义形象'));
+          info.appendChild(
+            makeEl('div', 'pp-desc', '填写自定义的精灵图本地路径或 URL 链接，留空返回默认设置。')
+          );
+          const inp = makeEl('input', 'pp-input pp-input-full');
+          inp.type = 'text';
+          inp.placeholder = '留空使用内置像素猫娘（支持本地路径或 URL）';
+          const saveSprite = () => sendPatch({ pet: { spritePath: inp.value.trim() } });
+          inp.addEventListener('blur', saveSprite);
+          inp.addEventListener('change', saveSprite);
+          inp.addEventListener('keydown', (e) => {
+            if (e && e.key === 'Enter') {
+              saveSprite();
+              inp.blur?.();
+            }
+          });
+          refs.spritePathInp = inp;
+          row.appendChild(info);
+          row.appendChild(inp);
+          card.appendChild(row);
+        }
+
+        inner.appendChild(group);
       }
 
+      // 4. 配速算法
       {
-        const r = makeRow('气泡自动关闭时长 (秒)', '默认 6s，悬停气泡期间暂停倒计时');
-        const inp = makeEl('input', 'pp-input');
-        inp.type = 'number';
-        inp.min = '1';
-        inp.max = '60';
-        inp.step = '1';
-        inp.addEventListener('change', () => sendPatch({ bubble: { autoCloseSec: Number(inp.value) } }));
-        refs.bubbleAutoCloseInp = inp;
-        r.ctrl.appendChild(inp);
-        pPet.appendChild(r.row);
+        const { group, card } = makeGroup('配速算法');
+
+        {
+          const r = makeRow(
+            '5 小时跑道换算模式',
+            '5 小时限额与周限额的动态换算方法，使 5 小时跑道的配速标记以周限额余量（或最大余量）为准；选择独立模式后，无论剩余的 5 小时配额能否用尽周限额，都只以 5 小时限额总量来进行配速。'
+          );
+          refs.fiveModeSeg = makeSeg(
+            [
+              { value: 'smart', label: '智能换算' },
+              { value: 'independent', label: '独立模式' },
+            ],
+            (v) => sendPatch({ fiveHourMode: v })
+          );
+          r.ctrl.appendChild(refs.fiveModeSeg.wrap);
+          card.appendChild(r.row);
+        }
+
+        {
+          const row = makeEl('div', 'pp-row-col');
+          const info = makeEl('div', 'pp-info');
+          info.appendChild(makeEl('div', 'pp-label', '动态配速算法'));
+          info.appendChild(
+            makeEl('div', 'pp-desc', '观测各配额池的 5 小时限额与周限额的换算比例，样本收集需要至少 0.5% 周限额。')
+          );
+
+          const grid = makeEl('div', 'pp-cal-grid');
+          const cardsWrap = makeEl('div', 'pp-cal-cards');
+
+          const makePoolCard = (poolTitle) => {
+            const c = makeEl('div', 'pp-cal-card');
+            const head = makeEl('div', 'pp-cal-head');
+            const nameEl = makeEl('span', 'pp-cal-name', poolTitle);
+            const subEl = makeEl('span', 'pp-cal-sub', '样本 0 (δwk 0.00%)');
+            head.appendChild(nameEl);
+            head.appendChild(subEl);
+            const pillEl = makeEl('div', 'pp-cal-pill', '收集中...你是不是没有在工作!');
+            pillEl.setAttribute('data-empty', '1');
+            c.appendChild(head);
+            c.appendChild(pillEl);
+            return { card: c, subEl, pillEl };
+          };
+
+          refs.calGemini = makePoolCard('Gemini');
+          refs.calClaude = makePoolCard('Claude');
+          cardsWrap.appendChild(refs.calGemini.card);
+          cardsWrap.appendChild(refs.calClaude.card);
+
+          const actions = makeEl('div', 'pp-cal-actions');
+          const resetHold = makeHoldButton({
+            label: '重置',
+            extraClass: 'pp-btn-danger-outline pp-cal-reset-btn',
+            onTrigger: () => emit('reset_calibration', { poolId: '' }),
+          });
+          refs.resetCalBtn = resetHold.btn;
+          actions.appendChild(resetHold.btn);
+
+          grid.appendChild(cardsWrap);
+          grid.appendChild(actions);
+
+          row.appendChild(info);
+          row.appendChild(grid);
+          card.appendChild(row);
+        }
+
+        inner.appendChild(group);
       }
 
+      // 5. 睡眠
       {
+        const { group, card } = makeGroup('睡眠');
+
+        {
+          const row = makeEl('div', 'pp-row-col');
+          const top = makeEl('div', 'pp-row-top');
+          const info = makeEl('div', 'pp-info');
+          info.appendChild(makeEl('div', 'pp-label', '每日睡眠时间'));
+          info.appendChild(
+            makeEl(
+              'div',
+              'pp-desc',
+              '睡眠时间将不作为配速参考依据，可以设置跨零点时间，关闭后会一起关闭睡眠算法和加班模式。'
+            )
+          );
+          refs.sleepToggle = makeToggle((val) => sendPatch({ sleep: { enabled: val } }));
+          top.appendChild(info);
+          top.appendChild(refs.sleepToggle.el);
+
+          const timeRow = makeEl('div', 'pp-time-row');
+          const startInp = makeEl('input', 'pp-input pp-time-inp');
+          startInp.type = 'time';
+          startInp.addEventListener('change', () => sendPatch({ sleep: { start: startInp.value } }));
+          const endInp = makeEl('input', 'pp-input pp-time-inp');
+          endInp.type = 'time';
+          endInp.addEventListener('change', () => sendPatch({ sleep: { end: endInp.value } }));
+          refs.sleepStartInp = startInp;
+          refs.sleepEndInp = endInp;
+          timeRow.appendChild(startInp);
+          timeRow.appendChild(makeEl('span', 'pp-time-sep', '~'));
+          timeRow.appendChild(endInp);
+
+          row.appendChild(top);
+          row.appendChild(timeRow);
+          card.appendChild(row);
+        }
+
+        {
+          const r = makeRow(
+            '加班模式算法',
+            '加班开始后的扣除睡眠时间方法，用以计算配速：现在开加选项不会扣除加班前进入的睡眠时间；加一整晚选项则会将本轮睡眠时间全部扣除。'
+          );
+          refs.exemptSeg = makeSeg(
+            [
+              { value: 'from_activation', label: '现在开加' },
+              { value: 'full_night', label: '加一整晚' },
+            ],
+            (v) => sendPatch({ overtimeExemptMode: v })
+          );
+          r.ctrl.appendChild(refs.exemptSeg.wrap);
+          card.appendChild(r.row);
+        }
+
+        {
+          const r = makeRow('结束加班', '手动结束加班，然后开始睡觉！将会返还本轮剩余的睡眠时间。');
+          const endOtHold = makeHoldButton({
+            label: '下班！',
+            extraClass: 'pp-btn-danger-outline pp-overtime-btn',
+            onTrigger: () => emit('end_overtime', { ts: Date.now() }),
+          });
+          endOtHold.btn.disabled = true;
+          refs.endOtBtn = endOtHold.btn;
+          r.ctrl.appendChild(endOtHold.btn);
+          card.appendChild(r.row);
+        }
+
+        inner.appendChild(group);
+      }
+
+      // 6. 版本更新
+      {
+        const { group, card } = makeGroup('版本更新');
+
+        {
+          const r = makeRow('自动更新', '在启动时进行更新静默检查，当前版本 <v0.1.0>。');
+          refs.autoUpdateDescEl = r.info.querySelector('.pp-desc') || r.info.lastChild;
+          refs.autoCheckToggle = makeToggle((val) =>
+            sendPatch({ updater: { autoCheckOnStartup: val } })
+          );
+          r.ctrl.appendChild(refs.autoCheckToggle.el);
+          card.appendChild(r.row);
+        }
+
+        {
+          const r = makeRow('GitHub 仓库配置', '更新源设置，自动更新时会拉取 Release 发布包。');
+          const repoInp = makeEl('input', 'pp-input pp-input-repo');
+          repoInp.type = 'text';
+          repoInp.placeholder = '例如：L1keyneko/agy-paw-pace';
+          const saveRepo = () => sendPatch({ updater: { repo: repoInp.value.trim() } });
+          repoInp.addEventListener('blur', saveRepo);
+          repoInp.addEventListener('change', saveRepo);
+          repoInp.addEventListener('keydown', (e) => {
+            if (e && e.key === 'Enter') {
+              saveRepo();
+              repoInp.blur?.();
+            }
+          });
+          refs.repoInp = repoInp;
+          r.ctrl.appendChild(repoInp);
+          card.appendChild(r.row);
+        }
+
+        {
+          const r = makeRow(
+            '快捷方式 CDP 参数守护',
+            '维护桌面、开始菜单、任务栏中快捷方式的参数，含参启动才能正常使用自定义插件。'
+          );
+          const scHint = makeEl('div', 'pp-status-hint', '');
+          scHint.hidden = true;
+          r.info.appendChild(scHint);
+          refs.shortcutHintEl = scHint;
+
+          const fixBtn = makeEl('button', 'pp-btn', '修复快捷方式');
+          fixBtn.type = 'button';
+          fixBtn.addEventListener('click', () => emit('guard_shortcuts', { dryRun: false }));
+          r.ctrl.appendChild(fixBtn);
+          card.appendChild(r.row);
+        }
+
+        inner.appendChild(group);
+      }
+
+      // 7. 危险区域
+      {
+        const { group, card } = makeGroup('危险区域', { danger: true });
         const r = makeRow(
-          '自定义交互台词（每行一条）',
-          '可用变量: {pool} {rem_5h} {v_5h} {rem_wk} {v_wk} {diff} {reset} {ratio}'
+          '删除插件',
+          '删除本插件和用户设置……有问题的话请在 issue 中填写下反馈喵！谢谢使用喵！'
         );
-        const sel = makeEl('select', 'pp-select');
-        for (const item of BUBBLE_CATEGORY_META) {
-          const opt = makeEl('option', '', item.label);
-          opt.value = item.key;
-          sel.appendChild(opt);
-        }
-        sel.value = selectedLineCat;
-        sel.addEventListener('change', () => {
-          selectedLineCat = sel.value;
-          dirtyLineCat = false;
-          syncLineEditor();
-        });
+        const delBtn = makeEl('button', 'pp-btn pp-btn-danger-solid', '删除插件');
+        delBtn.type = 'button';
+        delBtn.addEventListener('click', () => setDeleteModalOpen(true));
+        r.ctrl.appendChild(delBtn);
+        card.appendChild(r.row);
+        inner.appendChild(group);
+      }
 
-        const ta = makeEl('textarea', 'pp-textarea');
-        ta.addEventListener('input', () => {
-          dirtyLineCat = true;
-        });
+      // 二次确认删除弹窗
+      const backdrop = makeEl('div', 'pp-modal-backdrop');
+      backdrop.hidden = true;
+      backdrop.addEventListener('click', (e) => {
+        if (e && e.target === backdrop) setDeleteModalOpen(false);
+      });
+      const modal = makeEl('div', 'pp-modal');
+      modal.setAttribute('role', 'alertdialog');
+      modal.setAttribute('aria-modal', 'true');
+      modal.appendChild(makeEl('h3', 'pp-modal-title', '删除插件'));
+      modal.appendChild(
+        makeEl(
+          'p',
+          'pp-modal-body',
+          '确定要删除插件 Paw Pace 吗？这将同时删除此插件的目录和自定义内容。'
+        )
+      );
+      const modalActions = makeEl('div', 'pp-modal-actions');
+      const cancelBtn = makeEl('button', 'pp-btn', '取消');
+      cancelBtn.type = 'button';
+      cancelBtn.addEventListener('click', () => setDeleteModalOpen(false));
+      const confirmBtn = makeEl('button', 'pp-btn pp-btn-danger-solid', '删除插件');
+      confirmBtn.type = 'button';
+      confirmBtn.addEventListener('click', () => {
+        setDeleteModalOpen(false);
+        emit('uninstall_plugin', {});
+      });
+      modalActions.appendChild(cancelBtn);
+      modalActions.appendChild(confirmBtn);
+      modal.appendChild(modalActions);
+      backdrop.appendChild(modal);
+      pageEl.appendChild(backdrop);
 
-        const saveBtn = makeEl('button', 'pp-btn', '保存台词');
-        saveBtn.type = 'button';
-        saveBtn.setAttribute('data-primary', '1');
-        saveBtn.addEventListener('click', () => {
-          const lines = String(ta.value || '')
-            .split(/\r?\n/)
-            .map((l) => l.trim())
-            .filter(Boolean);
-          if (lines.length === 0) return;
-          dirtyLineCat = false;
-          sendPatch({ bubble: { lines: { [selectedLineCat]: lines } } });
-        });
+      refs.deleteModalBackdrop = backdrop;
+      refs.deleteConfirmBtn = confirmBtn;
+      refs.deleteCancelBtn = cancelBtn;
 
-        const resetBtn = makeEl('button', 'pp-btn', '恢复默认');
-        resetBtn.type = 'button';
-        resetBtn.addEventListener('click', () => {
-          const be = G.__AGY_PAW_PACE_MODS__ && G.__AGY_PAW_PACE_MODS__.bubbleEngine;
-          const fallback = (be && be.FALLBACK_LINES && be.FALLBACK_LINES[selectedLineCat]) || [];
-          dirtyLineCat = false;
-          if (fallback.length > 0) {
-            ta.value = fallback.join('\n');
-            sendPatch({ bubble: { lines: { [selectedLineCat]: [...fallback] } } });
+      pageEl.addEventListener('click', () => closeAllDropdowns());
+      if (typeof document.addEventListener === 'function') {
+        document.addEventListener('keydown', onModalKeyDown, true);
+        document.addEventListener('click', onDocumentClickCloseDropdowns);
+      }
+    }
+
+    function syncNativeNavStyles(layout) {
+      if (typeof getComputedStyle !== 'function') return;
+      try {
+        // 1. 继承原生大类标题与入口项的字体、颜色、圆角和内边距
+        let refTitleCs = null;
+        let refBtnCs = null;
+        if (navTitleEl && layout.referenceGroupTitleEl) {
+          refTitleCs = getComputedStyle(layout.referenceGroupTitleEl);
+          if (refTitleCs) {
+            if (refTitleCs.fontFamily) navTitleEl.style.fontFamily = refTitleCs.fontFamily;
+            if (refTitleCs.fontSize) navTitleEl.style.fontSize = refTitleCs.fontSize;
+            if (refTitleCs.fontWeight) navTitleEl.style.fontWeight = refTitleCs.fontWeight;
+            if (refTitleCs.lineHeight) navTitleEl.style.lineHeight = refTitleCs.lineHeight;
+            if (refTitleCs.letterSpacing) navTitleEl.style.letterSpacing = refTitleCs.letterSpacing;
+            if (refTitleCs.color) navTitleEl.style.color = refTitleCs.color;
+            if (refTitleCs.paddingTop) navTitleEl.style.paddingTop = refTitleCs.paddingTop;
+            if (refTitleCs.paddingBottom) navTitleEl.style.paddingBottom = refTitleCs.paddingBottom;
           }
-        });
+        }
+        if (navBtnEl && layout.appearanceBtn) {
+          refBtnCs = getComputedStyle(layout.appearanceBtn);
+          if (refBtnCs) {
+            if (refBtnCs.fontFamily) navBtnEl.style.fontFamily = refBtnCs.fontFamily;
+            if (refBtnCs.fontSize) navBtnEl.style.fontSize = refBtnCs.fontSize;
+            if (refBtnCs.lineHeight) navBtnEl.style.lineHeight = refBtnCs.lineHeight;
+            if (refBtnCs.paddingLeft) navBtnEl.style.paddingLeft = refBtnCs.paddingLeft;
+            if (refBtnCs.paddingRight) navBtnEl.style.paddingRight = refBtnCs.paddingRight;
+            if (refBtnCs.paddingTop) navBtnEl.style.paddingTop = refBtnCs.paddingTop;
+            if (refBtnCs.paddingBottom) navBtnEl.style.paddingBottom = refBtnCs.paddingBottom;
+            if (refBtnCs.borderRadius) navBtnEl.style.borderRadius = refBtnCs.borderRadius;
+          }
+        }
 
-        refs.lineCatSelect = sel;
-        refs.lineTextarea = ta;
-        r.ctrl.appendChild(sel);
-        r.ctrl.appendChild(saveBtn);
-        r.ctrl.appendChild(resetBtn);
-        r.row.appendChild(ta);
-        pPet.appendChild(r.row);
-      }
+        // 2. 基于真实 BoundingClientRect 进行 0px 像素级水平对齐（消除嵌套容器 padding 偏差）
+        if (
+          navGroupEl &&
+          navGroupEl.parentNode &&
+          layout.appearanceBtn &&
+          typeof navGroupEl.parentNode.getBoundingClientRect === 'function' &&
+          typeof layout.appearanceBtn.getBoundingClientRect === 'function'
+        ) {
+          const parentEl = navGroupEl.parentNode;
+          const parentRect = parentEl.getBoundingClientRect();
+          const parentCs = getComputedStyle(parentEl);
+          const parentPadL = parseFloat(parentCs && parentCs.paddingLeft) || 0;
+          const parentPadR = parseFloat(parentCs && parentCs.paddingRight) || 0;
+          const contentLeft = parentRect.left + parentPadL;
+          const contentRight = parentRect.right - parentPadR;
 
-      // Pane 4: 版本更新
-      const pUpdate = makeEl('div', 'pp-pane');
-      pUpdate.hidden = true;
-      paneEls.update = pUpdate;
+          const btnRect = layout.appearanceBtn.getBoundingClientRect();
+          if (btnRect.width > 0 && parentRect.width > 0) {
+            const deltaL = Math.round(btnRect.left - contentLeft);
+            const deltaR = Math.round(contentRight - btnRect.right);
+            navGroupEl.style.marginLeft = `${deltaL}px`;
+            navGroupEl.style.marginRight = `${deltaR}px`;
 
-      {
-        const r = makeRow('GitHub 仓库配置', '格式 owner/repo；同时支持 Git 仓库模式与 Releases 发布包模式');
-        refs.versionDescEl = r.info.querySelector('.pp-row-desc') || r.info.lastChild;
-        const repoInp = makeEl('input', 'pp-input pp-input-wide');
-        repoInp.type = 'text';
-        repoInp.placeholder = '例如 owner/agy-paw-pace';
-        const saveRepoBtn = makeEl('button', 'pp-btn', '保存仓库');
-        saveRepoBtn.type = 'button';
-        saveRepoBtn.addEventListener('click', () => {
-          sendPatch({ updater: { repo: repoInp.value.trim() } });
-        });
-        refs.repoInp = repoInp;
-        r.ctrl.appendChild(repoInp);
-        r.ctrl.appendChild(saveRepoBtn);
-        pUpdate.appendChild(r.row);
-      }
-
-      {
-        const r = makeRow('启动后台检查更新', '每次启动后台静默检查一次；有新版时小宠物冒泡提醒，需确认后才更新');
-        refs.autoCheckSeg = makeSeg(
-          [
-            { value: 'true', label: '开启' },
-            { value: 'false', label: '关闭' },
-          ],
-          (v) => sendPatch({ updater: { autoCheckOnStartup: v === 'true' } })
-        );
-        const checkBtn = makeEl('button', 'pp-btn', '检查 GitHub 更新');
-        checkBtn.type = 'button';
-        checkBtn.setAttribute('data-primary', '1');
-        checkBtn.addEventListener('click', () => emit('check_update', {}));
-
-        const applyBtn = makeEl('button', 'pp-btn', '确认应用更新');
-        applyBtn.type = 'button';
-        applyBtn.disabled = true;
-        applyBtn.addEventListener('click', () => emit('apply_update', {}));
-
-        const logPre = makeEl('pre', 'pp-pre-log', '尚未检查更新');
-        refs.checkUpdateBtn = checkBtn;
-        refs.applyUpdateBtn = applyBtn;
-        refs.updateLogPre = logPre;
-        r.ctrl.appendChild(refs.autoCheckSeg.wrap);
-        r.ctrl.appendChild(checkBtn);
-        r.ctrl.appendChild(applyBtn);
-        r.row.appendChild(logPre);
-        pUpdate.appendChild(r.row);
-      }
-
-      {
-        const r = makeRow(
-          '快捷方式 CDP 参数守护',
-          '维护桌面 / 开始菜单 / 任务栏快捷方式的 --remote-debugging-port=0；若遇自动更新裸启动请使用引导重启'
-        );
-        const dryBtn = makeEl('button', 'pp-btn', '检测状态');
-        dryBtn.type = 'button';
-        dryBtn.addEventListener('click', () => emit('guard_shortcuts', { dryRun: true }));
-
-        const fixBtn = makeEl('button', 'pp-btn', '修复快捷方式');
-        fixBtn.type = 'button';
-        fixBtn.addEventListener('click', () => emit('guard_shortcuts', { dryRun: false }));
-
-        const scPre = makeEl('pre', 'pp-pre-log', '快捷方式未检测');
-        refs.shortcutPre = scPre;
-        r.ctrl.appendChild(dryBtn);
-        r.ctrl.appendChild(fixBtn);
-        r.row.appendChild(scPre);
-        pUpdate.appendChild(r.row);
-      }
-
-      bodyEl.appendChild(pBasic);
-      bodyEl.appendChild(pSleep);
-      bodyEl.appendChild(pPet);
-      bodyEl.appendChild(pUpdate);
-      setTab(activeTab);
+            if (navTitleEl && layout.referenceGroupTitleEl && typeof layout.referenceGroupTitleEl.getBoundingClientRect === 'function') {
+              const titleRect = layout.referenceGroupTitleEl.getBoundingClientRect();
+              const refTitlePadL = parseFloat(refTitleCs && refTitleCs.paddingLeft) || 0;
+              const titleTextLeft = titleRect.left + refTitlePadL;
+              const desiredTitlePadL = Math.max(0, Math.round(titleTextLeft - btnRect.left));
+              navTitleEl.style.paddingLeft = `${desiredTitlePadL}px`;
+            } else if (navTitleEl && refBtnCs && refBtnCs.paddingLeft) {
+              navTitleEl.style.paddingLeft = refBtnCs.paddingLeft;
+            }
+          }
+        }
+      } catch {}
     }
 
-    function syncLineEditor() {
-      if (!refs.lineTextarea || dirtyLineCat || isNodeFocused(refs.lineTextarea)) return;
-      const cfg = (latestState && latestState.config) || {};
-      const customLines = cfg.bubble && cfg.bubble.lines && cfg.bubble.lines[selectedLineCat];
-      const be = G.__AGY_PAW_PACE_MODS__ && G.__AGY_PAW_PACE_MODS__.bubbleEngine;
-      const fallback = (be && be.FALLBACK_LINES && be.FALLBACK_LINES[selectedLineCat]) || [];
-      const arr = Array.isArray(customLines) && customLines.length > 0 ? customLines : fallback;
-      refs.lineTextarea.value = arr.join('\n');
+    function ensureNavGroup() {
+      if (navGroupEl) return navGroupEl;
+      navGroupEl = document.createElement('div');
+      navGroupEl.id = SETTINGS_NAV_GROUP_ID;
+      applyNoI18n(navGroupEl);
+
+      navTitleEl = document.createElement('div');
+      navTitleEl.className = 'pp-nav-group-title';
+      navTitleEl.textContent = 'Plugins';
+      navGroupEl.appendChild(navTitleEl);
+
+      navBtnEl = document.createElement('button');
+      navBtnEl.id = SETTINGS_NAV_BTN_ID;
+      navBtnEl.type = 'button';
+      navBtnEl.textContent = 'Paw Pace';
+      navBtnEl.setAttribute('data-active', '0');
+      navBtnEl.setAttribute('aria-selected', 'false');
+      navBtnEl.addEventListener('click', (e) => {
+        e.preventDefault?.();
+        e.stopPropagation?.();
+        setSidebarActive(true);
+      });
+      navGroupEl.appendChild(navBtnEl);
+      return navGroupEl;
     }
 
-    function sync(state, { theme = 'dark' } = {}) {
-      if (state) latestState = state;
-      latestTheme = theme === 'light' ? 'light' : 'dark';
+    function detachSidebarBinding() {
+      if (boundSidebarEl && typeof boundSidebarEl.removeEventListener === 'function') {
+        try {
+          boundSidebarEl.removeEventListener('click', onSidebarClickCapture, true);
+          boundSidebarEl.removeAttribute?.('data-pp-nav-active');
+        } catch {}
+      }
+      boundSidebarEl = null;
+      if (savedContentPosition && savedContentPosition.el && savedContentPosition.el.style) {
+        savedContentPosition.el.style.position = savedContentPosition.prev;
+      }
+      savedContentPosition = null;
+      if (navGroupEl && navGroupEl.parentNode) {
+        navGroupEl.parentNode.removeChild(navGroupEl);
+      }
+    }
 
-      const panel = findSettingsPanel(document);
-      if (!panel) return false;
-
+    function mountIntoLayout(layout) {
       if (!secEl) buildDom();
 
       const existing = document.getElementById(SETTINGS_SECTION_ID);
@@ -1037,44 +2268,185 @@
         existing.parentNode.removeChild(existing);
       }
 
-      if (secEl.parentNode !== panel) {
-        panel.appendChild(secEl);
+      if (layout.mode === 'sidebar') {
+        ensureSidebarHelperStyle(document);
+        ensureNavGroup();
+        navGroupEl.setAttribute('data-theme', latestTheme);
+
+        if (boundSidebarEl !== layout.sidebarEl) {
+          detachSidebarBinding();
+          boundSidebarEl = layout.sidebarEl;
+          sidebarActive = false;
+          if (typeof boundSidebarEl.addEventListener === 'function') {
+            boundSidebarEl.addEventListener('click', onSidebarClickCapture, true);
+          }
+        }
+
+        // 优先将 Plugins 分组插入到 Not in Project 大类正下方；找不到时回退到 Give Feedback 上方或侧栏列表末尾
+        if (layout.insertContainerEl && layout.insertAfterEl && layout.insertAfterEl.parentNode === layout.insertContainerEl) {
+          const nextSib = layout.insertAfterEl.nextSibling || null;
+          if (navGroupEl.parentNode !== layout.insertContainerEl || navGroupEl.previousSibling !== layout.insertAfterEl) {
+            if (nextSib && typeof layout.insertContainerEl.insertBefore === 'function') {
+              layout.insertContainerEl.insertBefore(navGroupEl, nextSib);
+            } else {
+              layout.insertContainerEl.appendChild(navGroupEl);
+            }
+          }
+        } else if (layout.bottomAnchorEl && layout.bottomAnchorEl.parentNode === layout.sidebarEl) {
+          if (navGroupEl.parentNode !== layout.sidebarEl) {
+            layout.sidebarEl.insertBefore(navGroupEl, layout.bottomAnchorEl);
+          }
+        } else {
+          const hostNav = layout.navListEl || layout.sidebarEl;
+          if (navGroupEl.parentNode !== hostNav) {
+            hostNav.appendChild(navGroupEl);
+          }
+        }
+        syncNativeNavStyles(layout);
+
+        // 在右侧内容容器挂载零侵入覆层，不改动任何宿主 React 子节点
+        if (secEl.parentNode !== layout.contentEl) {
+          if (savedContentPosition && savedContentPosition.el !== layout.contentEl) {
+            savedContentPosition.el.style.position = savedContentPosition.prev;
+            savedContentPosition = null;
+          }
+          const cs = typeof getComputedStyle === 'function' ? getComputedStyle(layout.contentEl) : null;
+          if (!cs || cs.position === 'static') {
+            savedContentPosition = {
+              el: layout.contentEl,
+              prev: (layout.contentEl.style && layout.contentEl.style.position) || '',
+            };
+            if (layout.contentEl.style) layout.contentEl.style.position = 'relative';
+          }
+          secEl.style.position = 'absolute';
+          secEl.style.inset = '0';
+          secEl.style.zIndex = '40';
+          secEl.style.overflowY = 'auto';
+          secEl.style.display = sidebarActive ? 'block' : 'none';
+          layout.contentEl.appendChild(secEl);
+        }
+
+        pageEl.setAttribute('data-mode', 'sidebar');
+        setSidebarActive(sidebarActive);
+      } else {
+        // 降级回内联模式（无侧边栏时直接追加到 Appearance 面板底部）
+        detachSidebarBinding();
+        sidebarActive = false;
+        secEl.style.position = '';
+        secEl.style.inset = '';
+        secEl.style.zIndex = '';
+        secEl.style.overflowY = '';
+        secEl.style.display = 'block';
+        pageEl.setAttribute('data-mode', 'inline');
+        if (secEl.parentNode !== layout.panelEl) {
+          layout.panelEl.appendChild(secEl);
+        }
       }
 
-      wrapEl.setAttribute('data-theme', latestTheme);
+      currentLayout = layout;
+    }
+
+    function toSpeedTier(val, fallback = 1) {
+      const n = Number(val);
+      const eff = Number.isFinite(n) && n > 0 ? n : fallback;
+      if (eff <= 0.75) return '0.5';
+      if (eff <= 1.25) return '1';
+      return '1.5';
+    }
+
+    function updateCalCard(cardRef, poolData) {
+      if (!cardRef) return;
+      const p = poolData || {};
+      const samples = Number(p.sampleCount || 0);
+      const sumWk = Number(p.sumDeltaWeekPct || 0).toFixed(2);
+      cardRef.subEl.textContent = `样本 ${samples} (δwk ${sumWk}%)`;
+      if (p.status === 'calibrated' && Number.isFinite(p.k) && p.k > 0) {
+        cardRef.pillEl.textContent = `1% 周限额 = ${p.k.toFixed(2)}% 5小时限额`;
+        cardRef.pillEl.setAttribute('data-empty', '0');
+      } else {
+        cardRef.pillEl.textContent = '收集中...你是不是没有在工作!';
+        cardRef.pillEl.setAttribute('data-empty', '1');
+      }
+    }
+
+    function sync(state, { theme = 'dark' } = {}) {
+      if (state) latestState = state;
+      latestTheme = theme === 'light' ? 'light' : 'dark';
+
+      const layout = findSettingsLayout(document);
+      if (!layout) {
+        if (boundSidebarEl) {
+          detachSidebarBinding();
+          sidebarActive = false;
+          currentLayout = null;
+        }
+        return false;
+      }
+
+      mountIntoLayout(layout);
+
+      pageEl.setAttribute('data-theme', latestTheme);
+      if (navGroupEl) navGroupEl.setAttribute('data-theme', latestTheme);
+
       const cfg = (latestState && latestState.config) || {};
-      wrapEl.style.setProperty('--pp-s-accent', (cfg.theme && cfg.theme.accentColor) || '#F19CBB');
-
       const ver = (latestState && latestState.version) || '0.1.0';
-      const deployMode = (latestState && latestState.deployMode) || 'release';
-      badgeEl.textContent = `v${ver}`;
+      refs.verBadge.textContent = `v${ver}`;
 
-      const enabled = cfg.enabled !== false;
-      topEnableBtn.textContent = enabled ? '已启用' : '已暂停';
-      topEnableBtn.setAttribute('data-active', enabled ? '1' : '0');
+      refs.enabledToggle.setChecked(cfg.enabled !== false);
 
-      refs.enabledSeg.setActive(enabled ? 'true' : 'false');
-      refs.defaultBarSeg.setActive(cfg.defaultBar === 'weekly' ? 'weekly' : '5h');
+      const th = cfg.theme || {};
+      const scheme = th.colorScheme || 'follow_theme';
+      refs.colorSchemeSeg.setActive(scheme);
+
+      const compactOpVal = Number.isFinite(Number(th.compactBarOpacity)) ? Number(th.compactBarOpacity) : 0.75;
+      if (!isNodeFocused(refs.compactOpacityInp)) {
+        refs.compactOpacityInp.value = String(compactOpVal);
+        updateSliderVisual(refs.compactOpacityInp);
+      }
+      refs.compactOpacityVal.textContent = `${Math.round(compactOpVal * 100)}%`;
+
       refs.dirSeg.setActive(cfg.barDirection === 'right_aligned' ? 'right_aligned' : 'standard');
-      refs.checkInSeg.setActive(cfg.checkInEnabled === false ? 'false' : 'true');
-      refs.powerSaveSeg.setActive(cfg.powerSaveMode === true ? 'true' : 'false');
-      const toSpeedTier = (val, fallback = 1) => {
-        const n = Number(val);
-        const eff = Number.isFinite(n) && n > 0 ? n : fallback;
-        if (eff <= 0.75) return '0.5';
-        if (eff <= 1.25) return '1';
-        return '1.5';
-      };
-      refs.hoverExpandSeg.setActive(toSpeedTier(cfg.hoverExpandSec, 1));
-      refs.autoHideSeg.setActive(toSpeedTier(cfg.autoHideSec, 1));
+
+      const lowPct = Number.isFinite(Number(cfg.lowQuotaThresholdPct)) ? Number(cfg.lowQuotaThresholdPct) : 10;
+      if (!isNodeFocused(refs.lowPctInp)) {
+        refs.lowPctInp.value = String(lowPct);
+        updateSliderVisual(refs.lowPctInp);
+      }
+      refs.lowPctVal.textContent = `${Math.round(lowPct)}%`;
+
+      refs.powerSaveToggle.setChecked(cfg.powerSaveMode === true);
+
+      const rawBubbleSec = cfg.bubble && cfg.bubble.autoCloseSec;
+      const bubbleSec = rawBubbleSec === undefined || rawBubbleSec === null ? 5 : Number(rawBubbleSec);
+      if (!isNodeFocused(refs.bubbleAutoCloseInp)) refs.bubbleAutoCloseInp.value = String(bubbleSec);
+
+      refs.hoverExpandDd.setValue(toSpeedTier(cfg.hoverExpandSec, 1));
+      refs.autoHideDd.setValue(toSpeedTier(cfg.autoHideSec, 1));
+
+      const pet = cfg.pet || {};
+      const petSize = Number.isFinite(Number(pet.sizePx)) ? Number(pet.sizePx) : 32;
+      if (!isNodeFocused(refs.petSizeInp)) {
+        refs.petSizeInp.value = String(petSize);
+        updateSliderVisual(refs.petSizeInp);
+      }
+      refs.petSizeVal.textContent = `${Math.round(petSize)}px`;
+      if (!isNodeFocused(refs.spritePathInp)) refs.spritePathInp.value = String(pet.spritePath || '');
+
+      refs.fiveModeSeg.setActive(cfg.fiveHourMode === 'independent' ? 'independent' : 'smart');
+
+      const calPools = (latestState && latestState.calibration && latestState.calibration.pools) || {};
+      updateCalCard(refs.calGemini, calPools.gemini);
+      updateCalCard(refs.calClaude, calPools.claude);
 
       const sleep = cfg.sleep || {};
-      refs.sleepSeg.setActive(sleep.enabled === false ? 'false' : 'true');
+      const sleepEnabled = sleep.enabled !== false;
+      refs.sleepToggle.setChecked(sleepEnabled);
+      refs.sleepStartInp.disabled = !sleepEnabled;
+      refs.sleepEndInp.disabled = !sleepEnabled;
       if (!isNodeFocused(refs.sleepStartInp)) refs.sleepStartInp.value = sleep.start || '00:00';
       if (!isNodeFocused(refs.sleepEndInp)) refs.sleepEndInp.value = sleep.end || '08:00';
+
       refs.exemptSeg.setActive(cfg.overtimeExemptMode === 'full_night' ? 'full_night' : 'from_activation');
-      refs.fiveModeSeg.setActive(cfg.fiveHourMode === 'independent' ? 'independent' : 'smart');
-      if (!isNodeFocused(refs.lowPctInp)) refs.lowPctInp.value = String(cfg.lowQuotaThresholdPct ?? 10);
 
       const otActive = Boolean(
         latestState &&
@@ -1083,114 +2455,65 @@
           latestState.overtimeState.overtime.active
       );
       refs.endOtBtn.disabled = !otActive;
-      refs.overtimeDescEl.textContent = otActive
-        ? '当前处于加班模式（本次睡眠周期结束后自动恢复）'
-        : '当前未加班；睡眠期连击小宠物 4 下即可解锁加班';
-
-      // 动态校准池列表
-      while (refs.calList.firstChild) refs.calList.removeChild(refs.calList.firstChild);
-      const calPools = (latestState && latestState.calibration && latestState.calibration.pools) || {};
-      const poolIds = Object.keys(calPools);
-      if (poolIds.length === 0) {
-        refs.calList.appendChild(makeEl('div', 'pp-cal-item', '暂无采样记录（发生 5h 与周净消耗后自动记录）'));
-      } else {
-        for (const pid of poolIds) {
-          const p = calPools[pid] || {};
-          const kText = Number.isFinite(p.k) && p.k > 0 ? `k=${p.k.toFixed(2)}` : '校准中';
-          const statusText = p.status === 'calibrated' ? '已校准' : '校准中';
-          const sumWk = Number(p.sumDeltaWeekPct || 0).toFixed(2);
-          const item = makeEl('div', 'pp-cal-item');
-          item.appendChild(
-            makeEl(
-              'span',
-              '',
-              `${pid} · ${statusText} · ${kText} · 样本 ${p.sampleCount || 0} (Δwk ${sumWk}%)`
-            )
-          );
-          const rstBtn = makeEl('button', 'pp-btn', '重置');
-          rstBtn.type = 'button';
-          rstBtn.addEventListener('click', () => emit('reset_calibration', { poolId: pid }));
-          item.appendChild(rstBtn);
-          refs.calList.appendChild(item);
-        }
-      }
-
-      const th = cfg.theme || {};
-      refs.followThemeSeg.setActive(th.followHostTheme === false ? 'false' : 'true');
-      const accent = String(th.accentColor || '#F19CBB');
-      if (!isNodeFocused(refs.accentColorInp)) refs.accentColorInp.value = accent;
-      for (const sw of refs.swatchBtns) {
-        sw.setAttribute('data-active', sw.getAttribute('data-color').toLowerCase() === accent.toLowerCase() ? '1' : '0');
-      }
-      if (!isNodeFocused(refs.opacityInp)) refs.opacityInp.value = String(th.opacity ?? 0.88);
-      const compactOpVal = Number.isFinite(Number(th.compactBarOpacity)) ? Number(th.compactBarOpacity) : 0.85;
-      if (!isNodeFocused(refs.compactOpacityInp)) refs.compactOpacityInp.value = String(compactOpVal);
-      if (refs.compactOpacityVal) refs.compactOpacityVal.textContent = `${Math.round(compactOpVal * 100)}%`;
-      const pet = cfg.pet || {};
-      if (!isNodeFocused(refs.petSizeInp)) refs.petSizeInp.value = String(pet.sizePx ?? 32);
-      if (!isNodeFocused(refs.spritePathInp)) refs.spritePathInp.value = String(pet.spritePath || '');
-      if (!isNodeFocused(refs.bubbleAutoCloseInp)) {
-        refs.bubbleAutoCloseInp.value = String((cfg.bubble && cfg.bubble.autoCloseSec) ?? 6);
-      }
-      syncLineEditor();
 
       const upd = cfg.updater || {};
-      refs.versionDescEl.textContent = `当前版本 v${ver} · 部署形态: ${deployMode === 'git' ? 'Git 仓库' : 'Release 发布包'}`;
+      refs.autoUpdateDescEl.textContent = `在启动时进行更新静默检查，当前版本 v${ver}。`;
+      refs.autoCheckToggle.setChecked(upd.autoCheckOnStartup !== false);
       if (!isNodeFocused(refs.repoInp)) refs.repoInp.value = String(upd.repo || '');
-      refs.autoCheckSeg.setActive(upd.autoCheckOnStartup === false ? 'false' : 'true');
-
-      const uState = latestState && latestState.updateState;
-      if (!uState) {
-        refs.applyUpdateBtn.disabled = true;
-        refs.updateLogPre.textContent = '尚未检查更新';
-      } else if (uState.checking || uState.applying) {
-        refs.applyUpdateBtn.disabled = true;
-        refs.updateLogPre.textContent = uState.applying ? '正在应用更新...' : '正在检查 GitHub 更新...';
-      } else if (!uState.ok && uState.error) {
-        refs.applyUpdateBtn.disabled = true;
-        refs.updateLogPre.textContent = `检查/更新失败: ${uState.error}`;
-      } else if (uState.hasUpdate) {
-        refs.applyUpdateBtn.disabled = false;
-        refs.updateLogPre.textContent =
-          `发现新版本: ${uState.latestVersion}\n` + (uState.notes || '点击「确认应用更新」完成拉取与 SHA-256 校验。');
-      } else {
-        refs.applyUpdateBtn.disabled = true;
-        refs.updateLogPre.textContent = uState.lastAppliedMessage || `当前已是最新版本 (${uState.latestVersion || ver})`;
-      }
 
       const sc = latestState && latestState.shortcutStatus;
-      if (sc) {
+      if (sc && refs.shortcutHintEl) {
         const patchedCount = Array.isArray(sc.patched) ? sc.patched.length : 0;
         const okCount = Array.isArray(sc.alreadyOk) ? sc.alreadyOk.length : 0;
-        refs.shortcutPre.textContent =
-          `模式: ${sc.dryRun ? '仅检测' : '已执行'} | 扫描 ${sc.scanned || 0} | 匹配 Antigravity ${sc.matched || 0} | 已含CDP ${okCount} | 待修补/已修补 ${patchedCount}`;
+        refs.shortcutHintEl.hidden = false;
+        refs.shortcutHintEl.textContent = `已扫描 ${sc.scanned || 0} 个快捷方式，已含参数 ${okCount}，本次修补 ${patchedCount}`;
       }
 
       return true;
     }
 
     function teardown() {
+      detachSidebarBinding();
+      if (typeof document.removeEventListener === 'function') {
+        try {
+          document.removeEventListener('keydown', onModalKeyDown, true);
+          document.removeEventListener('click', onDocumentClickCloseDropdowns);
+        } catch {}
+      }
+      openDropdownClosers.clear();
       if (secEl && secEl.parentNode) {
         secEl.parentNode.removeChild(secEl);
       }
+      const styleEl = document.getElementById && document.getElementById(SETTINGS_SIDEBAR_STYLE_ID);
+      if (styleEl && styleEl.parentNode) {
+        styleEl.parentNode.removeChild(styleEl);
+      }
       secEl = null;
       shadow = null;
+      pageEl = null;
+      navGroupEl = null;
+      navTitleEl = null;
+      navBtnEl = null;
+      currentLayout = null;
+      sidebarActive = false;
+      deleteModalOpen = false;
     }
 
     function getDiagnostics() {
       return {
         mounted: Boolean(secEl && secEl.parentNode),
-        open: isOpen,
-        activeTab,
+        mode: currentLayout ? currentLayout.mode : 'unmounted',
+        sidebarActive,
+        deleteModalOpen,
         theme: latestTheme,
         sectionId: SETTINGS_SECTION_ID,
+        navButtonId: SETTINGS_NAV_BTN_ID,
       };
     }
 
     return {
       sync,
-      setOpen,
-      setTab,
+      setSidebarActive,
       teardown,
       getDiagnostics,
     };
@@ -1199,8 +2522,11 @@
   const mods = (G.__AGY_PAW_PACE_MODS__ = G.__AGY_PAW_PACE_MODS__ || {});
   mods.settingsPanel = {
     SETTINGS_SECTION_ID,
-    BUBBLE_CATEGORY_META,
+    SETTINGS_NAV_GROUP_ID,
+    SETTINGS_NAV_BTN_ID,
+    COLOR_SCHEME_OPTIONS,
     findSettingsPanel,
+    findSettingsLayout,
     createSettingsPanel,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

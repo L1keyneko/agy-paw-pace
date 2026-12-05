@@ -13,13 +13,13 @@
 }
 
 .pp-stage {
-  --pp-accent: #F19CBB;
-  --pp-surplus-color: #FF629F;
-  --pp-overspend-color: #FEDB3D;
-  --pp-overspend-bg: rgba(254, 219, 61, 0.16);
-  --pp-overspend-line: rgba(254, 219, 61, 0.86);
-  --pp-opacity: 0.92;
-  --pp-compact-opacity: 0.85;
+  --pp-accent: #3B82F6;
+  --pp-surplus-color: color-mix(in srgb, #3B82F6 74%, #FFFFFF);
+  --pp-overspend-color: #D3D3D3;
+  --pp-overspend-bg: color-mix(in srgb, var(--pp-overspend-color) 16%, transparent);
+  --pp-overspend-line: color-mix(in srgb, var(--pp-overspend-color) 86%, transparent);
+  --pp-opacity: 1;
+  --pp-compact-opacity: 0.75;
   --pp-bar-inset: 12px;
   --pp-text: #F1F5F9;
   --pp-text-shadow: 0 1px 3px rgba(15, 23, 42, 0.55);
@@ -42,8 +42,8 @@
 }
 
 .pp-stage[data-theme="light"] {
-  --pp-overspend-bg: rgba(245, 158, 11, 0.14);
-  --pp-overspend-line: rgba(217, 119, 6, 0.84);
+  --pp-overspend-bg: color-mix(in srgb, var(--pp-overspend-color) 16%, transparent);
+  --pp-overspend-line: color-mix(in srgb, var(--pp-overspend-color) 86%, transparent);
   --pp-text: #0F172A;
   --pp-text-shadow: 0 1px 2px rgba(255, 255, 255, 0.72);
   --pp-muted: #475569;
@@ -294,7 +294,7 @@
 .pp-bar-row[data-critical="1"] .pp-seg-overspend {
   background-image: radial-gradient(
     circle,
-    rgba(254, 219, 61, 0.75) 1px,
+    color-mix(in srgb, var(--pp-overspend-color) 75%, transparent) 1px,
     transparent 1.25px
   );
 }
@@ -313,16 +313,16 @@
   animation: pp-line-shadow 2.2s linear infinite;
 }
 
-/* 配速余量区间（配速更快，标记到桌宠）：Neon Sunset (#FF629F) 适配 Magic UI Aurora 流光动效，右侧圆头 */
+/* 配速余量区间（配速 > 实际，从配速标记到桌宠的进度为余量） Aurora 流光动效，配色自适应 */
 .pp-seg-surplus {
   background-color: var(--pp-surplus-color);
   background-image: linear-gradient(
     135deg,
-    #FF629F 0%,
-    #FF94C2 24%,
-    #FF3E88 50%,
-    #F19CBB 76%,
-    #FF629F 100%
+    var(--pp-surplus-color) 0%,
+    color-mix(in srgb, var(--pp-surplus-color) 70%, #FFFFFF) 24%,
+    color-mix(in srgb, var(--pp-surplus-color) 84%, #000000) 50%,
+    color-mix(in srgb, var(--pp-surplus-color) 80%, #FFFFFF) 76%,
+    var(--pp-surplus-color) 100%
   );
   background-size: 240% 240%;
   border-radius: 0 999px 999px 0;

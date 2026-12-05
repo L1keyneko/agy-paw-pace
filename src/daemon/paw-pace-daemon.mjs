@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { PLUGIN_NAME, PLUGIN_VERSION } from '../shared/constants.mjs';
+import { spawn } from 'node:child_process';
+import { COLOR_SCHEME_IDS, PLUGIN_NAME, PLUGIN_VERSION } from '../shared/constants.mjs';
 import { readJsonSafeSync, redactSecretText, writeFileAtomicSync } from '../shared/fs-safe.mjs';
 import { createDataStore } from '../store/data-store.mjs';
 import { createLanguageServerClient } from '../quota/ls-rpc.mjs';
@@ -46,7 +48,7 @@ export function sanitizeConfigPatch(rawPatch) {
     patch.defaultBar = rawPatch.defaultBar;
   }
   if (rawPatch.autoHideSec !== undefined) {
-    patch.autoHideSec = Math.round(clampNum(rawPatch.autoHideSec, 0, 60, 5));
+    patch.autoHideSec = Number(clampNum(rawPatch.autoHideSec, 0, 60, 1).toFixed(2));
   }
   if (rawPatch.hoverExpandSec !== undefined) {
     patch.hoverExpandSec = Number(clampNum(rawPatch.hoverExpandSec, 0, 10, 1).toFixed(2));
@@ -84,6 +86,9 @@ export function sanitizeConfigPatch(rawPatch) {
 
   if (rawPatch.theme && typeof rawPatch.theme === 'object') {
     const theme = {};
+    if (typeof rawPatch.theme.colorScheme === 'string' && COLOR_SCHEME_IDS.includes(rawPatch.theme.colorScheme)) {
+      theme.colorScheme = rawPatch.theme.colorScheme;
+    }
     if (typeof rawPatch.theme.followHostTheme === 'boolean') {
       theme.followHostTheme = rawPatch.theme.followHostTheme;
     }
@@ -91,10 +96,10 @@ export function sanitizeConfigPatch(rawPatch) {
       theme.accentColor = rawPatch.theme.accentColor.trim();
     }
     if (rawPatch.theme.opacity !== undefined) {
-      theme.opacity = Number(clampNum(rawPatch.theme.opacity, 0.3, 1, 0.88).toFixed(2));
+      theme.opacity = Number(clampNum(rawPatch.theme.opacity, 0.3, 1, 1).toFixed(2));
     }
     if (rawPatch.theme.compactBarOpacity !== undefined) {
-      theme.compactBarOpacity = Number(clampNum(rawPatch.theme.compactBarOpacity, 0, 1, 0.85).toFixed(2));
+      theme.compactBarOpacity = Number(clampNum(rawPatch.theme.compactBarOpacity, 0, 1, 0.75).toFixed(2));
     }
     if (Object.keys(theme).length > 0) patch.theme = theme;
   }
@@ -113,7 +118,7 @@ export function sanitizeConfigPatch(rawPatch) {
   if (rawPatch.bubble && typeof rawPatch.bubble === 'object') {
     const bubble = {};
     if (rawPatch.bubble.autoCloseSec !== undefined) {
-      bubble.autoCloseSec = Math.round(clampNum(rawPatch.bubble.autoCloseSec, 1, 60, 6));
+      bubble.autoCloseSec = Math.round(clampNum(rawPatch.bubble.autoCloseSec, 0, 20, 5));
     }
     if (rawPatch.bubble.lines && typeof rawPatch.bubble.lines === 'object') {
       const lines = {};
@@ -174,6 +179,8 @@ export function createPawPaceDaemon({
   updater = defaultUpdater,
   shortcutGuard = defaultShortcutGuard,
   onRestartRequested = null,
+  onUninstallCompleted = null,
+  allowRemovePluginRoot = false,
   autoCheckDelayMs = 3000,
   logger = console,
 } = {}) {
@@ -293,12 +300,9 @@ export function createPawPaceDaemon({
       });
       if (resetEvents.length > 0) {
         const enqueued = enqueueCheckIns(checkInQueue, resetEvents, {
-          checkInEnabled: config.checkInEnabled !== false,
+          checkInEnabled: true,
         });
         checkInQueue = enqueued.queue;
-        if (enqueued.autoActions && enqueued.autoActions.length > 0) {
-          autoCheckInEvents = [...autoCheckInEvents, ...enqueued.autoActions].slice(-10);
-        }
       }
     }
 
@@ -417,6 +421,10 @@ export function createPawPaceDaemon({
     if (msg.type === 'bar_switched') {
       if (msg.payload && (msg.payload.barType === '5h' || msg.payload.barType === 'weekly')) {
         selectedBar = msg.payload.barType;
+        store.saveConfig({ defaultBar: selectedBar });
+        if (cdpInjector) {
+          cdpInjector.broadcastState(buildPublicState()).catch(() => {});
+        }
       }
       return;
     }
@@ -631,6 +639,11 @@ export function createPawPaceDaemon({
 
     if (msg.type === 'guard_shortcuts') {
       runGuardShortcuts({ dryRun: Boolean(msg.payload?.dryRun) }).catch(() => {});
+      return;
+    }
+
+    if (msg.type === 'uninstall_plugin') {
+      runUninstallPlugin().catch(() => {});
     }
   }
 
@@ -652,7 +665,7 @@ export function createPawPaceDaemon({
     return updateState;
   }
 
-  async function runApplyUpdate() {
+  async function runApplyUpdate({ silent = false } = {}) {
     const cfg = store.getConfig();
     updateState = { ...(updateState || {}), applying: true };
     if (cdpInjector) {
@@ -677,19 +690,22 @@ export function createPawPaceDaemon({
       checking: false,
       hasUpdate: false,
       latestVersion: res.toVersion || PLUGIN_VERSION,
-      lastAppliedMessage:
-        res.changedScope === 'renderer_only'
+      silentCompleted: Boolean(silent),
+      silentCompletedVersion: silent ? (res.toVersion || PLUGIN_VERSION) : '',
+      lastAppliedMessage: silent
+        ? `已在后台静默更新至 ${res.toVersion || PLUGIN_VERSION}，下次打开时生效`
+        : res.changedScope === 'renderer_only'
           ? `已热更新前端脚本 (${res.toVersion || PLUGIN_VERSION})`
           : `已更新至 ${res.toVersion || PLUGIN_VERSION}，正在重启 Sidecar...`,
       checkedAtMs: Date.now(),
     };
     if (cdpInjector) {
       await cdpInjector.broadcastState(buildPublicState()).catch(() => {});
-      if (res.changedScope === 'renderer_only') {
+      if (!silent && res.changedScope === 'renderer_only') {
         await cdpInjector.reinjectAll().catch(() => {});
       }
     }
-    if (res.needsRestart) {
+    if (!silent && res.needsRestart) {
       if (typeof onRestartRequested === 'function') {
         await onRestartRequested(res);
       } else {
@@ -700,6 +716,73 @@ export function createPawPaceDaemon({
       }
     }
     return res;
+  }
+
+  async function runAutoSilentUpdate() {
+    const checked = await runCheckUpdate();
+    if (!running || !checked || !checked.ok || !checked.hasUpdate) return checked;
+    return runApplyUpdate({ silent: true });
+  }
+
+  function isSafeInstalledPluginDir(targetPath) {
+    if (!targetPath) return false;
+    const normalized = path.resolve(targetPath).replace(/\\/g, '/').toLowerCase();
+    return normalized.endsWith(`/.gemini/config/plugins/${PLUGIN_NAME.toLowerCase()}`);
+  }
+
+  async function runUninstallPlugin() {
+    const paths = store.getPaths();
+    await stop({ teardownDom: true });
+
+    const dirsToRemove = new Set();
+    if (paths.dataDir && fs.existsSync(paths.dataDir)) {
+      dirsToRemove.add(path.resolve(paths.dataDir));
+    }
+    const defaultInstallDir = path.resolve(os.homedir(), '.gemini', 'config', 'plugins', PLUGIN_NAME);
+    if (fs.existsSync(defaultInstallDir)) {
+      dirsToRemove.add(defaultInstallDir);
+    }
+    if (
+      paths.pluginRoot &&
+      fs.existsSync(paths.pluginRoot) &&
+      (allowRemovePluginRoot || isSafeInstalledPluginDir(paths.pluginRoot))
+    ) {
+      dirsToRemove.add(path.resolve(paths.pluginRoot));
+    }
+
+    const removed = [];
+    const deferred = [];
+    for (const dir of dirsToRemove) {
+      try {
+        fs.rmSync(dir, { recursive: true, force: true });
+        removed.push(dir);
+      } catch {
+        deferred.push(dir);
+      }
+    }
+
+    if (deferred.length > 0 && typeof onUninstallCompleted !== 'function') {
+      try {
+        const script = `const fs=require('node:fs');setTimeout(()=>{for(const p of ${JSON.stringify(
+          deferred
+        )}){try{fs.rmSync(p,{recursive:true,force:true});}catch{}}},1200);`;
+        const child = spawn(process.execPath, ['-e', script], {
+          detached: true,
+          stdio: 'ignore',
+          windowsHide: true,
+        });
+        if (child && typeof child.unref === 'function') child.unref();
+      } catch {}
+    }
+
+    const result = { ok: true, removed, deferred };
+    if (typeof onUninstallCompleted === 'function') {
+      await onUninstallCompleted(result);
+    } else {
+      const t = setTimeout(() => process.exit(0), 200);
+      if (t && typeof t.unref === 'function') t.unref();
+    }
+    return result;
   }
 
   async function runGuardShortcuts({ dryRun = false } = {}) {
@@ -820,9 +903,10 @@ export function createPawPaceDaemon({
     }
 
     const startupCfg = store.getConfig();
+    selectedBar = startupCfg.defaultBar === 'weekly' ? 'weekly' : '5h';
     if (startupCfg.updater && startupCfg.updater.autoCheckOnStartup && startupCfg.updater.repo) {
       autoCheckTimer = setTimeout(() => {
-        if (running) runCheckUpdate().catch(() => {});
+        if (running) runAutoSilentUpdate().catch(() => {});
       }, Math.max(0, Number(autoCheckDelayMs) || 3000));
       if (autoCheckTimer && typeof autoCheckTimer.unref === 'function') autoCheckTimer.unref();
     }
