@@ -90,6 +90,9 @@ export function sanitizeConfigPatch(rawPatch) {
     if (rawPatch.theme.opacity !== undefined) {
       theme.opacity = Number(clampNum(rawPatch.theme.opacity, 0.3, 1, 0.88).toFixed(2));
     }
+    if (rawPatch.theme.compactBarOpacity !== undefined) {
+      theme.compactBarOpacity = Number(clampNum(rawPatch.theme.compactBarOpacity, 0, 1, 0.85).toFixed(2));
+    }
     if (Object.keys(theme).length > 0) patch.theme = theme;
   }
 

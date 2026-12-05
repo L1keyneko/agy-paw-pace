@@ -207,6 +207,12 @@ test('overlay-styles defines light/dark themes, stripes, star flow, cap, and pow
 
   const css = sandbox.globalThis.__AGY_PAW_PACE_MODS__.overlayStyles.getOverlayCss();
   assert.match(css, /\[data-theme="light"\]/);
+  assert.match(css, /#F19CBB/i);
+  assert.match(css, /#FF629F/i);
+  assert.match(css, /#FEDB3D/i);
+  assert.match(css, /pp-aurora-flow/);
+  assert.match(css, /mask-image:\s*linear-gradient\(90deg,\s*transparent 0%,\s*#000 5%/);
+  assert.match(css, /--pp-compact-opacity/);
   assert.match(css, /\.pp-seg-overspend/);
   assert.match(css, /\.pp-seg-surplus/);
   assert.match(css, /\.pp-seg-cap/);

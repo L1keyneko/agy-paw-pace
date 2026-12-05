@@ -879,10 +879,16 @@
 
     lastTheme = detectHostTheme();
     stageEl.setAttribute('data-theme', lastTheme);
-    stageEl.style.setProperty('--pp-accent', (cfg.theme && cfg.theme.accentColor) || '#4F8BFF');
+    stageEl.setAttribute('data-direction', cfg.barDirection === 'right_aligned' ? 'right_aligned' : 'standard');
+    stageEl.style.setProperty('--pp-accent', (cfg.theme && cfg.theme.accentColor) || '#F19CBB');
     stageEl.style.setProperty(
       '--pp-opacity',
       String(Number.isFinite(Number(cfg.theme && cfg.theme.opacity)) ? cfg.theme.opacity : 0.92)
+    );
+    const compactOp = Number(cfg.theme && cfg.theme.compactBarOpacity);
+    stageEl.style.setProperty(
+      '--pp-compact-opacity',
+      String(Number.isFinite(compactOp) ? Math.min(1, Math.max(0, compactOp)) : 0.85)
     );
     stageEl.style.setProperty('--pp-bar-inset', `${barInsetPx}px`);
 

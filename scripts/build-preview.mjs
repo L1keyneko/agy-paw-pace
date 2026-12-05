@@ -174,9 +174,12 @@ export function buildPreviewHtml({ pluginRoot = resolveDefaultPluginRoot() } = {
         <button id="btn-dir">方向: standard</button>
       </div>
       <div class="ctrl-row">
-        <label>主色 <input id="inp-color" type="color" value="#4F8BFF" /></label>
+        <label>主色 <input id="inp-color" type="color" value="#F19CBB" /></label>
         <label>尺寸 <select id="sel-size"><option>24</option><option selected>32</option><option>48</option><option>64</option></select></label>
       </div>
+      <label>细条透明度: <span id="lbl-compact-op">85%</span>
+        <input id="rng-compact-op" type="range" min="0" max="1" step="0.05" value="0.85" />
+      </label>
     </div>
 
     <div class="ctrl-group">
@@ -367,6 +370,12 @@ export function buildPreviewHtml({ pluginRoot = resolveDefaultPluginRoot() } = {
     };
     document.getElementById('inp-color').oninput = (e) => {
       previewState.config.theme.accentColor = e.target.value;
+      sync();
+    };
+    document.getElementById('rng-compact-op').oninput = (e) => {
+      const v = Number(e.target.value);
+      previewState.config.theme.compactBarOpacity = v;
+      document.getElementById('lbl-compact-op').textContent = Math.round(v * 100) + '%';
       sync();
     };
     document.getElementById('sel-size').onchange = (e) => {

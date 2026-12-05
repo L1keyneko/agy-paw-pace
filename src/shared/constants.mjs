@@ -82,8 +82,9 @@ export const DEFAULT_CONFIG = Object.freeze({
   lowQuotaThresholdPct: 10,
   theme: {
     followHostTheme: true,
-    accentColor: '#4F8BFF',
+    accentColor: '#F19CBB',
     opacity: 0.88,
+    compactBarOpacity: 0.85,
   },
   pet: {
     sizePx: 32,

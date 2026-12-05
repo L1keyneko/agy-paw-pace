@@ -43,7 +43,7 @@
     { id: 'update', label: '版本更新' },
   ]);
 
-  const ACCENT_PRESETS = ['#4F8BFF', '#7B7EF0', '#EC4899', '#10B981'];
+  const ACCENT_PRESETS = ['#F19CBB', '#FF629F', '#4F8BFF', '#10B981'];
 
   function findClosest(el, predicate) {
     let cur = el;
@@ -343,6 +343,20 @@
 
 .pp-input[type="time"] {
   width: 96px;
+}
+
+.pp-range {
+  width: 112px;
+  accent-color: var(--pp-s-accent);
+  cursor: pointer;
+}
+
+.pp-range-val {
+  min-width: 34px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--pp-s-muted);
+  text-align: right;
 }
 
 .pp-input-wide {
@@ -759,7 +773,7 @@
       paneEls.pet = pPet;
 
       {
-        const r = makeRow('主题与自定义主色', '默认跟随 Antigravity 明暗主题并采用 Antigravity 蓝');
+        const r = makeRow('主题与自定义主色', '默认跟随 Antigravity 明暗主题，进度条默认 Amaranth Pink (#F19CBB)');
         refs.followThemeSeg = makeSeg(
           [
             { value: 'true', label: '跟随宿主' },
@@ -794,6 +808,32 @@
         opInp.addEventListener('change', () => sendPatch({ theme: { opacity: Number(opInp.value) } }));
         refs.opacityInp = opInp;
         r.ctrl.appendChild(opInp);
+        pPet.appendChild(r.row);
+      }
+
+      {
+        const r = makeRow('细进度条透明度', '调整未展开简洁态下对话框上沿细进度条的整体透明度 (0%~100%)');
+        const rangeInp = makeEl('input', 'pp-range');
+        rangeInp.type = 'range';
+        rangeInp.min = '0';
+        rangeInp.max = '1';
+        rangeInp.step = '0.05';
+        rangeInp.setAttribute('data-setting', 'compact-bar-opacity');
+        const valSpan = makeEl('span', 'pp-range-val', '85%');
+        rangeInp.addEventListener('input', () => {
+          const v = Number(rangeInp.value);
+          valSpan.textContent = `${Math.round(v * 100)}%`;
+          sendPatch({ theme: { compactBarOpacity: v } });
+        });
+        rangeInp.addEventListener('change', () => {
+          const v = Number(rangeInp.value);
+          valSpan.textContent = `${Math.round(v * 100)}%`;
+          sendPatch({ theme: { compactBarOpacity: v } });
+        });
+        refs.compactOpacityInp = rangeInp;
+        refs.compactOpacityVal = valSpan;
+        r.ctrl.appendChild(rangeInp);
+        r.ctrl.appendChild(valSpan);
         pPet.appendChild(r.row);
       }
 
@@ -996,7 +1036,7 @@
 
       wrapEl.setAttribute('data-theme', latestTheme);
       const cfg = (latestState && latestState.config) || {};
-      wrapEl.style.setProperty('--pp-s-accent', (cfg.theme && cfg.theme.accentColor) || '#4F8BFF');
+      wrapEl.style.setProperty('--pp-s-accent', (cfg.theme && cfg.theme.accentColor) || '#F19CBB');
 
       const ver = (latestState && latestState.version) || '0.1.0';
       const deployMode = (latestState && latestState.deployMode) || 'release';
@@ -1062,12 +1102,15 @@
 
       const th = cfg.theme || {};
       refs.followThemeSeg.setActive(th.followHostTheme === false ? 'false' : 'true');
-      const accent = String(th.accentColor || '#4F8BFF');
+      const accent = String(th.accentColor || '#F19CBB');
       if (!isNodeFocused(refs.accentColorInp)) refs.accentColorInp.value = accent;
       for (const sw of refs.swatchBtns) {
         sw.setAttribute('data-active', sw.getAttribute('data-color').toLowerCase() === accent.toLowerCase() ? '1' : '0');
       }
       if (!isNodeFocused(refs.opacityInp)) refs.opacityInp.value = String(th.opacity ?? 0.88);
+      const compactOpVal = Number.isFinite(Number(th.compactBarOpacity)) ? Number(th.compactBarOpacity) : 0.85;
+      if (!isNodeFocused(refs.compactOpacityInp)) refs.compactOpacityInp.value = String(compactOpVal);
+      if (refs.compactOpacityVal) refs.compactOpacityVal.textContent = `${Math.round(compactOpVal * 100)}%`;
       const pet = cfg.pet || {};
       if (!isNodeFocused(refs.petSizeInp)) refs.petSizeInp.value = String(pet.sizePx ?? 32);
       if (!isNodeFocused(refs.spritePathInp)) refs.spritePathInp.value = String(pet.spritePath || '');

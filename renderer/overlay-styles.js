@@ -13,14 +13,17 @@
 }
 
 .pp-stage {
-  --pp-accent: #4F8BFF;
+  --pp-accent: #F19CBB;
+  --pp-surplus-color: #FF629F;
+  --pp-overspend-color: #FEDB3D;
   --pp-opacity: 0.92;
+  --pp-compact-opacity: 0.85;
   --pp-bar-inset: 12px;
   --pp-text: #F1F5F9;
   --pp-text-shadow: 0 1px 3px rgba(15, 23, 42, 0.55);
   --pp-muted: #94A3B8;
-  --pp-track-bg: rgba(148, 163, 184, 0.22);
-  --pp-track-bg-compact: rgba(148, 163, 184, 0.14);
+  --pp-track-bg: transparent;
+  --pp-track-bg-compact: transparent;
   --pp-cap-stripe: rgba(100, 116, 139, 0.34);
   --pp-cap-bg: rgba(51, 65, 85, 0.35);
   --pp-pill-bg: rgba(148, 163, 184, 0.20);
@@ -40,8 +43,8 @@
   --pp-text: #0F172A;
   --pp-text-shadow: 0 1px 2px rgba(255, 255, 255, 0.72);
   --pp-muted: #475569;
-  --pp-track-bg: rgba(15, 23, 42, 0.10);
-  --pp-track-bg-compact: rgba(15, 23, 42, 0.08);
+  --pp-track-bg: transparent;
+  --pp-track-bg-compact: transparent;
   --pp-cap-stripe: rgba(100, 116, 139, 0.26);
   --pp-cap-bg: rgba(148, 163, 184, 0.22);
   --pp-pill-bg: rgba(15, 23, 42, 0.09);
@@ -155,12 +158,14 @@
   width: 100%;
   height: 2px;
   margin-bottom: -1px;
-  transition: height 220ms cubic-bezier(0.22, 1, 0.36, 1), margin-bottom 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  opacity: var(--pp-compact-opacity);
+  transition: height 220ms cubic-bezier(0.22, 1, 0.36, 1), margin-bottom 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
 }
 
 .pp-stage[data-expanded="1"] .pp-bar-row {
   height: 7px;
   margin-bottom: 6px;
+  opacity: 1;
 }
 
 .pp-track {
@@ -168,27 +173,37 @@
   width: 100%;
   height: 100%;
   border-radius: 999px;
-  background: var(--pp-track-bg-compact);
+  background: transparent;
   overflow: visible;
   box-sizing: border-box;
   transition: background-color 200ms ease, box-shadow 200ms ease;
 }
 
 .pp-stage[data-expanded="1"] .pp-track {
-  background: var(--pp-track-bg);
+  background: transparent;
 }
 
 .pp-bar-row[data-checkin-target="1"] .pp-track {
   box-shadow: 0 0 0 1px #F59E0B, 0 0 10px rgba(245, 158, 11, 0.34);
 }
 
-/* 轨道内部裁切层：用于圆角裁切填充条，同时允许猫爪标与打卡热区溢出轨道上下沿 */
+/* 轨道内部裁切层：用于圆角裁切填充条，简洁态在 0%~5% 端做透明度渐隐淡出 */
 .pp-track-clip {
   position: absolute;
   inset: 0;
   border-radius: 999px;
   overflow: hidden;
   pointer-events: none;
+}
+
+.pp-stage[data-expanded="0"] .pp-track-clip {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 5%, #000 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 5%, #000 100%);
+}
+
+.pp-stage[data-expanded="0"][data-direction="right_aligned"] .pp-track-clip {
+  -webkit-mask-image: linear-gradient(270deg, transparent 0%, #000 5%, #000 100%);
+  mask-image: linear-gradient(270deg, transparent 0%, #000 5%, #000 100%);
 }
 
 .pp-seg {
@@ -198,12 +213,17 @@
   transition: left 180ms linear, width 180ms linear;
 }
 
+/* 额度进度条默认 Amaranth Pink (#F19CBB)，右侧圆头 */
 .pp-seg-fill {
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--pp-accent) 88%, #ffffff 12%),
-    var(--pp-accent)
-  );
+  background: var(--pp-accent);
+  border-radius: 0 999px 999px 0;
+}
+
+.pp-stage[data-direction="right_aligned"] .pp-seg-fill {
+  border-radius: 999px 0 0 999px;
+}
+
+.pp-stage[data-expanded="1"] .pp-seg-fill {
   border-radius: 999px;
 }
 
@@ -211,12 +231,12 @@
   background: linear-gradient(90deg, #F97316, #EF4444);
 }
 
-/* 超支区间（实际进度在猫爪左侧）：50% 透明度小圆点虚线进度条 */
+/* 消耗超额区间（实际更快，位于猫爪与桌宠之间）：Sunflower (#FEDB3D) 75% 透明度小圆点虚线 */
 .pp-seg-overspend {
   background-color: transparent;
   background-image: radial-gradient(
     circle,
-    color-mix(in srgb, var(--pp-accent) 50%, transparent) 1px,
+    color-mix(in srgb, var(--pp-overspend-color) 75%, transparent) 1px,
     transparent 1.25px
   );
   background-size: 5px 100%;
@@ -227,7 +247,7 @@
 .pp-stage[data-expanded="1"] .pp-seg-overspend {
   background-image: radial-gradient(
     circle,
-    color-mix(in srgb, var(--pp-accent) 50%, transparent) 2.2px,
+    color-mix(in srgb, var(--pp-overspend-color) 75%, transparent) 2.2px,
     transparent 2.5px
   );
   background-size: 8px 100%;
@@ -236,7 +256,7 @@
 .pp-bar-row[data-critical="1"] .pp-seg-overspend {
   background-image: radial-gradient(
     circle,
-    rgba(239, 68, 68, 0.5) 1px,
+    rgba(254, 219, 61, 0.75) 1px,
     transparent 1.25px
   );
 }
@@ -244,23 +264,29 @@
 .pp-stage[data-expanded="1"] .pp-bar-row[data-critical="1"] .pp-seg-overspend {
   background-image: radial-gradient(
     circle,
-    rgba(239, 68, 68, 0.5) 2.2px,
+    rgba(254, 219, 61, 0.75) 2.2px,
     transparent 2.5px
   );
 }
 
+/* 配速余量区间（配速更快，标记到桌宠）：Neon Sunset (#FF629F) 适配 Magic UI Aurora 流光动效，右侧圆头 */
 .pp-seg-surplus {
-  background: color-mix(in srgb, var(--pp-accent) 30%, #34D399 24%);
-  background-image:
-    radial-gradient(circle, rgba(255, 255, 255, 0.88) 1px, transparent 1.5px),
-    radial-gradient(circle, rgba(250, 204, 21, 0.85) 1px, transparent 1.5px);
-  background-size: 14px 10px, 20px 10px;
-  background-position: 0 2px, 7px 6px;
-  animation: pp-star-flow 2.4s linear infinite;
+  background-color: var(--pp-surplus-color);
+  background-image: linear-gradient(
+    135deg,
+    #FF629F 0%,
+    #FF94C2 24%,
+    #FF3E88 50%,
+    #F19CBB 76%,
+    #FF629F 100%
+  );
+  background-size: 240% 240%;
+  border-radius: 0 999px 999px 0;
+  animation: pp-aurora-flow 4.5s ease-in-out infinite alternate;
 }
 
-.pp-stage[data-expanded="0"] .pp-seg-surplus {
-  opacity: 0.45;
+.pp-stage[data-direction="right_aligned"] .pp-seg-surplus {
+  border-radius: 999px 0 0 999px;
 }
 
 .pp-seg-cap {
@@ -474,9 +500,12 @@
   }
 }
 
-@keyframes pp-star-flow {
-  0% { background-position: 0 2px, 7px 6px; }
-  100% { background-position: 28px 2px, 47px 6px; }
+@keyframes pp-aurora-flow {
+  0% { background-position: 0% 50%; }
+  25% { background-position: 50% 100%; }
+  50% { background-position: 100% 50%; }
+  75% { background-position: 50% 0%; }
+  100% { background-position: 0% 50%; }
 }
 
 @keyframes pp-pulse {
