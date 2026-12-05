@@ -461,6 +461,24 @@ test('bundled client handles mount, hover/double-click, strike 4-click, check-in
     `diag=${JSON.stringify(api.getDiagnostics())}`
   );
   assert.ok(api.getDiagnostics().pawPctAvoidLiftPx >= 24, '靠近标题时应向上避让至少 24px');
+  // 反向余量（right_aligned）模式：标题居右、状态在标题左侧、百分比居左，且左侧空间与右侧标题避让均按镜像计算
+  const revState = structuredClone(initialState);
+  revState.config.barDirection = 'right_aligned';
+  revState.config.sleep.enabled = false;
+  revState.quota.poolsById.gemini.fiveHour.remainingPct = 60;
+  revState.quota.poolsById.gemini.fiveHour.resetMs = Date.now() + 5 * 60 * 1000;
+  api.updateState(revState);
+  api.setExpanded(true);
+  assert.equal(stageEl.getAttribute('data-direction'), 'right_aligned');
+  assert.equal(api.getDiagnostics().pctVisible, true);
+  pawTickEl.dispatchEvent({ type: 'click' });
+  assert.equal(pawPctTipEl.getAttribute('data-avoid'), '1');
+  assert.ok(api.getDiagnostics().pawPctAvoidLiftPx >= 24, '反向余量时右侧猫爪应避让右侧标题');
+
+  const revTightState = structuredClone(revState);
+  revTightState.quota.poolsById.gemini.fiveHour.remainingPct = 95;
+  api.updateState(revTightState);
+  assert.equal(api.getDiagnostics().pctVisible, false, '反向余量左侧空间不足时应隐藏实际余量百分比');
   api.updateState(initialState);
 
   // 正常态右键向下拖拽触发弹射彩蛋，拦截右键菜单且不触发刷新

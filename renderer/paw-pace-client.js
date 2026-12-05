@@ -679,13 +679,22 @@
     const metrics = getTrackMetrics();
     const labelW = Number(pctLabelEl.offsetWidth) > 0 ? Number(pctLabelEl.offsetWidth) : 42;
     const minSpacePx = labelW + 6;
+    const isRightAligned = getConfig().barDirection === 'right_aligned';
 
-    const fillRightPct = g.fill.leftPct + g.fill.widthPct;
-    const barRightFreePx = metrics.width * (1 - Math.min(100, Math.max(0, fillRightPct)) / 100);
-    const petRightFreePx = metrics.leftOffset + metrics.width - (petX + petSize / 2);
-    const availableRightPx = Math.min(barRightFreePx, petRightFreePx);
+    let availablePx;
+    if (isRightAligned) {
+      const fillLeftPct = g.fill.leftPct;
+      const barLeftFreePx = metrics.width * (Math.min(100, Math.max(0, fillLeftPct)) / 100);
+      const petLeftFreePx = petX - petSize / 2 - metrics.leftOffset;
+      availablePx = Math.min(barLeftFreePx, petLeftFreePx);
+    } else {
+      const fillRightPct = g.fill.leftPct + g.fill.widthPct;
+      const barRightFreePx = metrics.width * (1 - Math.min(100, Math.max(0, fillRightPct)) / 100);
+      const petRightFreePx = metrics.leftOffset + metrics.width - (petX + petSize / 2);
+      availablePx = Math.min(barRightFreePx, petRightFreePx);
+    }
 
-    pctLabelEl.setAttribute('data-visible', availableRightPx >= minSpacePx ? '1' : '0');
+    pctLabelEl.setAttribute('data-visible', availablePx >= minSpacePx ? '1' : '0');
   }
 
   function getElementHorizontalBounds(el, stageLeft, fallbackLeft, fallbackWidth) {
@@ -719,14 +728,21 @@
         stageLeft = stageEl.getBoundingClientRect().left;
       } catch {}
       const metrics = getTrackMetrics();
-      const titleBounds = getElementHorizontalBounds(titleViewportEl, stageLeft, metrics.leftOffset, 46);
+      const isRightAligned = getConfig().barDirection === 'right_aligned';
+      const trackRight = metrics.leftOffset + metrics.width;
+      const titleBounds = getElementHorizontalBounds(
+        titleViewportEl,
+        stageLeft,
+        isRightAligned ? trackRight - 46 : metrics.leftOffset,
+        46
+      );
       withTitle = petLeft < titleBounds.right && petRight > titleBounds.left;
 
       if (isStatusVisible) {
         const statusBounds = getElementHorizontalBounds(
           statusPillEl,
           stageLeft,
-          titleBounds.right + 6,
+          isRightAligned ? titleBounds.left - 6 - 44 : titleBounds.right + 6,
           44
         );
         withStatusPill = petLeft < statusBounds.right && petRight > statusBounds.left;
@@ -893,25 +909,42 @@
     let measuredHeaderLift = 0;
     if (expanded) {
       const m = getTrackMetrics();
+      const isRightAligned = getConfig().barDirection === 'right_aligned';
       const titleText = getBarTitleText(renderedTitleBar);
       const statusWidth = statusPillEl.hidden
         ? 0
         : Math.max(48, String(statusPillEl.textContent || '').length * 11 + 18);
-      let headerRight =
-        (Number(m.leftOffset) || 0) + Math.max(96, titleText.length * 14) + (statusWidth ? statusWidth + 8 : 0) + 10;
-      try {
-        const hr = detailHeaderEl.getBoundingClientRect();
-        if (hr && hr.width > 0 && Number.isFinite(stageLeft)) {
-          const hrRight = Number.isFinite(hr.right) ? hr.right : Number(hr.left || 0) + hr.width;
-          if (Number.isFinite(hrRight)) {
-            headerRight = Math.max(headerRight, hrRight - stageLeft + 8);
+      const estHeaderSpan = Math.max(96, titleText.length * 14) + (statusWidth ? statusWidth + 8 : 0) + 10;
+
+      if (isRightAligned) {
+        const trackRight = (Number(m.leftOffset) || 0) + m.width;
+        let headerLeft = trackRight - estHeaderSpan;
+        try {
+          const hr = detailHeaderEl.getBoundingClientRect();
+          if (hr && hr.width > 0 && Number.isFinite(stageLeft) && Number.isFinite(hr.left)) {
+            headerLeft = Math.min(headerLeft, hr.left - stageLeft - 8);
           }
-        }
-        if (hr && hr.height > 0 && Number.isFinite(pawLayerTop) && Number.isFinite(hr.top)) {
-          measuredHeaderLift = Math.ceil(pawLayerTop - hr.top) + 2;
-        }
-      } catch {}
-      overlapsHeader = tipLeft < headerRight;
+          if (hr && hr.height > 0 && Number.isFinite(pawLayerTop) && Number.isFinite(hr.top)) {
+            measuredHeaderLift = Math.ceil(pawLayerTop - hr.top) + 2;
+          }
+        } catch {}
+        overlapsHeader = tipRight > headerLeft;
+      } else {
+        let headerRight = (Number(m.leftOffset) || 0) + estHeaderSpan;
+        try {
+          const hr = detailHeaderEl.getBoundingClientRect();
+          if (hr && hr.width > 0 && Number.isFinite(stageLeft)) {
+            const hrRight = Number.isFinite(hr.right) ? hr.right : Number(hr.left || 0) + hr.width;
+            if (Number.isFinite(hrRight)) {
+              headerRight = Math.max(headerRight, hrRight - stageLeft + 8);
+            }
+          }
+          if (hr && hr.height > 0 && Number.isFinite(pawLayerTop) && Number.isFinite(hr.top)) {
+            measuredHeaderLift = Math.ceil(pawLayerTop - hr.top) + 2;
+          }
+        } catch {}
+        overlapsHeader = tipLeft < headerRight;
+      }
     }
 
     let lift = baseLift;

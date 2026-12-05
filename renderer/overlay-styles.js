@@ -97,6 +97,13 @@
   transform: translateY(0);
 }
 
+/* 反向余量模式：标题置于右侧，状态标签置于标题左侧 */
+.pp-stage[data-direction="right_aligned"] .pp-detail-header {
+  left: auto;
+  right: 0;
+  flex-direction: row-reverse;
+}
+
 .pp-title-viewport {
   position: relative;
   display: inline-flex;
@@ -122,6 +129,11 @@
   left: 0;
   top: 0;
   pointer-events: none;
+}
+
+.pp-stage[data-direction="right_aligned"] .pp-title-item.pp-title-exit {
+  left: auto;
+  right: 0;
 }
 
 /* Magic UI Text Animate 逐字符交错进入/退出 */
@@ -512,6 +524,12 @@
 
 .pp-stage[data-expanded="1"] .pp-bar-meta[data-visible="1"] {
   opacity: var(--pp-opacity);
+}
+
+/* 反向余量模式：实际余量百分比置于进度条/对话框左侧 */
+.pp-stage[data-direction="right_aligned"] .pp-bar-meta {
+  right: auto;
+  left: 0;
 }
 
 .pp-checkin-zone {
