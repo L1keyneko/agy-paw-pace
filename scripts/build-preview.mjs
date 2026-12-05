@@ -192,13 +192,22 @@ export function buildPreviewHtml({ pluginRoot = resolveDefaultPluginRoot() } = {
     </div>
 
     <div class="ctrl-group">
-      <strong>余量调试滑块</strong>
+      <strong>余量与配速调试滑块</strong>
       <label>5h 实际余量: <span id="lbl-5h">48%</span>
         <input id="rng-5h" type="range" min="0" max="100" value="48" />
+      </label>
+      <label>5h 配速位置: <span id="lbl-v5h">自动</span>
+        <input id="rng-v5h" type="range" min="0" max="100" value="60" />
       </label>
       <label>周 实际余量: <span id="lbl-wk">62%</span>
         <input id="rng-wk" type="range" min="0" max="100" value="62" />
       </label>
+      <label>周 配速位置: <span id="lbl-vwk">自动</span>
+        <input id="rng-vwk" type="range" min="0" max="100" value="55" />
+      </label>
+      <div class="ctrl-row">
+        <button id="btn-reset-pace" type="button">重置自动配速</button>
+      </div>
     </div>
 
     <div class="ctrl-group">
@@ -287,6 +296,63 @@ export function buildPreviewHtml({ pluginRoot = resolveDefaultPluginRoot() } = {
   <script>${safeScript}</script>
   <script>
     const api = () => window.__AGY_PAW_PACE__;
+    const manualPace = { fiveHour: null, weekly: null };
+
+    // 预览页专用：支持手动滑块精准覆盖 5h / 周 配速位置（virtualPct），并联动重算状态与虚线/星光几何
+    if (window.__AGY_PAW_PACE_ENGINE__ && typeof window.__AGY_PAW_PACE_ENGINE__.evaluatePoolPace === 'function') {
+      const eng = window.__AGY_PAW_PACE_ENGINE__;
+      const origEval = eng.evaluatePoolPace;
+      eng.evaluatePoolPace = function (args) {
+        const res = origEval.call(this, args);
+        if (!res) return res;
+        const cfg = (args && args.config) || {};
+        const direction = cfg.barDirection === 'right_aligned' ? 'right_aligned' : 'standard';
+        const lowQuotaThresholdPct = Number.isFinite(Number(cfg.lowQuotaThresholdPct))
+          ? Number(cfg.lowQuotaThresholdPct)
+          : 10;
+
+        if (manualPace.fiveHour !== null && res.fiveHour) {
+          const v = manualPace.fiveHour;
+          res.fiveHour.virtualPct = v;
+          res.fiveHour.status = eng.classifyPaceStatus({
+            actualPct: res.fiveHour.actualPct,
+            virtualPct: v,
+            activated: res.fiveHour.activated,
+            weeklyCapPct: res.fiveHour.weeklyCapPct,
+            hasWeeklyCap: res.fiveHour.hasWeeklyCap,
+            lowQuotaThresholdPct,
+            isCalibrating: res.isCalibrating,
+          });
+          res.fiveHour.geometry = eng.computeBarGeometry({
+            actualPct: res.fiveHour.actualPct,
+            virtualPct: v,
+            weeklyCapPct: res.fiveHour.hasWeeklyCap ? res.fiveHour.weeklyCapPct : 100,
+            direction,
+          });
+        }
+        if (manualPace.weekly !== null && res.weekly) {
+          const v = manualPace.weekly;
+          res.weekly.virtualPct = v;
+          res.weekly.status = eng.classifyPaceStatus({
+            actualPct: res.weekly.actualPct,
+            virtualPct: v,
+            activated: Boolean(res.weekly.resetMs > 0),
+            weeklyCapPct: 100,
+            hasWeeklyCap: false,
+            lowQuotaThresholdPct,
+            isCalibrating: res.isCalibrating,
+          });
+          res.weekly.geometry = eng.computeBarGeometry({
+            actualPct: res.weekly.actualPct,
+            virtualPct: v,
+            weeklyCapPct: 100,
+            direction,
+          });
+        }
+        return res;
+      };
+    }
+
     function sync() { api().updateState(structuredClone(previewState)); }
 
     document.getElementById('btn-theme').onclick = () => {
@@ -344,10 +410,29 @@ export function buildPreviewHtml({ pluginRoot = resolveDefaultPluginRoot() } = {
       b.remainingPct = v;
       sync();
     };
+    document.getElementById('rng-v5h').oninput = (e) => {
+      const v = Number(e.target.value);
+      manualPace.fiveHour = v;
+      document.getElementById('lbl-v5h').textContent = v + '% (手动)';
+      sync();
+    };
     document.getElementById('rng-wk').oninput = (e) => {
       const v = Number(e.target.value);
       document.getElementById('lbl-wk').textContent = v + '%';
       previewState.quota.poolsById[previewState.activePoolId].weekly.remainingPct = v;
+      sync();
+    };
+    document.getElementById('rng-vwk').oninput = (e) => {
+      const v = Number(e.target.value);
+      manualPace.weekly = v;
+      document.getElementById('lbl-vwk').textContent = v + '% (手动)';
+      sync();
+    };
+    document.getElementById('btn-reset-pace').onclick = () => {
+      manualPace.fiveHour = null;
+      manualPace.weekly = null;
+      document.getElementById('lbl-v5h').textContent = '自动';
+      document.getElementById('lbl-vwk').textContent = '自动';
       sync();
     };
     document.getElementById('btn-strike').onclick = () => {
