@@ -1708,6 +1708,13 @@
         }
 
         {
+          const r = makeRow('状态显示', '在详情展开时显示当前的状态标签。');
+          refs.showStatusPillToggle = makeToggle((val) => sendPatch({ showStatusPill: val }));
+          r.ctrl.appendChild(refs.showStatusPillToggle.el);
+          card.appendChild(r.row);
+        }
+
+        {
           const r = makeRow('跑道透明度', '调整跑道的透明度。');
           const wrap = makeEl('div', 'pp-slider-wrap');
           const range = makeEl('input', 'pp-range');
@@ -2401,6 +2408,7 @@
       const th = cfg.theme || {};
       const scheme = th.colorScheme || 'follow_theme';
       refs.colorSchemeSeg.setActive(scheme);
+      refs.showStatusPillToggle.setChecked(cfg.showStatusPill !== false);
 
       const compactOpVal = Number.isFinite(Number(th.compactBarOpacity)) ? Number(th.compactBarOpacity) : 0.75;
       if (!isNodeFocused(refs.compactOpacityInp)) {

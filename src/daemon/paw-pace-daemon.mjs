@@ -69,6 +69,9 @@ export function sanitizeConfigPatch(rawPatch) {
   if (typeof rawPatch.powerSaveMode === 'boolean') {
     patch.powerSaveMode = rawPatch.powerSaveMode;
   }
+  if (typeof rawPatch.showStatusPill === 'boolean') {
+    patch.showStatusPill = rawPatch.showStatusPill;
+  }
   if (rawPatch.lowQuotaThresholdPct !== undefined) {
     patch.lowQuotaThresholdPct = Math.round(clampNum(rawPatch.lowQuotaThresholdPct, 1, 50, 10));
   }
@@ -241,15 +244,33 @@ export function createPawPaceDaemon({
       store.saveCalibration(calDoc);
     }
 
+    if (prevSnapshot) {
+      const isWindowOnline = Boolean(cdpInjector && cdpInjector.getStatus().attachedCount > 0);
+      const resetEvents = detectQuotaResets({
+        prevSnapshot,
+        nextSnapshot: snapshot,
+        isWindowOnline,
+        nowMs,
+      });
+      if (resetEvents.length > 0) {
+        const enqueued = enqueueCheckIns(checkInQueue, resetEvents, {
+          checkInEnabled: true,
+        });
+        checkInQueue = enqueued.queue;
+      }
+    }
+
     const prevOvertimeState = persistentState.overtimeState || createEmptyOvertimeState();
-    const strikeEval = workDetected
-      ? evaluateSleepStrike({
-          overtimeState: prevOvertimeState,
-          nowMs,
-          sleepConfig: config.sleep,
-          workDetected: true,
-        })
-      : reconcileOvertimeState(prevOvertimeState, nowMs, config.sleep);
+    const hasPendingCheckIn = checkInQueue.length > 0;
+    const strikeEval =
+      workDetected && !hasPendingCheckIn
+        ? evaluateSleepStrike({
+            overtimeState: prevOvertimeState,
+            nowMs,
+            sleepConfig: config.sleep,
+            workDetected: true,
+          })
+        : reconcileOvertimeState(prevOvertimeState, nowMs, config.sleep);
 
     if (strikeEval.triggeredFirstTime && strikeEval.state.strike) {
       strikeNoticeId = `${strikeEval.state.strike.cycleKey}:${strikeEval.state.strike.triggeredAtMs}`;
@@ -288,22 +309,6 @@ export function createPawPaceDaemon({
           anchorsByPool[pool.poolId] = created;
           stateChanged = true;
         }
-      }
-    }
-
-    if (prevSnapshot) {
-      const isWindowOnline = Boolean(cdpInjector && cdpInjector.getStatus().attachedCount > 0);
-      const resetEvents = detectQuotaResets({
-        prevSnapshot,
-        nextSnapshot: snapshot,
-        isWindowOnline,
-        nowMs,
-      });
-      if (resetEvents.length > 0) {
-        const enqueued = enqueueCheckIns(checkInQueue, resetEvents, {
-          checkInEnabled: true,
-        });
-        checkInQueue = enqueued.queue;
       }
     }
 
@@ -440,6 +445,9 @@ export function createPawPaceDaemon({
     }
 
     if (msg.type === 'user_message_sent') {
+      if (checkInQueue.length > 0) {
+        return;
+      }
       const nowMs = Number(msg.payload?.ts) || Date.now();
       const cfg = store.getConfig();
       const prevState = store.getState();

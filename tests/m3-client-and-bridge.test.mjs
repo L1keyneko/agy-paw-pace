@@ -511,6 +511,87 @@ test('bundled client handles mount, hover/double-click, strike 4-click, check-in
   assert.equal(stageEl.getAttribute('data-paused'), '1');
   assert.equal(api.getDiagnostics().paused, true);
 
+  // 验证状态标签 5 种状态文案、优先级、配色 tone 与 showStatusPill 开关
+  const statusPillEl = findByClass(rootEl, 'pp-status-pill')[0];
+  assert.ok(statusPillEl, '应存在状态标签元素');
+  assert.match(bundled.source, /\.pp-status-pill\[data-tone="overtime"\][\s\S]*?#3949AB/);
+  assert.match(bundled.source, /\.pp-status-pill\[data-tone="overspend"\][\s\S]*?var\(--pp-overspend-color\)/);
+  assert.match(bundled.source, /\.pp-status-pill\[data-tone="surplus"\][\s\S]*?var\(--pp-surplus-color\)/);
+
+  // 1) 超额态（实际余量 < 虚拟余量）：消耗有些快…
+  const overPillState = structuredClone(initialState);
+  overPillState.config.powerSaveMode = false;
+  overPillState.calibration = { pools: { gemini: { status: 'calibrated', k: 4, persistedK: 4, samples: [] } } };
+  overPillState.quota.poolsById.gemini.fiveHour.remainingPct = 10;
+  api.updateState(overPillState);
+  assert.equal(statusPillEl.hidden, false);
+  assert.equal(statusPillEl.textContent, '消耗有些快…');
+  assert.equal(statusPillEl.getAttribute('data-tone'), 'overspend');
+
+  // 2) 余量态（实际余量 > 虚拟余量）：还有余裕呢！
+  const surplusPillState = structuredClone(overPillState);
+  surplusPillState.quota.poolsById.gemini.fiveHour.remainingPct = 95;
+  api.updateState(surplusPillState);
+  assert.equal(statusPillEl.hidden, false);
+  assert.equal(statusPillEl.textContent, '还有余裕呢！');
+  assert.equal(statusPillEl.getAttribute('data-tone'), 'surplus');
+
+  // 3) 校准中优先于超额/余量态：正在收集样本…
+  const calPillState = structuredClone(surplusPillState);
+  calPillState.calibration = { pools: { gemini: { status: 'calibrating', k: null, persistedK: null, samples: [] } } };
+  api.updateState(calPillState);
+  assert.equal(statusPillEl.hidden, false);
+  assert.equal(statusPillEl.textContent, '正在收集样本…');
+  assert.equal(statusPillEl.getAttribute('data-tone'), 'warn');
+
+  // 4) 罢工中优先于校准/配速态：罢工中…（无计数）
+  const strikePillState = structuredClone(calPillState);
+  strikePillState.overtimeState = win.__AGY_PAW_PACE_ENGINE__.evaluateSleepStrike({
+    overtimeState: strikePillState.overtimeState,
+    nowMs: Date.now(),
+    sleepConfig: strikePillState.config.sleep,
+    workDetected: true,
+  }).state;
+  api.updateState(strikePillState);
+  assert.equal(statusPillEl.hidden, false);
+  assert.equal(statusPillEl.textContent, '罢工中…');
+  assert.equal(statusPillEl.getAttribute('data-tone'), 'strike');
+
+  // 4.5) 待打卡状态不视为罢工：即使存在罢工态也显示「等待打卡」(#FF9AA2) 且宠物不进入罢工动画
+  assert.match(bundled.source, /\.pp-status-pill\[data-tone="checkin"\][\s\S]*?#FF9AA2/);
+  const checkInPillState = structuredClone(strikePillState);
+  checkInPillState.checkInQueue = [
+    { id: 'gemini:5h:1001', poolId: 'gemini', barType: '5h', status: 'pending' },
+  ];
+  api.updateState(checkInPillState);
+  assert.equal(statusPillEl.hidden, false);
+  assert.equal(statusPillEl.textContent, '等待打卡');
+  assert.equal(statusPillEl.getAttribute('data-tone'), 'checkin');
+  assert.equal(api.getDiagnostics().petState, 'idle');
+
+  // 5) 加班中优先于校准/配速态：正在加班！
+  const overtimePillState = structuredClone(calPillState);
+  let otRes = { state: strikePillState.overtimeState };
+  for (let i = 0; i < 4; i++) {
+    otRes = win.__AGY_PAW_PACE_ENGINE__.registerStrikeClick({
+      overtimeState: otRes.state,
+      nowMs: Date.now() + i * 50,
+      sleepConfig: overtimePillState.config.sleep,
+      exemptMode: 'from_activation',
+    });
+  }
+  overtimePillState.overtimeState = otRes.state;
+  api.updateState(overtimePillState);
+  assert.equal(statusPillEl.hidden, false);
+  assert.equal(statusPillEl.textContent, '正在加班！');
+  assert.equal(statusPillEl.getAttribute('data-tone'), 'overtime');
+
+  // 6) 关闭状态显示开关后隐藏标签
+  const hiddenPillState = structuredClone(overtimePillState);
+  hiddenPillState.config.showStatusPill = false;
+  api.updateState(hiddenPillState);
+  assert.equal(statusPillEl.hidden, true);
+
   // 幂等重注清理旧实例，不重复挂载根节点
   win.__AGY_PAW_PACE_BOOTSTRAP__ = { ...win.__AGY_PAW_PACE_BOOTSTRAP__, bundleHash: 'reinjecthash' };
   vm.runInNewContext(bundled.source, win);

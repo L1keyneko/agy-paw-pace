@@ -157,11 +157,11 @@
 .pp-status-pill {
   display: inline-flex;
   align-items: center;
-  padding: 1.5px 7px;
+  padding: 1px 5.5px;
   border-radius: 999px;
-  font-size: 10.5px;
+  font-size: 9.5px;
   font-weight: 500;
-  line-height: 1.3;
+  line-height: 1.2;
   color: var(--pp-muted);
   background: var(--pp-pill-bg);
   white-space: nowrap;
@@ -171,14 +171,34 @@
   display: none;
 }
 
+.pp-status-pill[data-tone="checkin"] {
+  color: #FF9AA2;
+  background: rgba(255, 154, 162, 0.16);
+}
+
 .pp-status-pill[data-tone="warn"] {
   color: #D97706;
   background: rgba(245, 158, 11, 0.16);
 }
 
-.pp-status-pill[data-tone="overtime"] {
+.pp-status-pill[data-tone="strike"] {
   color: #F43F5E;
   background: rgba(244, 63, 94, 0.16);
+}
+
+.pp-status-pill[data-tone="overtime"] {
+  color: #3949AB;
+  background: rgba(57, 73, 171, 0.16);
+}
+
+.pp-status-pill[data-tone="overspend"] {
+  color: var(--pp-overspend-color);
+  background: color-mix(in srgb, var(--pp-overspend-color) 16%, transparent);
+}
+
+.pp-status-pill[data-tone="surplus"] {
+  color: var(--pp-surplus-color);
+  background: color-mix(in srgb, var(--pp-surplus-color) 16%, transparent);
 }
 
 /* 进度条主行：简洁态为紧贴上沿的细描边进度条，详情态抬升变粗 */

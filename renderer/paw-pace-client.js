@@ -517,6 +517,9 @@
     if (isDragging) {
       return { petState: 'checkin_drag', facing: 'left' };
     }
+    if (checkInActive) {
+      return { petState: 'idle', facing: 'left' };
+    }
     const overtimeState = getActiveOvertimeState();
     const strikeActive = Boolean(overtimeState && overtimeState.strike && overtimeState.strike.active);
     if (strikeActive) {
@@ -524,9 +527,6 @@
     }
     if (transitionAnim && transitionAnim.active) {
       return { petState: 'transition', facing: transitionAnim.facing || 'left' };
-    }
-    if (checkInActive) {
-      return { petState: 'idle', facing: 'left' };
     }
 
     const bar = pace ? (activeBar === 'weekly' ? pace.weekly : pace.fiveHour) : null;
@@ -913,7 +913,7 @@
       const titleText = getBarTitleText(renderedTitleBar);
       const statusWidth = statusPillEl.hidden
         ? 0
-        : Math.max(48, String(statusPillEl.textContent || '').length * 11 + 18);
+        : Math.max(40, String(statusPillEl.textContent || '').length * 9.5 + 14);
       const estHeaderSpan = Math.max(96, titleText.length * 14) + (statusWidth ? statusWidth + 8 : 0) + 10;
 
       if (isRightAligned) {
@@ -1515,25 +1515,45 @@
     const activeBarData = pace ? (effectiveBar === 'weekly' ? pace.weekly : pace.fiveHour) : null;
 
     const overtimeState = getActiveOvertimeState();
-    const strikeActive = Boolean(overtimeState && overtimeState.strike && overtimeState.strike.active);
+    const strikeActive = !activeCheckIn && Boolean(overtimeState && overtimeState.strike && overtimeState.strike.active);
+    const showStatusPill = cfg.showStatusPill !== false;
+    const activeStatus = activeBarData && activeBarData.status ? activeBarData.status : null;
+    const activeDiffPct = activeStatus && Number.isFinite(activeStatus.diffPct) ? activeStatus.diffPct : 0;
     let isOvertimeBadge = false;
     let isStatusVisible = false;
 
-    if (strikeActive) {
+    if (!showStatusPill) {
+      statusPillEl.hidden = true;
+    } else if (activeCheckIn) {
       statusPillEl.hidden = false;
-      statusPillEl.setAttribute('data-tone', 'overtime');
-      statusPillEl.textContent = `罢工中 (${(overtimeState.strike && overtimeState.strike.clicks) || 0}/4)`;
+      statusPillEl.setAttribute('data-tone', 'checkin');
+      statusPillEl.textContent = '等待打卡';
+      isStatusVisible = true;
+    } else if (strikeActive) {
+      statusPillEl.hidden = false;
+      statusPillEl.setAttribute('data-tone', 'strike');
+      statusPillEl.textContent = '罢工中…';
       isStatusVisible = true;
     } else if (pace && pace.overtimeActive) {
       statusPillEl.hidden = false;
       statusPillEl.setAttribute('data-tone', 'overtime');
-      statusPillEl.textContent = '加班中';
+      statusPillEl.textContent = '正在加班！';
       isOvertimeBadge = true;
       isStatusVisible = true;
     } else if (pace && pace.isCalibrating) {
       statusPillEl.hidden = false;
       statusPillEl.setAttribute('data-tone', 'warn');
-      statusPillEl.textContent = '校准中';
+      statusPillEl.textContent = '正在收集样本…';
+      isStatusVisible = true;
+    } else if (activeStatus && activeStatus.activated && activeDiffPct < -1e-6) {
+      statusPillEl.hidden = false;
+      statusPillEl.setAttribute('data-tone', 'overspend');
+      statusPillEl.textContent = '消耗有些快…';
+      isStatusVisible = true;
+    } else if (activeStatus && activeStatus.activated && activeDiffPct > 1e-6) {
+      statusPillEl.hidden = false;
+      statusPillEl.setAttribute('data-tone', 'surplus');
+      statusPillEl.textContent = '还有余裕呢！';
       isStatusVisible = true;
     } else {
       statusPillEl.hidden = true;
