@@ -227,12 +227,26 @@ test('online reset check-in skips offline resets, queues simultaneous resets, an
     []
   );
 
-  // 在线同时重置：weekly 在前、5h 在后依次入队
+  // 无消耗（100%）或未激活桶发生重置时不触发打卡
+  const fullPrev = mkSnap(1_000_000, 10_000_000, 100, 100, false);
+  assert.deepEqual(
+    detectQuotaResets({ prevSnapshot: fullPrev, nextSnapshot: next, isWindowOnline: true, nowMs: 999 }),
+    []
+  );
+  const unactivatedPrev = mkSnap(1_000_000, 10_000_000, 50, 100, true);
+  assert.deepEqual(
+    detectQuotaResets({ prevSnapshot: unactivatedPrev, nextSnapshot: next, isWindowOnline: true, nowMs: 999 }),
+    []
+  );
+
+  // 在线且有消耗时同时重置：weekly 在前、5h 在后依次入队，并附带重置前余量
   const events = detectQuotaResets({ prevSnapshot: prev, nextSnapshot: next, isWindowOnline: true, nowMs: 999 });
   assert.deepEqual(
     events.map((e) => e.barType),
     ['weekly', '5h']
   );
+  assert.equal(events[0].prevRemainingPct, 50);
+  assert.equal(events[1].prevRemainingPct, 50);
 
   const enqueued = enqueueCheckIns([], events, { checkInEnabled: true });
   assert.equal(enqueued.queue.length, 2);
@@ -242,9 +256,14 @@ test('online reset check-in skips offline resets, queues simultaneous resets, an
   assert.equal(autoRes.queue.length, 0);
   assert.equal(autoRes.autoActions.length, 2);
 
-  // 拖拽容差判定与完成出队
+  // 拖拽容差判定与完成出队（支持单步出队与 clearAll 全局单次打卡清空）
   assert.equal(evaluateCheckInDrop({ currentPct: 96, targetPct: 100, tolerancePct: 5 }).matched, true);
   assert.equal(evaluateCheckInDrop({ currentPct: 89, targetPct: 100, tolerancePct: 5 }).matched, false);
+
+  const clearedAll = completeActiveCheckIn(enqueued.queue, enqueued.queue[0].id, { clearAll: true });
+  assert.equal(clearedAll.completed.barType, 'weekly');
+  assert.equal(clearedAll.remainingCount, 0);
+  assert.deepEqual(clearedAll.queue, []);
 
   const step1 = completeActiveCheckIn(enqueued.queue);
   assert.equal(step1.completed.barType, 'weekly');

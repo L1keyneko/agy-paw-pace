@@ -200,6 +200,7 @@ export function createPawPaceDaemon({
   let autoCheckTimer = null;
   let checkInQueue = [];
   let autoCheckInEvents = [];
+  let hadOfflineGap = false;
   let strikeNoticeId = '';
   let selectedBar = '5h';
   let updateState = null;
@@ -244,12 +245,17 @@ export function createPawPaceDaemon({
       store.saveCalibration(calDoc);
     }
 
-    if (prevSnapshot) {
-      const isWindowOnline = Boolean(cdpInjector && cdpInjector.getStatus().attachedCount > 0);
+    const isWindowOnline = Boolean(cdpInjector && cdpInjector.getStatus().attachedCount > 0);
+    if (!isWindowOnline) {
+      hadOfflineGap = true;
+    } else if (hadOfflineGap) {
+      // 窗口刚从离线恢复上线：本帧仅用于刷新基准快照，不补触发离线期间发生的重置打卡
+      hadOfflineGap = false;
+    } else if (prevSnapshot && config.checkInEnabled !== false) {
       const resetEvents = detectQuotaResets({
         prevSnapshot,
         nextSnapshot: snapshot,
-        isWindowOnline,
+        isWindowOnline: true,
         nowMs,
       });
       if (resetEvents.length > 0) {
@@ -436,7 +442,8 @@ export function createPawPaceDaemon({
     }
 
     if (msg.type === 'checkin_completed') {
-      const completedRes = completeActiveCheckIn(checkInQueue, msg.payload?.eventId || null);
+      const clearAll = msg.payload?.clearAll !== false;
+      const completedRes = completeActiveCheckIn(checkInQueue, msg.payload?.eventId || null, { clearAll });
       checkInQueue = completedRes.queue;
       if (cdpInjector) {
         cdpInjector.broadcastState(buildPublicState()).catch(() => {});
@@ -855,6 +862,11 @@ export function createPawPaceDaemon({
             overridePort: cdpPort,
             getInitialState: () => buildPublicState(),
             onBridgeMessage: handleBridgeMessage,
+            onStatusChange: (status) => {
+              if (!status || !status.attachedCount) {
+                hadOfflineGap = true;
+              }
+            },
             logger,
           })
         : null;

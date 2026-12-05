@@ -219,7 +219,9 @@ test('overlay-styles defines light/dark themes, stripes, star flow, cap, and pow
   assert.match(css, /\.pp-seg-overspend/);
   assert.match(css, /\.pp-seg-surplus/);
   assert.match(css, /\.pp-seg-cap/);
-  assert.match(css, /\.pp-checkin-zone/);
+  assert.doesNotMatch(css, /\.pp-checkin-zone/);
+  assert.match(css, /\.pp-tick-virtual\[data-checkin="1"\]/);
+  assert.match(css, /@keyframes pp-paw-checkin-halo/);
   assert.match(css, /prefers-reduced-motion/);
   assert.match(css, /\[data-paused="1"\]/);
 });
@@ -392,25 +394,57 @@ test('bundled client handles mount, hover/double-click, strike 4-click, check-in
   assert.equal(api.getDiagnostics().petState, 'overtime');
   assert.equal(bridgeEvents.filter((e) => e.type === 'strike_click').length, 4);
 
-  // 打卡拖拽命中满血端 (standard -> x = 160 + 300 = 460)
+  // 打卡状态：桌宠原地等待不移动、猫爪配速标记移至满额端（正向右侧 100% / 反向左侧 0%）并开启光晕提示，无旧打卡区元素
+  const pawTickEl = findByClass(rootEl, 'pp-tick-virtual')[0];
+  assert.equal(findByClass(rootEl, 'pp-checkin-zone').length, 0, '应已删去原先的打卡位置提示元素');
+  const petXBeforeCheckIn = api.getDiagnostics().petX;
   const checkInState = structuredClone(initialState);
+  checkInState.quota.poolsById.gemini.fiveHour.remainingPct = 100;
   checkInState.checkInQueue = [
-    { id: 'gemini:5h:999', poolId: 'gemini', barType: '5h', status: 'pending' },
+    { id: 'gemini:5h:999', poolId: 'gemini', barType: '5h', prevRemainingPct: 60, status: 'pending' },
   ];
   api.updateState(checkInState);
   assert.equal(api.getDiagnostics().checkInCount, 1);
+  assert.equal(api.getDiagnostics().petX, petXBeforeCheckIn, '待打卡时桌宠应留在原地不移动');
+  assert.equal(pawTickEl.style.left, '100.00%', '正向待打卡时猫爪配速标记应位于右侧 100% 满额位置');
+  assert.equal(pawTickEl.getAttribute('data-checkin'), '1', '待打卡时猫爪应开启背景光晕提示');
 
+  // 在 5h 跑道下触发周重置打卡时，保持 5h 跑道不切换
+  const crossBarCheckInState = structuredClone(checkInState);
+  crossBarCheckInState.checkInQueue = [
+    { id: 'gemini:weekly:998', poolId: 'gemini', barType: 'weekly', prevRemainingPct: 80, status: 'pending' },
+  ];
+  api.updateState(crossBarCheckInState);
+  assert.equal(api.getDiagnostics().selectedBar, '5h');
+  assert.equal(api.getDiagnostics().titleText, '5h额度', '5h 跑道触发周重置打卡时不应切换到周额度跑道');
+  assert.equal(findByClass(rootEl, 'pp-bar-row')[0].getAttribute('data-bar-type'), '5h');
+
+  // 反向余量模式下，猫爪配速标记置于左侧 0% 满额位置
+  const reverseCheckInState = structuredClone(checkInState);
+  reverseCheckInState.config.barDirection = 'right_aligned';
+  api.updateState(reverseCheckInState);
+  assert.equal(pawTickEl.style.left, '0.00%', '反向待打卡时猫爪配速标记应位于左侧 0% 满额位置');
+  api.updateState(checkInState);
+  assert.equal(pawTickEl.style.left, '100.00%');
+
+  // 拖拽桌宠到此时的猫爪配速标记上 (standard -> x = 160 + 300 = 460) 完成打卡
   petHit.dispatchEvent({ type: 'pointerdown', button: 0, clientX: 250, pointerId: 1 });
   assert.equal(api.getDiagnostics().petState, 'checkin_drag');
   petHit.dispatchEvent({ type: 'pointermove', clientX: 460, pointerId: 1 });
+  assert.equal(pawTickEl.getAttribute('data-checkin-hot'), '1', '拖拽接近猫爪时应触发命中高亮反馈');
   petHit.dispatchEvent({ type: 'pointerup', clientX: 460, pointerId: 1 });
   assert.equal(api.getDiagnostics().checkInCount, 0);
+  assert.equal(pawTickEl.getAttribute('data-checkin'), '0', '完成打卡后应关闭猫爪光晕');
+  assert.notEqual(pawTickEl.style.left, '100.00%', '完成打卡后猫爪配速标记应回到实际配速位置');
   assert.equal(api.getDiagnostics().bubbleText, '5刷新3');
-  assert.ok(bridgeEvents.some((e) => e.type === 'checkin_completed' && e.payload.eventId === 'gemini:5h:999'));
+  assert.ok(
+    bridgeEvents.some(
+      (e) => e.type === 'checkin_completed' && e.payload.eventId === 'gemini:5h:999' && e.payload.clearAll === true
+    )
+  );
 
   // 猫爪标记与简洁态细进度条悬停均可触发展开详情，单击猫爪弹出配速百分比（1000ms 后淡出，重叠时向上避让），连点触发猫爪 Confetti 彩蛋
   const barTrackEl = findByClass(rootEl, 'pp-track')[0];
-  const pawTickEl = findByClass(rootEl, 'pp-tick-virtual')[0];
   const pawPctTipEl = findByClass(rootEl, 'pp-paw-pct-tip')[0];
   assert.ok(barTrackEl, '应存在进度条轨道');
   assert.ok(pawTickEl, '应存在像素猫爪配速标记');

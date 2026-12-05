@@ -116,6 +116,9 @@
   let localRemovedCheckInIds = new Set();
   let announcedCheckInIds = new Set();
   let consumedAutoCheckInIds = new Set();
+  let lastNormalPetPct = null;
+  let checkInHoldPct = null;
+  let prevHadActiveCheckIn = false;
   let lastStrikeNoticeId = '';
   let dragState = null;
   let longPressState = null;
@@ -278,14 +281,7 @@
   trackClipEl.appendChild(segSurplusEl);
   trackClipEl.appendChild(segCapEl);
 
-  const checkInZoneEl = document.createElement('div');
-  checkInZoneEl.className = 'pp-checkin-zone';
-  checkInZoneEl.hidden = true;
-  checkInZoneEl.setAttribute('data-side', 'right');
-  checkInZoneEl.setAttribute('data-hot', '0');
-
   trackEl.appendChild(trackClipEl);
-  trackEl.appendChild(checkInZoneEl);
 
   const pctLabelEl = document.createElement('span');
   pctLabelEl.className = 'pp-bar-meta';
@@ -333,6 +329,8 @@
   tickEl.setAttribute('tabindex', '0');
   tickEl.setAttribute('aria-label', '配速进度猫爪标记');
   tickEl.setAttribute('data-marker', 'pixel-paw');
+  tickEl.setAttribute('data-checkin', '0');
+  tickEl.setAttribute('data-checkin-hot', '0');
   tickEl.appendChild(createPixelPawMarker());
 
   const pawPctTipEl = document.createElement('div');
@@ -809,13 +807,17 @@
     animateTitleTo(barType);
 
     if (!barData || !barData.geometry) {
+      const fullTargetPct = getConfig().barDirection === 'right_aligned' ? 0 : 100;
+      const fallbackTickPct = checkInEvent ? fullTargetPct : 100;
       segFillEl.style.left = '0%';
       segFillEl.style.width = '100%';
       segOverspendEl.hidden = true;
       segSurplusEl.hidden = true;
       segCapEl.hidden = true;
-      tickEl.style.left = '100%';
-      checkInZoneEl.hidden = true;
+      tickEl.style.left = `${fallbackTickPct.toFixed(2)}%`;
+      pawPctTipEl.style.left = `${fallbackTickPct.toFixed(2)}%`;
+      tickEl.setAttribute('data-checkin', checkInEvent ? '1' : '0');
+      tickEl.setAttribute('data-checkin-hot', '0');
       barRowEl.setAttribute('data-critical', '0');
       syncPctCounter(NaN, nowMs);
       return;
@@ -851,20 +853,21 @@
       segCapEl.hidden = true;
     }
 
-    tickEl.style.left = `${g.virtualTickPct.toFixed(2)}%`;
-    pawPctTipEl.style.left = `${g.virtualTickPct.toFixed(2)}%`;
+    const pawTickPct = checkInEvent ? g.checkInTargetPct : g.virtualTickPct;
+    tickEl.style.left = `${pawTickPct.toFixed(2)}%`;
+    pawPctTipEl.style.left = `${pawTickPct.toFixed(2)}%`;
 
     if (checkInEvent) {
-      checkInZoneEl.hidden = false;
-      checkInZoneEl.setAttribute('data-side', g.checkInTargetPct === 0 ? 'left' : 'right');
-      const hot =
+      tickEl.setAttribute('data-checkin', '1');
+      const hot = Boolean(
         dragState &&
-        Math.abs(dragState.currentPct - g.checkInTargetPct) <=
-          Math.max(5, (16 / Math.max(100, getTrackMetrics().width)) * 100);
-      checkInZoneEl.setAttribute('data-hot', hot ? '1' : '0');
+          Math.abs(dragState.currentPct - g.checkInTargetPct) <=
+            Math.max(5, (16 / Math.max(100, getTrackMetrics().width)) * 100)
+      );
+      tickEl.setAttribute('data-checkin-hot', hot ? '1' : '0');
     } else {
-      checkInZoneEl.hidden = true;
-      checkInZoneEl.setAttribute('data-hot', '0');
+      tickEl.setAttribute('data-checkin', '0');
+      tickEl.setAttribute('data-checkin-hot', '0');
     }
 
     syncPctCounter(Number(barData.actualPct), nowMs);
@@ -961,15 +964,19 @@
   function showPawPacePct() {
     if (destroyed) return;
     const { pace } = computeCurrentPace();
-    const activeBarData = pace ? (selectedBar === 'weekly' ? pace.weekly : pace.fiveHour) : null;
+    const activeCheckIn = getActiveCheckInQueue()[0] || null;
+    const effectiveBar = selectedBar;
+    const activeBarData = pace ? (effectiveBar === 'weekly' ? pace.weekly : pace.fiveHour) : null;
     const virtualPct = activeBarData && Number.isFinite(Number(activeBarData.virtualPct))
       ? Number(activeBarData.virtualPct)
       : NaN;
     const text = Number.isFinite(virtualPct) ? `${virtualPct.toFixed(1)}%` : '--';
     const tickPct =
-      activeBarData && activeBarData.geometry && Number.isFinite(Number(activeBarData.geometry.virtualTickPct))
-        ? Number(activeBarData.geometry.virtualTickPct)
-        : 100;
+      activeCheckIn && activeBarData && activeBarData.geometry
+        ? Number(activeBarData.geometry.checkInTargetPct)
+        : activeBarData && activeBarData.geometry && Number.isFinite(Number(activeBarData.geometry.virtualTickPct))
+          ? Number(activeBarData.geometry.virtualTickPct)
+          : 100;
     const tickStageX = pctToStageX(tickPct);
     const { lift, avoided } = computePawPctAvoidLiftPx(tickStageX, text);
 
@@ -1417,9 +1424,12 @@
   }
 
   function getPetTargetPosition({ pace, activeBar, checkInEvent }) {
-    const barType = checkInEvent ? checkInEvent.barType : activeBar;
+    const barType = activeBar;
     const bar = pace ? (barType === 'weekly' ? pace.weekly : pace.fiveHour) : null;
-    const petPct = bar && bar.geometry ? bar.geometry.petPct : 100;
+    let petPct = bar && bar.geometry ? bar.geometry.petPct : 100;
+    if (checkInEvent && Number.isFinite(checkInHoldPct)) {
+      petPct = checkInHoldPct;
+    }
     const x = pctToStageX(petPct);
     const y = petGroundedY;
     return { x, y, barType, petPct };
@@ -1505,14 +1515,59 @@
     const { pool, pace } = computeCurrentPace(nowMs);
     const checkInQueue = getActiveCheckInQueue();
     const activeCheckIn = checkInQueue[0] || null;
-    if (activeCheckIn && !expanded) {
-      expanded = true;
-      petGroundedY = EXPANDED_PET_Y;
-      stageEl.setAttribute('data-expanded', '1');
-    }
-
-    const effectiveBar = activeCheckIn ? activeCheckIn.barType : selectedBar;
+    const effectiveBar = selectedBar;
     const activeBarData = pace ? (effectiveBar === 'weekly' ? pace.weekly : pace.fiveHour) : null;
+
+    if (activeCheckIn) {
+      if (!Number.isFinite(checkInHoldPct)) {
+        if (Number.isFinite(lastNormalPetPct)) {
+          checkInHoldPct = lastNormalPetPct;
+        } else if (
+          activeCheckIn.barType === effectiveBar &&
+          Number.isFinite(Number(activeCheckIn.prevRemainingPct))
+        ) {
+          const prevRem = Math.min(100, Math.max(0, Number(activeCheckIn.prevRemainingPct)));
+          checkInHoldPct = cfg.barDirection === 'right_aligned' ? 100 - prevRem : prevRem;
+        } else if (activeBarData && activeBarData.geometry && Number.isFinite(activeBarData.geometry.petPct)) {
+          checkInHoldPct = activeBarData.geometry.petPct;
+        } else {
+          checkInHoldPct = cfg.barDirection === 'right_aligned' ? 0 : 100;
+        }
+      }
+      if (!expanded) {
+        expanded = true;
+        petGroundedY = EXPANDED_PET_Y;
+        stageEl.setAttribute('data-expanded', '1');
+      }
+    } else if (prevHadActiveCheckIn) {
+      // 其他对话框完成打卡或状态同步清空待打卡队列：同步退出待打卡态并归位
+      const prevX = parseFloat(petHitEl.style.left);
+      const prevY = Number.isFinite(parseFloat(petHitEl.style.top))
+        ? parseFloat(petHitEl.style.top)
+        : petGroundedY;
+      dragState = null;
+      checkInHoldPct = null;
+      if (activeBubble.open && activeBubble.tone === 'checkin' && !(transitionAnim && transitionAnim.active)) {
+        hideBubble();
+      }
+      if (!(transitionAnim && transitionAnim.active) && Number.isFinite(prevX)) {
+        const destPos = getPetTargetPosition({ pace, activeBar: selectedBar, checkInEvent: null });
+        if (Math.abs(destPos.x - prevX) > 1) {
+          startTransitionRun({
+            fromX: prevX,
+            fromY: prevY,
+            toX: destPos.x,
+            toY: destPos.y,
+            onComplete: () => scheduleAutoHide(),
+          });
+        } else {
+          scheduleAutoHide();
+        }
+      }
+    } else if (checkInHoldPct !== null) {
+      checkInHoldPct = null;
+    }
+    prevHadActiveCheckIn = Boolean(activeCheckIn);
 
     const overtimeState = getActiveOvertimeState();
     const strikeActive = !activeCheckIn && Boolean(overtimeState && overtimeState.strike && overtimeState.strike.active);
@@ -1647,6 +1702,9 @@
       const pos = getPetTargetPosition({ pace, activeBar: effectiveBar, checkInEvent: activeCheckIn });
       petX = pos.x;
       petY = vertFrame ? vertFrame.y : pos.y;
+      if (!activeCheckIn && Number.isFinite(pos.petPct)) {
+        lastNormalPetPct = pos.petPct;
+      }
     }
 
     if (vertFrame) {
@@ -2241,8 +2299,13 @@
     }
 
     const { pool, pace } = computeCurrentPace();
-    const bar = pace ? (finished.event.barType === 'weekly' ? pace.weekly : pace.fiveHour) : null;
-    const targetPct = bar && bar.geometry ? bar.geometry.checkInTargetPct : 100;
+    const bar = pace ? (selectedBar === 'weekly' ? pace.weekly : pace.fiveHour) : null;
+    const targetPct =
+      bar && bar.geometry
+        ? bar.geometry.checkInTargetPct
+        : getConfig().barDirection === 'right_aligned'
+          ? 0
+          : 100;
     const trackW = Math.max(100, getTrackMetrics().width);
     const tolerance = Math.max(5, (16 / trackW) * 100);
     const matched = Engine
@@ -2250,8 +2313,16 @@
       : Math.abs(finished.currentPct - targetPct) <= tolerance;
 
     if (matched) {
+      const currentQueue = getActiveCheckInQueue();
+      for (let i = 0; i < currentQueue.length; i++) {
+        if (currentQueue[i] && currentQueue[i].id) {
+          localRemovedCheckInIds.add(currentQueue[i].id);
+        }
+      }
       localRemovedCheckInIds.add(finished.event.id);
-      sendBridge('checkin_completed', { eventId: finished.event.id });
+      checkInHoldPct = null;
+      prevHadActiveCheckIn = false;
+      sendBridge('checkin_completed', { eventId: finished.event.id, clearAll: true });
       renderBubbleByCategory(
         finished.event.barType === 'weekly' ? 'weeklyResetAction' : 'fiveHourResetAction',
         { pool, pace, activeBar: finished.event.barType, tone: 'checkin' }
@@ -2261,7 +2332,7 @@
       const destPos = getPetTargetPosition({
         pace,
         activeBar: selectedBar,
-        checkInEvent: getActiveCheckInQueue()[0] || null,
+        checkInEvent: null,
       });
       startTransitionRun({
         fromX,

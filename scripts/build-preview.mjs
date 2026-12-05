@@ -260,7 +260,11 @@ export function buildPreviewHtml({ pluginRoot = resolveDefaultPluginRoot() } = {
       try {
         const msg = JSON.parse(raw);
         if (msg.type === 'checkin_completed') {
-          previewState.checkInQueue = previewState.checkInQueue.filter((e) => e.id !== msg.payload.eventId);
+          if (msg.payload && msg.payload.clearAll !== false) {
+            previewState.checkInQueue = [];
+          } else {
+            previewState.checkInQueue = previewState.checkInQueue.filter((e) => e.id !== msg.payload.eventId);
+          }
           window.__AGY_PAW_PACE__.updateState(previewState);
         } else if (msg.type === 'strike_click') {
           const eng = window.__AGY_PAW_PACE_ENGINE__;

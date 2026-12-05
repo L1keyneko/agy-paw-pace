@@ -172,13 +172,22 @@ test('E2E 3: Online simultaneous reset queues [weekly, 5h] check-ins while offli
     let rem5h = 0.3;
     let remWk = 0.2;
 
+    let attachedCount = 2;
+    const broadcastedStates = [];
     const mockInjector = {
       start() {},
       async stop() {},
-      async broadcastState() { return []; },
+      async broadcastState(payload) {
+        broadcastedStates.push(payload);
+        return [];
+      },
       async reinjectAll() { return []; },
       getStatus() {
-        return { running: true, attachedCount: 1, targets: [{ targetId: 't1' }] };
+        return {
+          running: true,
+          attachedCount,
+          targets: attachedCount > 0 ? [{ targetId: 't1' }, { targetId: 't2' }].slice(0, attachedCount) : [],
+        };
       },
     };
 
@@ -213,7 +222,7 @@ test('E2E 3: Online simultaneous reset queues [weekly, 5h] check-ins while offli
     });
     await daemon.start({ registerSignals: false });
 
-    // 第二帧同时重置 weekly + 5h
+    // 第二帧同时重置 weekly + 5h（在线且存在消耗 -> 进入待打卡）
     r5h += 5 * 3_600_000;
     rWk += 7 * 86_400_000;
     rem5h = 1;
@@ -226,12 +235,31 @@ test('E2E 3: Online simultaneous reset queues [weekly, 5h] check-ins while offli
       ['weekly', '5h']
     );
 
-    daemon.handleBridgeMessage({ type: 'checkin_completed', payload: { eventId: st.checkInQueue[0].id } });
-    st = daemon.getState(nowMs);
-    assert.deepEqual(st.checkInQueue.map((e) => e.barType), ['5h']);
-
-    daemon.handleBridgeMessage({ type: 'checkin_completed', payload: { eventId: st.checkInQueue[0].id } });
+    // 任意一个对话框打卡一次，即清空全部待打卡队列并广播给所有对话框
+    daemon.handleBridgeMessage({
+      targetId: 't1',
+      type: 'checkin_completed',
+      payload: { eventId: st.checkInQueue[0].id },
+    });
     assert.equal(daemon.getState(nowMs).checkInQueue.length, 0);
+    assert.equal(broadcastedStates[broadcastedStates.length - 1].checkInQueue.length, 0);
+
+    // 满额无消耗状态下再次重置：不应触发待打卡
+    r5h += 5 * 3_600_000;
+    await daemon.collector.refresh({ forceRefresh: false, maxAgeMs: 0 });
+    assert.equal(daemon.getState(nowMs).checkInQueue.length, 0);
+
+    // 先产生消耗，再模拟所有窗口关闭（离线），在离线期间发生重置并重新打开窗口：不应补触发打卡
+    rem5h = 0.5;
+    await daemon.collector.refresh({ forceRefresh: false, maxAgeMs: 0 });
+    attachedCount = 0;
+    await daemon.collector.refresh({ forceRefresh: false, maxAgeMs: 0 });
+    attachedCount = 1;
+    r5h += 5 * 3_600_000;
+    rem5h = 1;
+    await daemon.collector.refresh({ forceRefresh: false, maxAgeMs: 0 });
+    assert.equal(daemon.getState(nowMs).checkInQueue.length, 0);
+
     await daemon.stop({ teardownDom: false });
 
     // 模拟离线关窗期间发生新重置后重启：首帧不应补触发打卡

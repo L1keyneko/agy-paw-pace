@@ -242,10 +242,6 @@
   background: transparent;
 }
 
-.pp-bar-row[data-checkin-target="1"] .pp-track {
-  box-shadow: 0 0 0 1px #F59E0B, 0 0 10px rgba(245, 158, 11, 0.34);
-}
-
 /* 轨道内部裁切层：用于圆角裁切填充条，简洁态在 0%~5% 端做透明度渐隐淡出 */
 .pp-track-clip {
   position: absolute;
@@ -408,7 +404,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: left 180ms linear, top 200ms ease, width 200ms ease, height 200ms ease;
+  transition: left 260ms cubic-bezier(0.22, 1, 0.36, 1), top 200ms ease, width 200ms ease, height 200ms ease;
   filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.35));
 }
 
@@ -416,6 +412,52 @@
   content: '';
   position: absolute;
   inset: -4px;
+}
+
+.pp-tick-virtual[data-checkin="1"] {
+  z-index: 18;
+}
+
+.pp-tick-virtual[data-checkin="1"]::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  transform: translate(-50%, -50%) scale(0.92);
+  background: radial-gradient(
+    circle,
+    rgba(255, 154, 162, 0.72) 0%,
+    rgba(244, 114, 182, 0.36) 46%,
+    rgba(244, 114, 182, 0) 76%
+  );
+  box-shadow: 0 0 12px rgba(255, 154, 162, 0.65);
+  pointer-events: none;
+  z-index: -1;
+  animation: pp-paw-checkin-halo 1.35s ease-in-out infinite;
+}
+
+.pp-tick-virtual[data-checkin="1"] .pp-paw-svg {
+  filter: drop-shadow(0 0 4px rgba(255, 154, 162, 0.75));
+}
+
+.pp-tick-virtual[data-checkin="1"][data-checkin-hot="1"]::after {
+  background: radial-gradient(
+    circle,
+    rgba(16, 185, 129, 0.82) 0%,
+    rgba(52, 211, 153, 0.42) 48%,
+    rgba(16, 185, 129, 0) 78%
+  );
+  box-shadow: 0 0 16px rgba(16, 185, 129, 0.82);
+  transform: translate(-50%, -50%) scale(1.18);
+  animation: none;
+}
+
+.pp-tick-virtual[data-checkin="1"][data-checkin-hot="1"] .pp-paw-svg {
+  transform: rotate(-15deg) scale(1.18);
+  filter: drop-shadow(0 0 6px rgba(16, 185, 129, 0.85));
 }
 
 .pp-stage[data-expanded="1"] .pp-tick-virtual {
@@ -550,33 +592,6 @@
 .pp-stage[data-direction="right_aligned"] .pp-bar-meta {
   right: auto;
   left: 0;
-}
-
-.pp-checkin-zone {
-  position: absolute;
-  top: -3px;
-  bottom: -3px;
-  width: 14px;
-  border-radius: 999px;
-  border: 1.5px dashed #F59E0B;
-  background: rgba(245, 158, 11, 0.18);
-  z-index: 5;
-  pointer-events: none;
-  animation: pp-pulse 1.2s ease-in-out infinite;
-}
-
-.pp-checkin-zone[data-side="left"] {
-  left: 0;
-}
-
-.pp-checkin-zone[data-side="right"] {
-  right: 0;
-}
-
-.pp-checkin-zone[data-hot="1"] {
-  background: rgba(16, 185, 129, 0.34);
-  border-color: #10B981;
-  transform: scale(1.15);
 }
 
 /* 桌宠层级始终高于标题、加班中状态与进度条 */
@@ -731,9 +746,15 @@
   100% { background-position: 0% 50%; }
 }
 
-@keyframes pp-pulse {
-  0%, 100% { opacity: 0.72; }
-  50% { opacity: 1; }
+@keyframes pp-paw-checkin-halo {
+  0%, 100% {
+    opacity: 0.62;
+    transform: translate(-50%, -50%) scale(0.86);
+  }
+  50% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.22);
+  }
 }
 
 @keyframes pp-shake {
@@ -755,6 +776,7 @@
   .pp-track,
   .pp-seg,
   .pp-tick-virtual,
+  .pp-tick-virtual::after,
   .pp-bar-meta,
   .pp-pet-hit,
   .pp-pet-canvas,
