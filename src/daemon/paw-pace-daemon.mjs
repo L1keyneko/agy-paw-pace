@@ -30,6 +30,7 @@ import {
 import * as defaultUpdater from '../updater/github-updater.mjs';
 import * as defaultShortcutGuard from '../updater/shortcut-guard.mjs';
 import { createLocalHttpServer } from './http-server.mjs';
+import { renderSettingsPageHtml } from './settings-ui.mjs';
 
 function clampNum(val, min, max, fallback) {
   const n = Number(val);
@@ -892,6 +893,33 @@ export function createPawPaceDaemon({
           cdp: cdpInjector ? cdpInjector.getStatus() : { running: false, attachedCount: 0 },
         }),
         getState: () => buildPublicState(),
+        getSettingsHtml: () => renderSettingsPageHtml({ authToken, title: 'Paw Pace 设置' }),
+        getSettingsPanelScript: () => {
+          const scriptPath = path.join(store.getPaths().pluginRoot, 'renderer', 'settings-panel.js');
+          return fs.readFileSync(scriptPath, 'utf8');
+        },
+        onAction: async (body) => {
+          const type = String((body && body.type) || '').trim();
+          const payload = body && typeof body.payload === 'object' && body.payload !== null ? body.payload : {};
+          if (!type) {
+            const err = new Error('Missing action type');
+            err.statusCode = 400;
+            throw err;
+          }
+          if (type === 'guard_shortcuts') {
+            await runGuardShortcuts({ dryRun: Boolean(payload.dryRun) });
+          } else if (type === 'check_update') {
+            await runCheckUpdate();
+          } else if (type === 'apply_update') {
+            await runApplyUpdate();
+          } else if (type === 'uninstall_plugin') {
+            await runUninstallPlugin();
+            return { ok: true, uninstalled: true };
+          } else {
+            handleBridgeMessage({ type, payload, targetId: 'sidecar_ui' });
+          }
+          return { ok: true, state: buildPublicState() };
+        },
         onRefresh: async (body) =>
           collector.refresh({
             forceRefresh: Boolean(body && body.force),

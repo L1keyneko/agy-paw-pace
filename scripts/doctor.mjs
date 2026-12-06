@@ -93,12 +93,25 @@ export function checkSidecarContract(pluginRoot) {
 
   const entryFile = Array.isArray(sidecar.args) && sidecar.args[0] ? String(sidecar.args[0]) : '';
   const entryExists = Boolean(entryFile && fs.existsSync(path.join(sidecarDir, entryFile)));
+  const views = Array.isArray(sidecar.ui_config && sidecar.ui_config.views)
+    ? sidecar.ui_config.views
+    : [];
+  const hasAuxPaneView = views.some(
+    (v) =>
+      v &&
+      typeof v.title === 'string' &&
+      v.title.trim().length > 0 &&
+      typeof v.path === 'string' &&
+      v.path.startsWith('/') &&
+      v.entrypoint === 'SIDECAR_UI_ENTRYPOINT_AUX_PANE'
+  );
   const ok =
     Boolean(sidecar.command) &&
     Array.isArray(sidecar.args) &&
     sidecar.args.length > 0 &&
     Boolean(sidecar.restart_policy) &&
-    sidecar.has_web_ui === false &&
+    sidecar.has_web_ui === true &&
+    hasAuxPaneView &&
     entryExists;
 
   return {
@@ -107,6 +120,7 @@ export function checkSidecarContract(pluginRoot) {
     args: sidecar.args || [],
     restartPolicy: sidecar.restart_policy || '',
     hasWebUi: sidecar.has_web_ui,
+    hasAuxPaneView,
     entryExists,
   };
 }

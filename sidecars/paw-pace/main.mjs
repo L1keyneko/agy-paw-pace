@@ -4,14 +4,16 @@ import { fileURLToPath } from 'node:url';
 import { createPawPaceDaemon } from '../../src/daemon/paw-pace-daemon.mjs';
 import { redactSecretText } from '../../src/shared/fs-safe.mjs';
 
-export function parseCliArgs(argv = process.argv.slice(2)) {
+export function parseCliArgs(argv = process.argv.slice(2), env = process.env) {
+  const envPortRaw = Number.parseInt(String((env && env.ANTIGRAVITY_SIDECAR_WEB_PORT) || ''), 10);
+  const defaultHttpPort = Number.isInteger(envPortRaw) && envPortRaw > 0 && envPortRaw <= 65535 ? envPortRaw : 0;
   const args = {
     status: false,
     once: false,
     help: false,
     enableCdp: true,
     enableHttp: true,
-    httpPort: 0,
+    httpPort: defaultHttpPort,
     cdpPort: null,
     dataDir: undefined,
   };

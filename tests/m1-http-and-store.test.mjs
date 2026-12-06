@@ -13,6 +13,8 @@ import {
   validateHostHeader,
   validateOriginHeader,
 } from '../src/daemon/http-server.mjs';
+import { renderSettingsPageHtml } from '../src/daemon/settings-ui.mjs';
+import { parseCliArgs } from '../sidecars/paw-pace/main.mjs';
 
 function createMockReq({ method = 'GET', url = '/health', headers = {}, body = '' } = {}) {
   const req = new EventEmitter();
@@ -43,10 +45,16 @@ function createMockRes() {
     },
     end(chunk = '') {
       rawBody += chunk ? String(chunk) : '';
+      const ct = String(headers['Content-Type'] || headers['content-type'] || '');
+      let parsedBody = null;
+      if (rawBody) {
+        parsedBody = ct.includes('application/json') ? JSON.parse(rawBody) : rawBody;
+      }
       resolveDone({
         statusCode,
         headers,
-        body: rawBody ? JSON.parse(rawBody) : null,
+        rawBody,
+        body: parsedBody,
       });
     },
     done,
@@ -190,4 +198,90 @@ test('redactSecretText masks tokens, query secrets, and email addresses', () => 
   assert.equal(safe.includes('abc123'), false);
   assert.equal(safe.includes('my-secret-csrf'), false);
   assert.equal(safe.includes('user@example.com'), false);
+});
+
+test('sidecar manifest, port env parsing, and aux pane settings HTTP routes', async () => {
+  const sidecarManifest = JSON.parse(
+    fs.readFileSync(path.resolve('sidecars/paw-pace/sidecar.json'), 'utf8')
+  );
+  assert.equal(sidecarManifest.has_web_ui, true);
+  assert.ok(Array.isArray(sidecarManifest.ui_config?.views));
+  const auxView = sidecarManifest.ui_config.views.find(
+    (v) => v && v.entrypoint === 'SIDECAR_UI_ENTRYPOINT_AUX_PANE'
+  );
+  assert.ok(auxView);
+  assert.equal(auxView.path, '/settings.html');
+
+  const fromEnv = parseCliArgs([], { ANTIGRAVITY_SIDECAR_WEB_PORT: '18423' });
+  assert.equal(fromEnv.httpPort, 18423);
+  const fromFlag = parseCliArgs(['--port', '19999'], { ANTIGRAVITY_SIDECAR_WEB_PORT: '18423' });
+  assert.equal(fromFlag.httpPort, 19999);
+  const fallbackPort = parseCliArgs([], {});
+  assert.equal(fallbackPort.httpPort, 0);
+
+  const actions = [];
+  const httpSvc = createLocalHttpServer({
+    host: '127.0.0.1',
+    authToken: 'ui-token-789',
+    getSettingsHtml: () => renderSettingsPageHtml({ authToken: 'ui-token-789' }),
+    getSettingsPanelScript: () => '/* settings-panel-bundle */',
+    onAction: async (body) => {
+      actions.push(body);
+      return { ok: true, state: { config: { enabled: false } } };
+    },
+  });
+
+  // GET /settings.html -> 200 HTML
+  {
+    const req = createMockReq({ method: 'GET', url: '/settings.html' });
+    const res = createMockRes();
+    await httpSvc.handleRequest(req, res);
+    const out = await res.done;
+    assert.equal(out.statusCode, 200);
+    assert.match(String(out.headers['Content-Type']), /text\/html/);
+    assert.match(out.rawBody, /\/assets\/settings-panel\.js/);
+    assert.match(out.rawBody, /ui-token-789/);
+  }
+
+  // GET /assets/settings-panel.js -> 200 JS
+  {
+    const req = createMockReq({ method: 'GET', url: '/assets/settings-panel.js' });
+    const res = createMockRes();
+    await httpSvc.handleRequest(req, res);
+    const out = await res.done;
+    assert.equal(out.statusCode, 200);
+    assert.match(String(out.headers['Content-Type']), /application\/javascript/);
+    assert.equal(out.rawBody, '/* settings-panel-bundle */');
+  }
+
+  // POST /api/action 缺 token -> 401
+  {
+    const req = createMockReq({
+      method: 'POST',
+      url: '/api/action',
+      body: JSON.stringify({ type: 'update_config', payload: { patch: { enabled: false } } }),
+    });
+    const res = createMockRes();
+    await httpSvc.handleRequest(req, res);
+    const out = await res.done;
+    assert.equal(out.statusCode, 401);
+  }
+
+  // POST /api/action 合法 token -> 200
+  {
+    const req = createMockReq({
+      method: 'POST',
+      url: '/api/action',
+      headers: { 'x-paw-pace-token': 'ui-token-789' },
+      body: JSON.stringify({ type: 'update_config', payload: { patch: { enabled: false } } }),
+    });
+    const res = createMockRes();
+    await httpSvc.handleRequest(req, res);
+    const out = await res.done;
+    assert.equal(out.statusCode, 200);
+    assert.equal(out.body.ok, true);
+    assert.equal(out.body.result.state.config.enabled, false);
+    assert.equal(actions.length, 1);
+    assert.equal(actions[0].type, 'update_config');
+  }
 });

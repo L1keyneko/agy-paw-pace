@@ -90,7 +90,7 @@ node scripts/setup.mjs --install
 node scripts/setup.mjs --guard-shortcuts
 ```
 
-3. 重启 Antigravity 即可在对话框上方看到跑道和极其猫猫，并在原生 Settings 中找到 `Paw Pace` 设置页。
+3. 重启 Antigravity 即可在对话框上方看到跑道和极其猫猫，并在原生 Settings 或右上角下拉栏的 Plugins 中找到 `Paw Pace` 设置页。
 
 > 记得完全退出 Antigravity 再启动，系统托盘中那个也要关掉。
 

@@ -97,6 +97,18 @@ function sendJson(res, statusCode, payload, extraHeaders = {}) {
   res.end(body);
 }
 
+function sendText(res, statusCode, contentType, body, extraHeaders = {}) {
+  const text = String(body || '');
+  res.writeHead(statusCode, {
+    'Content-Type': contentType,
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Length': Buffer.byteLength(text, 'utf8'),
+    ...extraHeaders,
+  });
+  res.end(text);
+}
+
 /**
  * 创建严格绑定 127.0.0.1 并校检 Host / Origin / Token 的本地控制面 HTTP 服务。
  */
@@ -106,6 +118,9 @@ export function createLocalHttpServer({
   authToken = crypto.randomBytes(24).toString('hex'),
   getHealth = () => ({ ok: true }),
   getState = () => ({}),
+  getSettingsHtml = null,
+  getSettingsPanelScript = null,
+  onAction = async () => ({ ok: true }),
   onRefresh = async () => ({ ok: true }),
   onReinject = async () => ({ ok: true }),
   onUpdateConfig = async () => ({ ok: true }),
@@ -145,6 +160,26 @@ export function createLocalHttpServer({
     const method = String(req.method || 'GET').toUpperCase();
 
     try {
+      if ((pathname === '/' || pathname === '/settings.html') && typeof getSettingsHtml === 'function') {
+        if (method !== 'GET') {
+          sendJson(res, 405, { ok: false, error: 'Method not allowed' }, extraHeaders);
+          return;
+        }
+        const html = await getSettingsHtml();
+        sendText(res, 200, 'text/html; charset=utf-8', html, extraHeaders);
+        return;
+      }
+
+      if (pathname === '/assets/settings-panel.js' && typeof getSettingsPanelScript === 'function') {
+        if (method !== 'GET') {
+          sendJson(res, 405, { ok: false, error: 'Method not allowed' }, extraHeaders);
+          return;
+        }
+        const js = await getSettingsPanelScript();
+        sendText(res, 200, 'application/javascript; charset=utf-8', js, extraHeaders);
+        return;
+      }
+
       if (pathname === '/health') {
         if (method !== 'GET') {
           sendJson(res, 405, { ok: false, error: 'Method not allowed' }, extraHeaders);
@@ -166,6 +201,7 @@ export function createLocalHttpServer({
       }
 
       if (
+        pathname === '/api/action' ||
         pathname === '/api/refresh' ||
         pathname === '/api/reinject' ||
         pathname === '/api/config' ||
@@ -184,6 +220,11 @@ export function createLocalHttpServer({
           return;
         }
         const body = await readJsonBody(req);
+        if (pathname === '/api/action') {
+          const result = await onAction(body);
+          sendJson(res, 200, { ok: true, result }, extraHeaders);
+          return;
+        }
         if (pathname === '/api/refresh') {
           const result = await onRefresh(body);
           sendJson(res, 200, { ok: true, result }, extraHeaders);

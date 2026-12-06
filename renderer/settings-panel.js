@@ -484,6 +484,32 @@
   min-height: auto;
 }
 
+.pp-page[data-mode="standalone"] {
+  min-height: 100vh;
+  padding: 16px 16px 32px;
+}
+
+@media (max-width: 520px) {
+  .pp-page[data-mode="standalone"] .pp-row,
+  .pp-page[data-mode="standalone"] .pp-row-top {
+    flex-wrap: wrap;
+    gap: 10px 14px;
+  }
+
+  .pp-page[data-mode="standalone"] .pp-info {
+    flex: 1 1 180px;
+  }
+
+  .pp-page[data-mode="standalone"] .pp-input-repo {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .pp-page[data-mode="standalone"] .pp-ctrl {
+    max-width: 100%;
+  }
+}
+
 .pp-page[data-theme="dark"] {
   --pp-bg: #14171F;
   --pp-card: #1B1F2A;
@@ -1371,7 +1397,7 @@
 `;
   }
 
-  function createSettingsPanel({ sendBridge } = {}) {
+  function createSettingsPanel({ sendBridge, container = null } = {}) {
     let secEl = null;
     let shadow = null;
     let pageEl = null;
@@ -2421,6 +2447,18 @@
 
         pageEl.setAttribute('data-mode', 'sidebar');
         setSidebarActive(sidebarActive);
+      } else if (layout.mode === 'standalone') {
+        detachSidebarBinding();
+        sidebarActive = false;
+        secEl.style.position = '';
+        secEl.style.inset = '';
+        secEl.style.zIndex = '';
+        secEl.style.overflowY = '';
+        secEl.style.display = 'block';
+        pageEl.setAttribute('data-mode', 'standalone');
+        if (secEl.parentNode !== layout.panelEl) {
+          layout.panelEl.appendChild(secEl);
+        }
       } else {
         // 降级回内联模式（无侧边栏时直接追加到 Appearance 面板底部）
         detachSidebarBinding();
@@ -2466,7 +2504,9 @@
       if (state) latestState = state;
       latestTheme = theme === 'light' ? 'light' : 'dark';
 
-      const layout = findSettingsLayout(document);
+      const layout = container
+        ? { mode: 'standalone', panelEl: container }
+        : findSettingsLayout(document);
       if (!layout) {
         if (boundSidebarEl) {
           detachSidebarBinding();
