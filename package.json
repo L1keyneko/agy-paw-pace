@@ -4,6 +4,34 @@
   "type": "module",
   "private": true,
   "description": "Zero-ASAR quota pacing bar and pixel pet plugin for Google Antigravity 2.0",
+  "license": "MIT",
+  "author": "L1keyneko",
+  "homepage": "https://github.com/L1keyneko/agy-paw-pace#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/L1keyneko/agy-paw-pace.git"
+  },
+  "bugs": {
+    "url": "https://github.com/L1keyneko/agy-paw-pace/issues"
+  },
+  "keywords": [
+    "antigravity",
+    "antigravity-plugin",
+    "gemini",
+    "quota",
+    "pacing",
+    "pixel-pet"
+  ],
+  "files": [
+    "plugin.json",
+    "README.md",
+    "LICENSE",
+    "assets/",
+    "sidecars/",
+    "src/",
+    "renderer/",
+    "scripts/"
+  ],
   "engines": {
     "node": ">=22.0.0"
   },

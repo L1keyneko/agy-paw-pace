@@ -1,0 +1,106 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.1.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Package & Publish Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Resolve and validate release version
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          TAG="${INPUT_TAG:-${GITHUB_REF_NAME}}"
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.]+)?$ ]]; then
+            echo "::error::Invalid tag format '$TAG'. Expected vX.Y.Z (e.g. v0.1.0)."
+            exit 1
+          fi
+          VERSION="${TAG#v}"
+          node -e '
+            const fs = require("node:fs");
+            const expected = process.argv[1];
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            const plugin = JSON.parse(fs.readFileSync("plugin.json", "utf8"));
+            const constantsSrc = fs.readFileSync("src/shared/constants.mjs", "utf8");
+            const m = /export\s+const\s+PLUGIN_VERSION\s*=\s*[\x27"]([^\x27"]+)[\x27"]/.exec(constantsSrc);
+            const constVer = m ? m[1].replace(/^v/i, "") : "";
+            const mismatches = [];
+            if (String(pkg.version || "").replace(/^v/i, "") !== expected) mismatches.push(`package.json=${pkg.version}`);
+            if (String(plugin.version || "").replace(/^v/i, "") !== expected) mismatches.push(`plugin.json=${plugin.version}`);
+            if (constVer !== expected) mismatches.push(`constants.mjs=${constVer}`);
+            if (mismatches.length > 0) {
+              console.error(`Version mismatch for tag v${expected}: ${mismatches.join(", ")}`);
+              process.exit(1);
+            }
+            console.log(`Version verified: v${expected}`);
+          ' "$VERSION"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Run offline doctor check
+        run: npm run doctor
+
+      - name: Build release archive and SHA-256 checksum
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          STAGE_DIR="$(mktemp -d)"
+          PKG_DIR="$STAGE_DIR/agy-paw-pace"
+          mkdir -p "$PKG_DIR" dist
+
+          for f in plugin.json package.json README.md LICENSE; do
+            if [ -f "$f" ]; then
+              cp "$f" "$PKG_DIR/"
+            fi
+          done
+
+          for d in assets sidecars src renderer scripts; do
+            if [ -d "$d" ]; then
+              cp -R "$d" "$PKG_DIR/"
+            fi
+          done
+
+          ZIP_NAME="agy-paw-pace-${TAG}.zip"
+          (cd "$STAGE_DIR" && zip -rq "$GITHUB_WORKSPACE/dist/$ZIP_NAME" agy-paw-pace)
+          (cd dist && sha256sum "$ZIP_NAME" > "${ZIP_NAME}.sha256")
+          rm -rf "$STAGE_DIR"
+
+          ls -lh dist/
+          cat "dist/${ZIP_NAME}.sha256"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "Paw Pace ${{ steps.meta.outputs.tag }}"
+          generate_release_notes: true
+          files: |
+            dist/agy-paw-pace-${{ steps.meta.outputs.tag }}.zip
+            dist/agy-paw-pace-${{ steps.meta.outputs.tag }}.zip.sha256

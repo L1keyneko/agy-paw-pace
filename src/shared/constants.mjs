@@ -145,7 +145,7 @@ export const DEFAULT_CONFIG = Object.freeze({
     lines: DEFAULT_BUBBLE_LINES,
   },
   updater: {
-    repo: '',
+    repo: 'L1keyneko/agy-paw-pace',
     autoCheckOnStartup: true,
   },
 });

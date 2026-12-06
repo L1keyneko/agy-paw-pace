@@ -2484,7 +2484,8 @@
 
       const cfg = (latestState && latestState.config) || {};
       const ver = (latestState && latestState.version) || '0.1.0';
-      refs.verBadge.textContent = `v${ver}`;
+      const displayVer = String(ver).startsWith('v') ? String(ver) : `v${ver}`;
+      refs.verBadge.textContent = displayVer;
 
       refs.enabledToggle.setChecked(cfg.enabled !== false);
 
@@ -2558,7 +2559,7 @@
       refs.endOtBtn.disabled = !otActive;
 
       const upd = cfg.updater || {};
-      refs.autoUpdateDescEl.textContent = `在启动时进行更新静默检查，当前版本 v${ver}。`;
+      refs.autoUpdateDescEl.textContent = `在启动时进行更新静默检查，当前版本 ${displayVer}。`;
       refs.autoCheckToggle.setChecked(upd.autoCheckOnStartup !== false);
       if (!isNodeFocused(refs.repoInp)) refs.repoInp.value = String(upd.repo || '');
 
