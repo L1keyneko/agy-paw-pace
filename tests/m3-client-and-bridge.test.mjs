@@ -519,23 +519,30 @@ test('bundled client handles mount, hover/double-click, strike 4-click, check-in
   assert.equal(api.getDiagnostics().pctVisible, false, '反向余量左侧空间不足时应隐藏实际余量百分比');
   api.updateState(initialState);
 
-  // 正常态右键向下拖拽触发弹射彩蛋，拦截右键菜单且不触发刷新
+  // 弹射彩蛋：正常态左键向下拖拽触发弹射
   const beforeSlingshotRefresh = bridgeEvents.filter((e) => e.type === 'request_refresh').length;
   let contextMenuBlocked = false;
-  petHit.dispatchEvent({ type: 'pointerdown', button: 2, clientX: 200, clientY: 380, pointerId: 11 });
-  petHit.dispatchEvent({ type: 'pointermove', clientX: 200, clientY: 394, pointerId: 11 });
-  assert.equal(petHit.getAttribute('data-slingshot'), '1');
   petHit.dispatchEvent({
     type: 'contextmenu',
     preventDefault() {
       contextMenuBlocked = true;
     },
   });
-  assert.equal(contextMenuBlocked, true);
-  petHit.dispatchEvent({ type: 'pointerup', button: 2, clientX: 200, clientY: 394, pointerId: 11 });
-  await new Promise((r) => setTimeout(r, 120));
-  assert.ok(api.getDiagnostics().petY < -20);
-  await new Promise((r) => setTimeout(r, 760));
+  assert.equal(contextMenuBlocked, false, '应已释放右键菜单');
+
+  petHit.dispatchEvent({ type: 'pointerdown', button: 0, clientX: 200, clientY: 380, pointerId: 11 });
+  // 拉超输入框高度（fake DOM 中 anchor 高度 80px）但不松手：应保持蓄力下沉而不发射
+  petHit.dispatchEvent({ type: 'pointermove', clientX: 200, clientY: 500, pointerId: 11 });
+  assert.equal(petHit.getAttribute('data-slingshot'), '1');
+  assert.ok(api.getDiagnostics().petY >= -20, '未松开左键前不应弹起发射');
+  // 松开左键后按满蓄力（15 * petSize）向上弹起，落地后进行多段弹跳缓冲再落稳
+  petHit.dispatchEvent({ type: 'pointerup', button: 0, clientX: 200, clientY: 500, pointerId: 11 });
+  await new Promise((r) => setTimeout(r, 360));
+  assert.ok(api.getDiagnostics().petY < -180, `满蓄力弹起高度应显著高于旧上限，实际 petY=${api.getDiagnostics().petY}`);
+  // 主落回（~1280ms）后应仍在弹跳缓冲中（data-slingshot === '1'）
+  await new Promise((r) => setTimeout(r, 1220));
+  assert.equal(petHit.getAttribute('data-slingshot'), '1', '高空落地后应进入弹跳缓冲段');
+  await new Promise((r) => setTimeout(r, 1450));
   assert.equal(petHit.getAttribute('data-slingshot'), '0');
   assert.equal(bridgeEvents.filter((e) => e.type === 'request_refresh').length, beforeSlingshotRefresh);
 
@@ -883,9 +890,10 @@ test('bundled client triggers extended interactive and status bubbles with pawCo
     pawTickEl.dispatchEvent({ type: 'click' });
     assert.equal(api.getDiagnostics().bubbleText, '保持不被覆盖');
 
-    // 2) slingshotLaunch：右键向下拖拽弹射触发彩蛋气泡
-    petHit.dispatchEvent({ type: 'pointerdown', button: 2, clientX: 250, clientY: 380, pointerId: 12 });
+    // 2) slingshotLaunch：左键向下拖拽蓄力并松开触发彩蛋气泡
+    petHit.dispatchEvent({ type: 'pointerdown', button: 0, clientX: 250, clientY: 380, pointerId: 12 });
     petHit.dispatchEvent({ type: 'pointermove', clientX: 250, clientY: 420, pointerId: 12 });
+    petHit.dispatchEvent({ type: 'pointerup', button: 0, clientX: 250, clientY: 420, pointerId: 12 });
     assert.ok(
       [
         '怎、怎么发现猫猫有膝盖的？',

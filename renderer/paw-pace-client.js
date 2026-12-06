@@ -10,6 +10,9 @@
   const BINDING_NAME = boot.bindingName || '__agyPawPaceBridge';
   const LONG_PRESS_REFRESH_MS = 1000;
   const SLINGSHOT_PULL_RATIO = 0.75;
+  const SLINGSHOT_DRAG_START_PX = 8;
+  const SLINGSHOT_LAUNCH_MIN_PULL_PX = 10;
+  const SLINGSHOT_MAX_LAUNCH_RATIO = 15;
   const LONG_PRESS_VISUAL_DELAY_MS = 180;
   const LONG_PRESS_MOVE_TOLERANCE_PX = 8;
   const DEFAULT_BAR_INSET_PX = 12;
@@ -145,7 +148,6 @@
   let dragState = null;
   let longPressState = null;
   let slingshotState = null;
-  let suppressContextMenuUntilMs = 0;
   let transitionAnim = null;
   let petVerticalAnim = null;
   let petGroundedY = COMPACT_PET_Y;
@@ -1435,7 +1437,6 @@
     if (anim.type === 'slingshot') {
       const s1 = anim.riseMs;
       const s2 = s1 + anim.fallMs;
-      const s3 = s2 + anim.settleMs;
       if (elapsed < s1) {
         const u = elapsed / anim.riseMs;
         const p = 1 - Math.pow(1 - u, 2.2);
@@ -1454,13 +1455,54 @@
           scaleY: 1 + 0.08 * p,
         };
       }
-      if (elapsed < s3) {
-        const u = (elapsed - s2) / anim.settleMs;
+
+      // 落地弹跳缓冲段（起跳高度 > 2 * petSize 时按高度衰减弹跳 1~3 次）
+      let cursor = s2;
+      const bounces = Array.isArray(anim.bounces) ? anim.bounces : [];
+      for (let i = 0; i < bounces.length; i++) {
+        const b = bounces[i];
+        const tSquashEnd = cursor + b.squashMs;
+        if (elapsed < tSquashEnd) {
+          const u = (elapsed - cursor) / b.squashMs;
+          const s = Math.sin(u * Math.PI);
+          return {
+            y: anim.toY,
+            scaleX: 1 + b.squashAmp * s,
+            scaleY: 1 - b.squashAmp * 1.15 * s,
+          };
+        }
+        const tRiseEnd = tSquashEnd + b.riseMs;
+        if (elapsed < tRiseEnd) {
+          const u = (elapsed - tSquashEnd) / b.riseMs;
+          const p = 1 - Math.pow(1 - u, 2);
+          return {
+            y: anim.toY - b.heightPx * p,
+            scaleX: 1 - 0.07 * (1 - p),
+            scaleY: 1 + 0.09 * (1 - p),
+          };
+        }
+        const tFallEnd = tRiseEnd + b.fallMs;
+        if (elapsed < tFallEnd) {
+          const u = (elapsed - tRiseEnd) / b.fallMs;
+          const p = u * u;
+          return {
+            y: anim.toY - b.heightPx * (1 - p),
+            scaleX: 1 - 0.04 * p,
+            scaleY: 1 + 0.05 * p,
+          };
+        }
+        cursor = tFallEnd;
+      }
+
+      const sEnd = cursor + anim.settleMs;
+      if (elapsed < sEnd) {
+        const u = (elapsed - cursor) / anim.settleMs;
         const p = 1 - Math.pow(1 - u, 2);
+        const amp = bounces.length > 0 ? 0.08 : 0.16;
         return {
           y: anim.toY,
-          scaleX: 1.16 - 0.16 * p,
-          scaleY: 0.82 + 0.18 * p,
+          scaleX: 1 + amp * (1 - p),
+          scaleY: 1 - amp * 1.12 * (1 - p),
         };
       }
 
@@ -2040,7 +2082,8 @@
       const pos = getPetTargetPosition({ pace, activeBar: effectiveBar, checkInEvent: activeCheckIn });
       petX = pos.x;
       const charge = slingshotState.charge || 0;
-      petY = petGroundedY + (slingshotState.pullPx || 0) * 0.45;
+      const visualSinkPx = getPetSizePx() * SLINGSHOT_PULL_RATIO * 0.45 * charge;
+      petY = petGroundedY + visualSinkPx;
       petCanvasEl.style.transform = `scale(${(1 + 0.24 * charge).toFixed(3)}, ${(1 - 0.34 * charge).toFixed(3)})`;
     } else if (transitionAnim && transitionAnim.active) {
       const elapsed = nowMs - transitionAnim.startMs;
@@ -2292,14 +2335,50 @@
     }
   }
 
+  function getSlingshotMaxPullPx() {
+    try {
+      if (hostAnchorEl && typeof hostAnchorEl.getBoundingClientRect === 'function') {
+        const rect = hostAnchorEl.getBoundingClientRect();
+        if (rect && Number.isFinite(rect.height) && rect.height > 20) {
+          return Math.round(rect.height);
+        }
+      }
+    } catch {}
+    return Math.max(48, Math.round(getPetSizePx() * 2.5));
+  }
+
+  function buildSlingshotBounces(launchHeightPx, petSize) {
+    const ratio = petSize > 0 ? launchHeightPx / petSize : 0;
+    if (ratio <= 2) return [];
+    const bounceCount = ratio > 11 ? 3 : ratio > 6 ? 2 : 1;
+    const firstFactor = bounceCount === 3 ? 0.2 : bounceCount === 2 ? 0.22 : 0.24;
+    let h = Math.max(petSize * 0.48, Math.min(petSize * 3.1, launchHeightPx * firstFactor));
+    const bounces = [];
+    for (let i = 0; i < bounceCount; i++) {
+      const hRatio = Math.max(0.25, h / petSize);
+      const intensity = Math.min(1, hRatio / 2.5);
+      bounces.push({
+        heightPx: h,
+        squashMs: Math.round(28 + 14 * intensity),
+        riseMs: Math.round(62 + 62 * Math.sqrt(hRatio)),
+        fallMs: Math.round(58 + 58 * Math.sqrt(hRatio)),
+        squashAmp: 0.05 + 0.06 * intensity,
+      });
+      h *= 0.36;
+    }
+    return bounces;
+  }
+
   function launchSlingshot(charge, fromY) {
-    const safeCharge = Math.min(1, Math.max(0.25, Number(charge) || 0.5));
+    const safeCharge = Math.min(1, Math.max(0.08, Number(charge) || 0.2));
     const petSize = getPetSizePx();
-    const launchHeightPx = petSize * (0.9 + 1.1 * safeCharge);
+    const launchHeightPx = petSize * (0.9 + (SLINGSHOT_MAX_LAUNCH_RATIO - 0.9) * safeCharge);
     const targetY = expanded ? EXPANDED_PET_Y : COMPACT_PET_Y;
+    const sqrtCharge = Math.sqrt(safeCharge);
+    const bounces = buildSlingshotBounces(launchHeightPx, petSize);
 
     slingshotState = null;
-    suppressContextMenuUntilMs = Date.now() + 500;
+    suppressClickUntilMs = Date.now() + 300;
     clearTimeout(clickDebounceTimer);
     clickDebounceTimer = 0;
 
@@ -2310,8 +2389,9 @@
       fromY: Number.isFinite(fromY) ? fromY : targetY,
       peakY: targetY - launchHeightPx,
       toY: targetY,
-      riseMs: Math.round(240 + 120 * safeCharge),
-      fallMs: Math.round(220 + 110 * safeCharge),
+      riseMs: Math.round(240 + 420 * sqrtCharge),
+      fallMs: Math.round(220 + 400 * sqrtCharge),
+      bounces,
       settleMs: 110,
       petSize,
     };
@@ -2505,33 +2585,6 @@
 
   petHitEl.addEventListener('pointerdown', (evt) => {
     if (evt && evt.target && bubbleEl.contains && bubbleEl.contains(evt.target)) return;
-
-    // 右键按下：正常态向下拖拽触发弹射彩蛋
-    if (evt && evt.button === 2) {
-      if (!isNormalSlingshotEligible() || dragState) return;
-      evt.preventDefault?.();
-      if (!expanded) {
-        clearTimeout(hoverExpandTimer);
-        hoverExpandTimer = 0;
-        hoverCancelledUntilLeave = true;
-      }
-      cancelLongPress();
-      cancelSlingshot();
-      suppressContextMenuUntilMs = Date.now() + 800;
-      slingshotState = {
-        pointerId: evt.pointerId,
-        startX: Number(evt.clientX || 0),
-        startY: Number(evt.clientY || 0),
-        active: false,
-        pullPx: 0,
-        charge: 0,
-      };
-      try {
-        petHitEl.setPointerCapture && evt.pointerId !== undefined && petHitEl.setPointerCapture(evt.pointerId);
-      } catch {}
-      return;
-    }
-
     if (evt && evt.button !== undefined && evt.button !== 0) return;
 
     // 点击/按下桌宠时中断未展开的悬停展开计时，不展开详情
@@ -2563,21 +2616,35 @@
       return;
     }
 
-    // 非打卡态左键：启动静止长按 1s 刷新计时
+    // 非打卡态左键触发：长按 1s 刷新；正常态向下拖拽 >= 8px 进入弹射彩蛋蓄力
     cancelLongPress();
+    cancelSlingshot();
+    const startX = Number((evt && evt.clientX) || 0);
+    const startY = Number((evt && evt.clientY) || 0);
     longPressState = {
       pointerId: evt && evt.pointerId,
-      startX: Number((evt && evt.clientX) || 0),
-      startY: Number((evt && evt.clientY) || 0),
+      startX,
+      startY,
       startMs: Date.now(),
       triggered: false,
     };
+    if (isNormalSlingshotEligible()) {
+      slingshotState = {
+        pointerId: evt && evt.pointerId,
+        startX,
+        startY,
+        active: false,
+        pullPx: 0,
+        charge: 0,
+      };
+    }
     longPressVisualTimer = setTimeout(() => {
-      if (longPressState && !longPressState.triggered && !dragState) {
+      if (longPressState && !longPressState.triggered && !dragState && !(slingshotState && slingshotState.active)) {
         petHitEl.setAttribute('data-longpress', '1');
       }
     }, LONG_PRESS_VISUAL_DELAY_MS);
     longPressTimer = setTimeout(() => {
+      if (slingshotState && slingshotState.active) return;
       triggerLongPressRefresh();
     }, LONG_PRESS_REFRESH_MS);
   });
@@ -2588,27 +2655,34 @@
       cancelSlingshot();
       return false;
     }
+    const dx = Number((evt && evt.clientX) || 0) - slingshotState.startX;
     const dy = Number((evt && evt.clientY) || 0) - slingshotState.startY;
-    if (!slingshotState.active && dy <= 3) return false;
 
     if (!slingshotState.active) {
-      slingshotState.active = true;
-      clearPetVerticalMotion();
-      petHitEl.setAttribute('data-jumping', '1');
-      petHitEl.setAttribute('data-slingshot', '1');
+      if (dy >= SLINGSHOT_DRAG_START_PX && dy > Math.abs(dx) * 1.2) {
+        cancelLongPress();
+        slingshotState.active = true;
+        clearPetVerticalMotion();
+        petHitEl.setAttribute('data-jumping', '1');
+        petHitEl.setAttribute('data-slingshot', '1');
+        try {
+          petHitEl.setPointerCapture &&
+            slingshotState.pointerId !== undefined &&
+            petHitEl.setPointerCapture(slingshotState.pointerId);
+        } catch {}
+      } else {
+        if (Math.hypot(dx, dy) > LONG_PRESS_MOVE_TOLERANCE_PX) {
+          cancelLongPress();
+          cancelSlingshot();
+        }
+        return false;
+      }
     }
 
-    suppressContextMenuUntilMs = Date.now() + 800;
-    const maxPullPx = Math.max(14, Math.round(getPetSizePx() * SLINGSHOT_PULL_RATIO));
+    const maxPullPx = getSlingshotMaxPullPx();
     const clampedPull = Math.max(0, Math.min(maxPullPx, dy));
     slingshotState.pullPx = clampedPull;
-    slingshotState.charge = clampedPull / maxPullPx;
-
-    if (dy >= maxPullPx) {
-      const currentY = petGroundedY + clampedPull * 0.45;
-      launchSlingshot(1, currentY);
-      return true;
-    }
+    slingshotState.charge = maxPullPx > 0 ? clampedPull / maxPullPx : 0;
     updateView();
     return true;
   }
@@ -2616,29 +2690,19 @@
   function finishSlingshot() {
     if (!slingshotState) return false;
     const st = slingshotState;
-    suppressContextMenuUntilMs = Date.now() + 400;
-    if (st.active && st.pullPx >= 6) {
-      const currentY = petGroundedY + st.pullPx * 0.45;
+    if (!st.active) {
+      slingshotState = null;
+      return false;
+    }
+    suppressClickUntilMs = Date.now() + 300;
+    if (st.pullPx >= SLINGSHOT_LAUNCH_MIN_PULL_PX) {
+      const currentY = petGroundedY + getPetSizePx() * SLINGSHOT_PULL_RATIO * 0.45 * st.charge;
       launchSlingshot(st.charge, currentY);
       return true;
     }
     cancelSlingshot();
     return true;
   }
-
-  function onPetContextMenu(evt) {
-    if (slingshotState || Date.now() < suppressContextMenuUntilMs || isNormalSlingshotEligible()) {
-      evt && evt.preventDefault?.();
-    }
-  }
-
-  function onDocumentContextMenu(evt) {
-    if (slingshotState || Date.now() < suppressContextMenuUntilMs) {
-      evt && evt.preventDefault?.();
-    }
-  }
-
-  petHitEl.addEventListener('contextmenu', onPetContextMenu);
 
   petHitEl.addEventListener('pointermove', (evt) => {
     if (dragState) {
@@ -2741,8 +2805,11 @@
       return;
     }
     if (slingshotState) {
-      finishSlingshot();
-      return;
+      const handled = finishSlingshot();
+      if (handled) {
+        cancelLongPress();
+        return;
+      }
     }
     cancelLongPress({ keepSuppress: true });
   });
@@ -3057,7 +3124,6 @@
     document.addEventListener('pointermove', onDocumentPointerMove, { passive: true });
     document.addEventListener('pointerup', onDocumentPointerUp);
     document.addEventListener('pointercancel', onDocumentPointerUp);
-    document.addEventListener('contextmenu', onDocumentContextMenu, true);
     document.addEventListener('pointerleave', onDocumentPointerLeave);
     document.addEventListener('keydown', onDocumentKeyDown, true);
 
@@ -3203,7 +3269,6 @@
       document.removeEventListener('pointermove', onDocumentPointerMove);
       document.removeEventListener('pointerup', onDocumentPointerUp);
       document.removeEventListener('pointercancel', onDocumentPointerUp);
-      document.removeEventListener('contextmenu', onDocumentContextMenu, true);
       document.removeEventListener('pointerleave', onDocumentPointerLeave);
       document.removeEventListener('keydown', onDocumentKeyDown, true);
     } catch {}

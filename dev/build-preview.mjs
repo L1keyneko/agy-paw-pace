@@ -326,7 +326,7 @@ export function buildPreviewHtml({ pluginRoot = resolveDefaultPluginRoot() } = {
 
   <div class="chat-box-wrap">
     <div data-testid="agent-input-box">
-      <div class="fake-editor" contenteditable="true">悬停猫娘/猫爪/细进度条 0.5s 展开详情；单击猫爪看配速百分比，连点猫爪放彩蛋；右键向下拖拽猫娘弹射，长按 1s 刷新，双击切换 5h/周~</div>
+      <div class="fake-editor" contenteditable="true">悬停猫娘/猫爪/细进度条 0.5s 展开详情；单击猫爪看配速百分比，连点猫爪放彩蛋；左键向下拖拽猫娘蓄力松手弹射，长按 1s 刷新，双击切换 5h/周~</div>
       <div class="fake-toolbar">
         <button id="btn-model-chip" type="button">Gemini 4 Neon</button>
         <button id="btn-expand-now" type="button">强制展开/收起</button>
