@@ -86,6 +86,7 @@ jobs:
               cp -R "$d" "$PKG_DIR/"
             fi
           done
+          rm -rf "$PKG_DIR/assets/screenshots"
 
           ZIP_NAME="agy-paw-pace-${TAG}.zip"
           (cd "$STAGE_DIR" && zip -rq "$GITHUB_WORKSPACE/dist/$ZIP_NAME" agy-paw-pace)

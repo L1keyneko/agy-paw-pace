@@ -27,6 +27,7 @@
     "README.md",
     "LICENSE",
     "assets/",
+    "!assets/screenshots/",
     "sidecars/",
     "src/",
     "renderer/",

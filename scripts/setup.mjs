@@ -12,6 +12,12 @@ import {
 
 const CODE_FILES = ['plugin.json', 'package.json', 'README.md'];
 const CODE_DIRS = ['assets', 'sidecars', 'src', 'renderer'];
+const EXCLUDED_REL_PREFIXES = ['assets/screenshots/'];
+
+function isExcludedRelPath(relPath) {
+  const norm = String(relPath || '').replace(/\\/g, '/');
+  return EXCLUDED_REL_PREFIXES.some((prefix) => norm === prefix.slice(0, -1) || norm.startsWith(prefix));
+}
 
 function resolveDefaultSourceDir() {
   const here = path.dirname(fileURLToPath(import.meta.url));
@@ -126,7 +132,7 @@ export function runSetup({
   for (const dir of CODE_DIRS) {
     const srcSub = path.join(srcRoot, dir);
     const dstSub = path.join(dstRoot, dir);
-    const files = collectFilesRecursive(srcSub, dir);
+    const files = collectFilesRecursive(srcSub, dir).filter((rel) => !isExcludedRelPath(rel));
     for (const rel of files) {
       expectedRelFiles.add(rel);
       copied.push(rel);

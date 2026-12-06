@@ -8,6 +8,12 @@ import { redactSecretText } from '../shared/fs-safe.mjs';
 
 export const CODE_FILES = Object.freeze(['plugin.json', 'package.json', 'README.md']);
 export const CODE_DIRS = Object.freeze(['assets', 'sidecars', 'src', 'renderer']);
+const EXCLUDED_REL_PREFIXES = Object.freeze(['assets/screenshots/']);
+
+function isExcludedRelPath(relPath) {
+  const norm = String(relPath || '').replace(/\\/g, '/');
+  return EXCLUDED_REL_PREFIXES.some((prefix) => norm === prefix.slice(0, -1) || norm.startsWith(prefix));
+}
 
 export const ALLOWED_DOWNLOAD_HOSTS = Object.freeze(
   new Set([
@@ -235,7 +241,7 @@ export function syncStagingToPluginRoot({ stagingDir, pluginRoot } = {}) {
   for (const dir of CODE_DIRS) {
     const srcSub = path.join(srcRoot, dir);
     const dstSub = path.join(dstRoot, dir);
-    for (const rel of collectFilesRecursive(srcSub, dir)) {
+    for (const rel of collectFilesRecursive(srcSub, dir).filter((p) => !isExcludedRelPath(p))) {
       expected.add(rel);
       const srcFile = path.join(srcRoot, ...rel.split('/'));
       const dstFile = path.join(dstRoot, ...rel.split('/'));
