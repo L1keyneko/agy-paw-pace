@@ -249,8 +249,9 @@ export function buildPreviewHtml({ pluginRoot = resolveDefaultPluginRoot() } = {
             <option value="follow_theme" selected>跟随主题</option>
             <option value="cat_eyes">猫猫瞳色</option>
             <option value="neon_sunset">Neon Sunset</option>
-            <option value="sunflower">Sunflower</option>
+            <option value="fire_and_ice">Fire&amp;Ice</option>
             <option value="aurora">Aurora</option>
+            <option value="quiet_morning">Quiet Morning</option>
           </select>
         </label>
         <label>宿主主色 <input id="inp-color" type="color" value="#5E72E4" /></label>

@@ -82,10 +82,10 @@ test('on_pace adapts to paceMarkerColor and extractDominantColorFromPixels finds
 });
 
 test('MD3 harmonize subtly adapts semantic pill colors to theme seed without losing identity', () => {
-  const sunflowerDark = buildMd3PillPalette({
-    seedColor: COLOR_SCHEMES.sunflower.track,
-    surplusColor: COLOR_SCHEMES.sunflower.surplus,
-    overspendColor: COLOR_SCHEMES.sunflower.overspend,
+  const neonSunsetDark = buildMd3PillPalette({
+    seedColor: COLOR_SCHEMES.neon_sunset.track,
+    surplusColor: COLOR_SCHEMES.neon_sunset.surplus,
+    overspendColor: COLOR_SCHEMES.neon_sunset.overspend,
     themeMode: 'dark',
   });
   const auroraDark = buildMd3PillPalette({
@@ -96,9 +96,9 @@ test('MD3 harmonize subtly adapts semantic pill colors to theme seed without los
   });
 
   // 不同主题下同一语义色应发生 MD3 Harmonize 微调
-  assert.notEqual(sunflowerDark.overtime.fg, auroraDark.overtime.fg);
-  assert.notEqual(sunflowerDark.checkin.fg, auroraDark.checkin.fg);
-  assert.notEqual(sunflowerDark.unlimited.fg, auroraDark.unlimited.fg);
+  assert.notEqual(neonSunsetDark.overtime.fg, auroraDark.overtime.fg);
+  assert.notEqual(neonSunsetDark.checkin.fg, auroraDark.checkin.fg);
+  assert.notEqual(neonSunsetDark.unlimited.fg, auroraDark.unlimited.fg);
 
   // harmonizeHue 双向偏移均受 maxShiftDeg 约束
   assert.equal(harmonizeHue(20, 120, 0.5, 15), 35);

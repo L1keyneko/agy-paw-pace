@@ -32,11 +32,20 @@
   const CHECK_SVG = `<svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M3 7.5L5.8 10.3L11.2 4.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
   const COLOR_SCHEME_OPTIONS = Object.freeze([
-    { value: 'follow_theme', label: '跟随主题' },
-    { value: 'cat_eyes', label: '猫猫瞳色' },
-    { value: 'neon_sunset', label: 'Neon Sunset' },
-    { value: 'sunflower', label: 'Sunflower' },
-    { value: 'aurora', label: 'Aurora' },
+    {
+      value: 'follow_theme',
+      label: '跟随主题',
+      swatches: [
+        'var(--pp-follow-track, #3B82F6)',
+        'color-mix(in srgb, var(--pp-follow-track, #3B82F6) 74%, #FFFFFF)',
+        '#D3D3D3',
+      ],
+    },
+    { value: 'cat_eyes', label: '猫猫瞳色', swatches: ['#5E72E4', '#FF629F', '#FEDB3D'] },
+    { value: 'neon_sunset', label: 'Neon Sunset', swatches: ['#FF0055', '#8800FF', '#FF5500'] },
+    { value: 'fire_and_ice', label: 'Fire&Ice', swatches: ['#F0F8FF', '#00BFFF', '#FF4500'] },
+    { value: 'aurora', label: 'Aurora', swatches: ['#2B32B2', '#1488CC', '#7CFFC4'] },
+    { value: 'quiet_morning', label: 'Quiet Morning', swatches: ['#5A5A6E', '#A4A4BF', '#828296'] },
   ]);
 
   const SPEED_OPTIONS = Object.freeze([
@@ -889,6 +898,37 @@
   background: var(--pp-input-hover);
 }
 
+.pp-dd-trigger-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pp-dd-opt-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.pp-dd-swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.pp-dd-swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  display: inline-block;
+  flex-shrink: 0;
+  box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.28);
+}
+
 .pp-dd-caret {
   display: inline-flex;
   align-items: center;
@@ -1455,6 +1495,18 @@
       }
     }
 
+    function makeSwatchGroup(swatches) {
+      if (!Array.isArray(swatches) || swatches.length === 0) return null;
+      const box = makeEl('span', 'pp-dd-swatches');
+      box.setAttribute('aria-hidden', 'true');
+      for (const color of swatches) {
+        const sq = makeEl('span', 'pp-dd-swatch');
+        sq.style.background = color;
+        box.appendChild(sq);
+      }
+      return box;
+    }
+
     function makeDropdown(options, onChange) {
       const wrap = makeEl('div', 'pp-dd');
       wrap.setAttribute('data-open', '0');
@@ -1463,10 +1515,16 @@
       trigger.type = 'button';
       trigger.setAttribute('role', 'combobox');
       trigger.setAttribute('aria-expanded', 'false');
+      const triggerMain = makeEl('span', 'pp-dd-trigger-main');
       const labelSpan = makeEl('span', 'pp-dd-label', (options[0] && options[0].label) || '');
+      const triggerSwatches = makeEl('span', 'pp-dd-swatches');
+      triggerSwatches.setAttribute('aria-hidden', 'true');
+      triggerSwatches.hidden = true;
+      triggerMain.appendChild(labelSpan);
+      triggerMain.appendChild(triggerSwatches);
       const caretSpan = makeEl('span', 'pp-dd-caret');
       caretSpan.innerHTML = CHEVRON_DOWN_SVG;
-      trigger.appendChild(labelSpan);
+      trigger.appendChild(triggerMain);
       trigger.appendChild(caretSpan);
 
       const menu = makeEl('div', 'pp-dd-menu');
@@ -1485,14 +1543,27 @@
 
       const setValue = (val) => {
         currentVal = String(val);
-        let matchedLabel = '';
+        let matchedItem = null;
         for (const item of optBtns) {
           const sel = item.val === currentVal;
           item.btn.setAttribute('data-selected', sel ? '1' : '0');
           item.btn.setAttribute('aria-selected', sel ? 'true' : 'false');
-          if (sel) matchedLabel = item.label;
+          if (sel) matchedItem = item;
         }
-        if (matchedLabel) labelSpan.textContent = matchedLabel;
+        if (matchedItem) {
+          labelSpan.textContent = matchedItem.label;
+          triggerSwatches.textContent = '';
+          if (Array.isArray(matchedItem.swatches) && matchedItem.swatches.length > 0) {
+            for (const color of matchedItem.swatches) {
+              const sq = makeEl('span', 'pp-dd-swatch');
+              sq.style.background = color;
+              triggerSwatches.appendChild(sq);
+            }
+            triggerSwatches.hidden = false;
+          } else {
+            triggerSwatches.hidden = true;
+          }
+        }
       };
 
       for (const opt of options) {
@@ -1502,7 +1573,11 @@
         btn.setAttribute('role', 'option');
         btn.setAttribute('data-val', valStr);
         btn.setAttribute('data-selected', '0');
-        btn.appendChild(makeEl('span', '', opt.label));
+        const main = makeEl('span', 'pp-dd-opt-main');
+        main.appendChild(makeEl('span', '', opt.label));
+        const swatchGroup = makeSwatchGroup(opt.swatches);
+        if (swatchGroup) main.appendChild(swatchGroup);
+        btn.appendChild(main);
         const chk = makeEl('span', 'pp-dd-check');
         chk.innerHTML = CHECK_SVG;
         btn.appendChild(chk);
@@ -1513,7 +1588,7 @@
           onChange(valStr);
         });
         menu.appendChild(btn);
-        optBtns.push({ val: valStr, label: opt.label, btn });
+        optBtns.push({ val: valStr, label: opt.label, swatches: opt.swatches || null, btn });
       }
 
       trigger.addEventListener('click', (e) => {
@@ -1700,10 +1775,10 @@
 
         {
           const r = makeRow('配色方案', '更改跑道的主题颜色配置。');
-          refs.colorSchemeSeg = makeSeg(COLOR_SCHEME_OPTIONS, (v) =>
+          refs.colorSchemeDd = makeDropdown(COLOR_SCHEME_OPTIONS, (v) =>
             sendPatch({ theme: { colorScheme: v } })
           );
-          r.ctrl.appendChild(refs.colorSchemeSeg.wrap);
+          r.ctrl.appendChild(refs.colorSchemeDd.wrap);
           card.appendChild(r.row);
         }
 
@@ -2405,6 +2480,7 @@
 
       pageEl.setAttribute('data-theme', latestTheme);
       if (navGroupEl) navGroupEl.setAttribute('data-theme', latestTheme);
+      pageEl.style.setProperty('--pp-follow-track', latestTheme === 'light' ? '#2563EB' : '#3B82F6');
 
       const cfg = (latestState && latestState.config) || {};
       const ver = (latestState && latestState.version) || '0.1.0';
@@ -2414,7 +2490,7 @@
 
       const th = cfg.theme || {};
       const scheme = th.colorScheme || 'follow_theme';
-      refs.colorSchemeSeg.setActive(scheme);
+      refs.colorSchemeDd.setValue(scheme);
       const pillMode =
         cfg.statusPillMode === 'off' || cfg.statusPillMode === 'compact' || cfg.statusPillMode === 'full'
           ? cfg.statusPillMode

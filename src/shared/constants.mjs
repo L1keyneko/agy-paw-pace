@@ -87,12 +87,12 @@ export const COLOR_SCHEMES = Object.freeze({
     surplus: '#8800FF',
     overspend: '#FF5500',
   }),
-  sunflower: Object.freeze({
-    id: 'sunflower',
-    label: 'Sunflower',
-    track: '#FFC512',
-    surplus: '#FFB700',
-    overspend: '#FBE8A8',
+  fire_and_ice: Object.freeze({
+    id: 'fire_and_ice',
+    label: 'Fire&Ice',
+    track: '#F0F8FF',
+    surplus: '#00BFFF',
+    overspend: '#FF4500',
   }),
   aurora: Object.freeze({
     id: 'aurora',
@@ -100,6 +100,13 @@ export const COLOR_SCHEMES = Object.freeze({
     track: '#2B32B2',
     surplus: '#1488CC',
     overspend: '#7CFFC4',
+  }),
+  quiet_morning: Object.freeze({
+    id: 'quiet_morning',
+    label: 'Quiet Morning',
+    track: '#5A5A6E',
+    surplus: '#A4A4BF',
+    overspend: '#828296',
   }),
 });
 

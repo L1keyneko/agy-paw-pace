@@ -1147,8 +1147,9 @@
   const COLOR_SCHEME_PALETTES = Object.freeze({
     cat_eyes: { track: '#5E72E4', surplus: '#FF629F', overspend: '#FEDB3D' },
     neon_sunset: { track: '#FF0055', surplus: '#8800FF', overspend: '#FF5500' },
-    sunflower: { track: '#FFC512', surplus: '#FFB700', overspend: '#FBE8A8' },
+    fire_and_ice: { track: '#F0F8FF', surplus: '#00BFFF', overspend: '#FF4500' },
     aurora: { track: '#2B32B2', surplus: '#1488CC', overspend: '#7CFFC4' },
+    quiet_morning: { track: '#5A5A6E', surplus: '#A4A4BF', overspend: '#828296' },
   });
 
   function detectHostAccentColor(themeMode) {
