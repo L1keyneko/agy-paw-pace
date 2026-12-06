@@ -29,7 +29,10 @@
   --pp-cap-stripe: rgba(100, 116, 139, 0.34);
   --pp-cap-bg: rgba(51, 65, 85, 0.35);
   --pp-pill-bg: rgba(148, 163, 184, 0.20);
-  --pp-bubble-bg: rgba(15, 23, 42, 0.94);
+  --pp-bubble-bg: #161E2E;
+  --pp-bubble-ink: #E2E8F0;
+  --pp-bubble-text: #F8FAFC;
+  --pp-bubble-shadow-color: #29B6F6;
   --pp-bubble-border: rgba(148, 163, 184, 0.34);
   --pp-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
   position: relative;
@@ -52,7 +55,10 @@
   --pp-cap-stripe: rgba(100, 116, 139, 0.26);
   --pp-cap-bg: rgba(148, 163, 184, 0.22);
   --pp-pill-bg: rgba(15, 23, 42, 0.09);
-  --pp-bubble-bg: rgba(255, 255, 255, 0.96);
+  --pp-bubble-bg: #FFFFFF;
+  --pp-bubble-ink: #111827;
+  --pp-bubble-text: #111827;
+  --pp-bubble-shadow-color: #1DA9F2;
   --pp-bubble-border: rgba(15, 23, 42, 0.16);
   --pp-shadow: 0 8px 22px rgba(15, 23, 42, 0.14);
 }
@@ -682,59 +688,157 @@
 }
 
 .pp-bubble {
+  --pp-bubble-shadow-active: var(--pp-bubble-shadow-color);
   position: absolute;
-  left: 50%;
-  bottom: calc(100% + 8px);
-  transform: translate(-50%, 6px) scale(0.95);
+  left: auto;
+  right: calc(50% - 30px);
+  bottom: calc(100% + 9px);
+  transform: translateY(6px) scale(0.94);
+  transform-origin: calc(100% - 30px) 100%;
   min-width: 96px;
-  max-width: 260px;
-  padding: 6px 10px;
-  border-radius: 10px;
-  border: 1px solid var(--pp-bubble-border);
-  background: var(--pp-bubble-bg);
-  color: var(--pp-text);
+  max-width: 264px;
+  padding: 6px 12px;
+  background: transparent;
+  color: var(--pp-bubble-text);
   font-size: 11.5px;
+  font-weight: 500;
   line-height: 1.45;
   white-space: pre-wrap;
   word-break: break-word;
-  box-shadow: var(--pp-shadow);
   opacity: 0;
   pointer-events: none;
   transition: opacity 160ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
   z-index: 12;
+  box-sizing: border-box;
+}
+
+.pp-bubble[data-align="left"] {
+  left: calc(50% - 30px);
+  right: auto;
+  transform-origin: 30px 100%;
 }
 
 .pp-bubble[data-open="1"] {
   opacity: 1;
-  transform: translate(-50%, 0) scale(1);
+  transform: translateY(0) scale(1);
   pointer-events: auto;
 }
 
-.pp-bubble[data-tone="strike"] {
-  border-color: rgba(244, 63, 94, 0.56);
-}
-
-.pp-bubble[data-tone="overtime"] {
-  border-color: rgba(249, 115, 22, 0.58);
-}
-
-.pp-bubble[data-tone="critical"] {
-  border-color: rgba(239, 68, 68, 0.62);
-}
-
-.pp-bubble[data-tone="checkin"] {
-  border-color: rgba(245, 158, 11, 0.65);
-}
-
-.pp-bubble::after {
-  content: "";
+/* 像素阶梯切角主体：右下硬投影层 + 2px 像素描边层 + 内底填充层 */
+.pp-bubble-shadow,
+.pp-bubble-outline {
   position: absolute;
-  left: var(--pp-arrow-left, 50%);
-  top: 100%;
-  transform: translateX(-50%);
-  border-width: 5px 5px 0 5px;
-  border-style: solid;
-  border-color: var(--pp-bubble-bg) transparent transparent transparent;
+  inset: 0;
+  pointer-events: none;
+  clip-path: polygon(
+    4px 0, calc(100% - 4px) 0,
+    calc(100% - 4px) 2px, calc(100% - 2px) 2px,
+    calc(100% - 2px) 4px, 100% 4px,
+    100% calc(100% - 4px), calc(100% - 2px) calc(100% - 4px),
+    calc(100% - 2px) calc(100% - 2px), calc(100% - 4px) calc(100% - 2px),
+    calc(100% - 4px) 100%, 4px 100%,
+    4px calc(100% - 2px), 2px calc(100% - 2px),
+    2px calc(100% - 4px), 0 calc(100% - 4px),
+    0 4px, 2px 4px,
+    2px 2px, 4px 2px
+  );
+}
+
+.pp-bubble-shadow {
+  background: var(--pp-bubble-shadow-active);
+  transform: translate(3px, 3px);
+  z-index: 0;
+}
+
+.pp-bubble-outline {
+  background: var(--pp-bubble-ink);
+  z-index: 1;
+}
+
+.pp-bubble-fill {
+  position: absolute;
+  inset: 2px;
+  background: var(--pp-bubble-bg);
+  pointer-events: none;
+  z-index: 2;
+  clip-path: polygon(
+    2px 0, calc(100% - 2px) 0,
+    calc(100% - 2px) 2px, 100% 2px,
+    100% calc(100% - 2px), calc(100% - 2px) calc(100% - 2px),
+    calc(100% - 2px) 100%, 2px 100%,
+    2px calc(100% - 2px), 0 calc(100% - 2px),
+    0 2px, 2px 2px
+  );
+}
+
+.pp-bubble-text {
+  position: relative;
+  z-index: 4;
+  display: block;
+}
+
+/* 气泡小尾巴（粗描边、偏移硬投影、尖角对准） */
+.pp-bubble-tail {
+  position: absolute;
+  top: calc(100% - 2px);
+  right: 16px;
+  width: 18px;
+  height: 10px;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.pp-bubble[data-align="left"] .pp-bubble-tail {
+  right: auto;
+  left: 16px;
+  transform: scaleX(-1);
+}
+
+.pp-bubble-tail-shadow {
+  fill: var(--pp-bubble-shadow-active);
+}
+
+.pp-bubble-tail-outline {
+  fill: var(--pp-bubble-ink);
+}
+
+.pp-bubble-tail-fill {
+  fill: var(--pp-bubble-bg);
+}
+
+/* 十字星星装饰 */
+.pp-bubble-sparkle {
+  position: absolute;
+  pointer-events: none;
+  z-index: 3;
+  fill: var(--pp-bubble-ink);
+  shape-rendering: crispEdges;
+}
+
+.pp-bubble-sparkle-tl {
+  left: -11px;
+  top: -7px;
+  width: 9px;
+  height: 9px;
+}
+
+.pp-bubble-sparkle-br {
+  right: -13px;
+  bottom: -11px;
+  width: 22px;
+  height: 14px;
+}
+
+.pp-bubble[data-align="left"] .pp-bubble-sparkle-br {
+  right: auto;
+  left: -13px;
+  transform: scaleX(-1);
+}
+
+.pp-bubble[data-align="left"] .pp-bubble-sparkle-tl {
+  left: auto;
+  right: -11px;
 }
 
 @keyframes pp-ta-char-in {

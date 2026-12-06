@@ -222,6 +222,9 @@ test('overlay-styles defines light/dark themes, stripes, star flow, cap, and pow
   assert.doesNotMatch(css, /\.pp-checkin-zone/);
   assert.match(css, /\.pp-tick-virtual\[data-checkin="1"\]/);
   assert.match(css, /@keyframes pp-paw-checkin-halo/);
+  assert.match(css, /\.pp-bubble-shadow/);
+  assert.match(css, /\.pp-bubble-tail/);
+  assert.match(css, /\.pp-bubble-sparkle-tl/);
   assert.match(css, /prefers-reduced-motion/);
   assert.match(css, /\[data-paused="1"\]/);
 });
@@ -803,5 +806,197 @@ test('daemon handleBridgeMessage completes sleep strike 4-click zero-jump overti
     assert.equal(daemon.getState(nowMs + 500).overtimeState.overtime.active, false);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('bundled client triggers extended interactive and status bubbles with pawConfetti 5s cooldown', async () => {
+  const { win, body, findByClass } = createFakeDomEnvironment();
+  const nowMs = Date.now();
+  const futureSleepDate = new Date(nowMs + 5 * 60_000);
+  const sleepStart = `${String(futureSleepDate.getHours()).padStart(2, '0')}:${String(futureSleepDate.getMinutes()).padStart(2, '0')}`;
+  const sleepEndDate = new Date(nowMs + 65 * 60_000);
+  const sleepEnd = `${String(sleepEndDate.getHours()).padStart(2, '0')}:${String(sleepEndDate.getMinutes()).padStart(2, '0')}`;
+
+  const initialState = {
+    activePoolId: 'gemini',
+    config: {
+      enabled: true,
+      defaultBar: '5h',
+      autoHideSec: 1,
+      hoverExpandSec: 0.02,
+      sleep: { enabled: false, start: sleepStart, end: sleepEnd },
+      overtimeExemptMode: 'from_activation',
+      barDirection: 'standard',
+      fiveHourMode: 'smart',
+      checkInEnabled: true,
+      lowQuotaThresholdPct: 10,
+      theme: { followHostTheme: true, accentColor: '#4F8BFF', opacity: 0.88 },
+      pet: { sizePx: 32, spritePath: '' },
+      bubble: { autoCloseSec: 6 },
+    },
+    calibration: { pools: { gemini: { isCalibrated: false, persistedK: null, samples: [] } } },
+    quota: {
+      poolsById: {
+        gemini: {
+          poolId: 'gemini',
+          label: 'Google Gemini',
+          fiveHour: { remainingPct: 60, resetMs: nowMs + 3_600_000, unactivated: false, disabled: false },
+          weekly: { remainingPct: 80, resetMs: nowMs + 5 * 86_400_000, disabled: false },
+        },
+        claude: {
+          poolId: 'claude',
+          label: 'Anthropic Claude',
+          fiveHour: { remainingPct: 70, resetMs: nowMs + 3_600_000, unactivated: false, disabled: false },
+          weekly: { remainingPct: 90, resetMs: nowMs + 5 * 86_400_000, disabled: false },
+        },
+      },
+    },
+    overtimeState: { overtime: null, exemptHistory: [], strike: null },
+    checkInQueue: [],
+    lastError: null,
+  };
+
+  win.__AGY_PAW_PACE_BOOTSTRAP__ = {
+    version: '0.1.0',
+    bundleHash: 'bubbleext01',
+    rootId: 'agy-paw-pace-root',
+    bindingName: '__agyPawPaceBridge',
+    selectors: ['[data-testid="agent-input-box"]'],
+    initialState,
+  };
+  win.__agyPawPaceBridge = () => {};
+
+  const bundled = bundleRendererSource();
+  vm.runInNewContext(bundled.source, win);
+  const api = win.__AGY_PAW_PACE__;
+  const rootEl = body.children.find((c) => c.id === 'agy-paw-pace-root');
+  const petHit = findByClass(rootEl, 'pp-pet-hit')[0];
+  const pawTickEl = findByClass(rootEl, 'pp-tick-virtual')[0];
+
+  try {
+    // 1) pawConfetti：5s 内只触发一次，不被第二次连击覆盖
+    pawTickEl.dispatchEvent({ type: 'click' });
+    pawTickEl.dispatchEvent({ type: 'click' });
+    const firstConfettiText = api.getDiagnostics().bubbleText;
+    assert.ok(['猫爪大派送！', 'wiiii~~~~'].includes(firstConfettiText));
+    api.showBubble('保持不被覆盖');
+    pawTickEl.dispatchEvent({ type: 'click' });
+    assert.equal(api.getDiagnostics().bubbleText, '保持不被覆盖');
+
+    // 2) slingshotLaunch：右键向下拖拽弹射触发彩蛋气泡
+    petHit.dispatchEvent({ type: 'pointerdown', button: 2, clientX: 250, clientY: 380, pointerId: 12 });
+    petHit.dispatchEvent({ type: 'pointermove', clientX: 250, clientY: 420, pointerId: 12 });
+    assert.ok(
+      [
+        '怎、怎么发现猫猫有膝盖的？',
+        '大部分猫猫都很会落地呢~',
+        '我没有吃很多！',
+        '极其猫会飞~',
+        '…上天猫？',
+      ].includes(api.getDiagnostics().bubbleText)
+    );
+
+    // 3) checkInDropMiss：待打卡态拖到半路松手
+    const checkInState = structuredClone(initialState);
+    checkInState.checkInQueue = [{ id: 'gemini:5h:miss', poolId: 'gemini', barType: '5h', status: 'pending' }];
+    api.updateState(checkInState);
+    petHit.dispatchEvent({ type: 'pointerdown', button: 0, clientX: 250, pointerId: 21 });
+    petHit.dispatchEvent({ type: 'pointermove', clientX: 300, pointerId: 21 });
+    petHit.dispatchEvent({ type: 'pointerup', clientX: 300, pointerId: 21 });
+    assert.ok(['没打上卡喵…', '要从标记的位置开始跑呢——'].includes(api.getDiagnostics().bubbleText));
+    api.updateState(initialState);
+
+    // 4) poolSwitched：切换模型池触发气泡
+    const claudeState = structuredClone(initialState);
+    claudeState.activePoolId = 'claude';
+    api.updateState(claudeState);
+    assert.ok(
+      ['全新的跑道…', '这里有 Anthropic Claude 可以跑呢！'].includes(api.getDiagnostics().bubbleText)
+    );
+
+    // 5) calibrationDone：从校准中变为已校准
+    const calibratedState = structuredClone(claudeState);
+    calibratedState.calibration.pools.claude = { isCalibrated: true, persistedK: 4.5, samples: [] };
+    api.updateState(calibratedState);
+    assert.ok(['一切都在计算之中~', '准确配速完成了喵！'].includes(api.getDiagnostics().bubbleText));
+
+    // 6) criticalEnter 与 exhausted：首次跌入低额度与耗尽
+    const critState = structuredClone(calibratedState);
+    critState.quota.poolsById.claude.fiveHour.remainingPct = 8;
+    api.updateState(critState);
+    assert.ok(['要省着用了喵！', '猫猫的碗要空了喵！'].includes(api.getDiagnostics().bubbleText));
+
+    const exhaustedState = structuredClone(critState);
+    exhaustedState.quota.poolsById.claude.fiveHour.remainingPct = 0;
+    api.updateState(exhaustedState);
+    const exText = api.getDiagnostics().bubbleText;
+    assert.ok(exText === '饿肚子可没法干活呢！' || /^要休息 .+ 才能跑呢…$/.test(exText));
+
+    // 7) sleepApproaching：开启睡眠且 15 分钟内即将入睡
+    const sleepSoonState = structuredClone(calibratedState);
+    sleepSoonState.config.sleep.enabled = true;
+    api.updateState(sleepSoonState);
+    assert.ok(
+      ['呼呼~', '今天快要结束了呢！', '又陪你到睡觉前呢~'].includes(api.getDiagnostics().bubbleText)
+    );
+
+    // 8) overtimeEnded：加班中跨过结束时间自然退出
+    const otActiveState = structuredClone(calibratedState);
+    otActiveState.overtimeState = {
+      overtime: {
+        active: true,
+        cycleKey: 'cycle-end-1',
+        sleepStartMs: nowMs - 3_600_000,
+        sleepEndMs: nowMs + 60_000,
+        exemptRange: { startMs: nowMs - 1_800_000, endMs: nowMs + 60_000 },
+      },
+      exemptHistory: [],
+      strike: null,
+    };
+    api.updateState(otActiveState);
+    const otEndedState = structuredClone(otActiveState);
+    otEndedState.overtimeState.overtime.active = false;
+    otEndedState.overtimeState.overtime.expiredAtMs = nowMs;
+    api.updateState(otEndedState);
+    assert.ok(
+      ['下班啦~诶，是上班了？', '出现幻觉了…在工位看到了日出！'].includes(api.getDiagnostics().bubbleText)
+    );
+
+    // 9) daemonError：采集异常气泡
+    const errState = structuredClone(calibratedState);
+    errState.lastError = { message: 'rpc timeout' };
+    api.updateState(errState);
+    assert.equal(api.getDiagnostics().bubbleText, '采集异常，本喵什么都看不见呢…');
+
+    // 10) petOverlap：展开且无活动气泡时重合触发气泡
+    assert.equal(findByClass(rootEl, 'pp-bubble-shadow').length, 1);
+    assert.equal(findByClass(rootEl, 'pp-bubble-tail').length, 1);
+    assert.equal(findByClass(rootEl, 'pp-bubble-sparkle-tl').length, 1);
+    assert.equal(findByClass(rootEl, 'pp-bubble-sparkle-br').length, 1);
+
+    // 校验气泡投影色从当前配色方案三色中随机选取且防连续重复
+    const bubbleEl = findByClass(rootEl, 'pp-bubble')[0];
+    const schemeState = structuredClone(calibratedState);
+    schemeState.config.theme.colorScheme = 'cat_eyes';
+    api.updateState(schemeState);
+    api.showBubble('投影色测试1');
+    const firstShadow = bubbleEl.style['--pp-bubble-shadow-active'];
+    api.showBubble('投影色测试2');
+    const secondShadow = bubbleEl.style['--pp-bubble-shadow-active'];
+    assert.ok(['#5E72E4', '#FF629F', '#FEDB3D'].includes(firstShadow));
+    assert.ok(['#5E72E4', '#FF629F', '#FEDB3D'].includes(secondShadow));
+    assert.notEqual(firstShadow, secondShadow);
+    api.hideBubble();
+    const overlapState = structuredClone(calibratedState);
+    overlapState.quota.poolsById.claude.fiveHour.remainingPct = 2;
+    api.setExpanded(true);
+    api.updateState(overlapState);
+    // 确保清除 criticalEnter 后再进入重合上升沿
+    api.setExpanded(false);
+    api.hideBubble();
+    api.setExpanded(true);
+    assert.equal(api.getDiagnostics().bubbleText, '要、要撞上了 > <');
+  } finally {
+    try { api.teardown(); } catch {}
   }
 });

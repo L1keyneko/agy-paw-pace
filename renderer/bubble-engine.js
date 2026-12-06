@@ -5,22 +5,42 @@
   if (!G) return;
 
   const FALLBACK_LINES = Object.freeze({
-    idle: ['待机占位1', '待机占位2'],
-    calibrating: ['校准占位1', '校准占位2'],
-    slacking: ['摸鱼占位1', '摸鱼占位2'],
-    onPace: ['节奏刚好占位1', '节奏刚好占位2'],
-    mildOver: ['轻微超支占位1', '轻微超支占位2'],
-    heavyOver: ['超支占位1', '超支占位2'],
-    critical: ['额度告急1', '额度告急2'],
-    switchTo5h: ['切换5占位1', '切换5占位2'],
-    switchToWeekly: ['切换7占位1', '切换7占位2'],
-    strikeTrigger: ['罢工触发1', '罢工触发2'],
-    strikeClicks: ['不想工作1', '不想工作2', '不想工作3'],
-    overtimeUnlocked: ['不情愿开始工作1', '不情愿开始工作2'],
-    weeklyResetPrompt: ['周刷新1', '周刷新2'],
-    weeklyResetAction: ['周刷新3'],
-    fiveHourResetPrompt: ['5刷新1', '5刷新2'],
-    fiveHourResetAction: ['5刷新3'],
+    idle: ['今天也有在好好工作！', '没、没有在发呆 > <'],
+    calibrating: ['今天要做多少喵？', '唔…'],
+    slacking: ['至少现在不需要担心呢！', '人类摸猫猫，猫猫摸鱼鱼…'],
+    onPace: ['其实这是一个很难触发的隐藏状态！', '精准！'],
+    mildOver: ['物尽其用…猫尽其喵~', '物尽其用…喵喵喵喵？', '不会浪费呢✧'],
+    heavyOver: ['稍微有些快乐…不对，是快了！', '是不是太努力了？稍微休息下吧~'],
+    critical: ['工、工作都保存了吧？', 'token…自由了…', '我没有很能吃！'],
+    switchTo5h: ['怎、怎么变长了？', '喵哇——'],
+    switchToWeekly: ['还能吃…还能做这么多呢！', '唔…新的跑道？'],
+    strikeTrigger: ['zzz…', '保持睡眠才能好好生活呢！'],
+    strikeClicks: ['诶？', '不睡了吗？', '要工作吗？'],
+    overtimeUnlocked: ['唔…没办法，晚上我也会好好陪你呢', '做一点就去睡喔？'],
+    weeklyResetPrompt: ['好、好多米❤', '被、被饲养了吗！'],
+    weeklyResetAction: ['吃饱喝足开始工作喵！'],
+    fiveHourResetPrompt: ['嘿嘿，新的大米…原来是库存吗！', '要重新跑了呢…'],
+    fiveHourResetAction: ['继续工作吧！'],
+    slingshotLaunch: [
+      '怎、怎么发现猫猫有膝盖的？',
+      '大部分猫猫都很会落地呢~',
+      '我没有吃很多！',
+      '极其猫会飞~',
+      '…上天猫？',
+    ],
+    pawConfetti: ['猫爪大派送！', 'wiiii~~~~'],
+    checkInDropMiss: ['没打上卡喵…', '要从标记的位置开始跑呢——'],
+    petOverlap: ['要、要撞上了 > <'],
+    unlimited: ['被无限额度的用户饲养了…', 'token 自由啦~', '诶？想吃多少吃多少喵？'],
+    weeklyCapHit: ['本周就到这里啦~', '要给猫猫续米喵？'],
+    welcomeBack: ['你回来啦~', '我在等你呢！'],
+    criticalEnter: ['要省着用了喵！', '猫猫的碗要空了喵！'],
+    exhausted: ['饿肚子可没法干活呢！', '要休息 {reset} 才能跑呢…'],
+    sleepApproaching: ['呼呼~', '今天快要结束了呢！', '又陪你到睡觉前呢~'],
+    overtimeEnded: ['下班啦~诶，是上班了？', '出现幻觉了…在工位看到了日出！'],
+    calibrationDone: ['一切都在计算之中~', '准确配速完成了喵！'],
+    poolSwitched: ['全新的跑道…', '这里有 {pool} 可以跑呢！'],
+    daemonError: ['采集异常，本喵什么都看不见呢…'],
   });
 
   function formatCountdown(resetMs, nowMs) {
@@ -107,12 +127,18 @@
     return { pick };
   }
 
-  function selectClickBubbleCategory({ pace, activeBar = '5h' } = {}) {
+  function selectClickBubbleCategory({ pace, activeBar = '5h', isNoResetTime = false, hasDaemonError = false } = {}) {
+    if (hasDaemonError && !pace) return 'daemonError';
     if (!pace) return 'idle';
     const bar = activeBar === 'weekly' ? pace.weekly : pace.fiveHour;
-    if (!bar || !bar.status) return 'idle';
+    if (!bar || !bar.status) return hasDaemonError ? 'daemonError' : 'idle';
 
+    if (isNoResetTime) return 'unlimited';
     if (activeBar === '5h' && !bar.activated) return 'idle';
+    if (bar.status.activated && Number.isFinite(bar.status.effectiveActualPct) && bar.status.effectiveActualPct <= 1e-6) {
+      return 'exhausted';
+    }
+    if (bar.status.hitWeeklyCap) return 'weeklyCapHit';
     if (bar.status.isCritical) return 'critical';
     if (activeBar === '5h' && pace.isCalibrating && bar.activated) {
       return 'calibrating';

@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bundleEngineSource, bundleRendererSource } from '../src/cdp/bundle.mjs';
 import { evaluatePoolPace } from '../src/engine/index.mjs';
+import { DEFAULT_BUBBLE_LINES } from '../src/shared/constants.mjs';
 
 test('bundleRendererSource produces valid syntax and exposes PawPaceEngine matching ESM outputs', () => {
   const bundled = bundleRendererSource();
@@ -91,4 +92,52 @@ test('bubble-engine renders all 8 placeholders, prevents consecutive duplicates,
   const first = picker.pick('slacking', customLines);
   const second = picker.pick('slacking', customLines);
   assert.notEqual(first, second);
+});
+
+test('bubble-engine FALLBACK_LINES stays synced with DEFAULT_BUBBLE_LINES and routes extended click categories', () => {
+  const bubbleCode = fs.readFileSync(path.resolve('renderer', 'bubble-engine.js'), 'utf8');
+  const sandbox = { globalThis: {} };
+  sandbox.window = sandbox.globalThis;
+  vm.runInNewContext(bubbleCode, sandbox);
+
+  const be = sandbox.globalThis.__AGY_PAW_PACE_MODS__.bubbleEngine;
+  assert.deepEqual(JSON.parse(JSON.stringify(be.FALLBACK_LINES)), DEFAULT_BUBBLE_LINES);
+  assert.equal(Object.keys(be.FALLBACK_LINES).length, 30);
+
+  assert.equal(
+    be.selectClickBubbleCategory({ pace: null, activeBar: '5h', hasDaemonError: true }),
+    'daemonError'
+  );
+  assert.equal(
+    be.selectClickBubbleCategory({
+      pace: { fiveHour: { activated: false, status: { activated: false } } },
+      activeBar: '5h',
+      isNoResetTime: true,
+    }),
+    'unlimited'
+  );
+  assert.equal(
+    be.selectClickBubbleCategory({
+      pace: {
+        fiveHour: {
+          activated: true,
+          status: { activated: true, effectiveActualPct: 0, isCritical: true, hitWeeklyCap: false },
+        },
+      },
+      activeBar: '5h',
+    }),
+    'exhausted'
+  );
+  assert.equal(
+    be.selectClickBubbleCategory({
+      pace: {
+        fiveHour: {
+          activated: true,
+          status: { activated: true, effectiveActualPct: 25, isCritical: true, hitWeeklyCap: true },
+        },
+      },
+      activeBar: '5h',
+    }),
+    'weeklyCapHit'
+  );
 });

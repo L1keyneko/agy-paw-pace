@@ -31,6 +31,8 @@
   const PAW_PCT_HOLD_MS = 1000;
   const PAW_PCT_EXIT_MS = 260;
   const PAW_MULTI_CLICK_WINDOW_MS = 380;
+  const PAW_CONFETTI_BUBBLE_COOLDOWN_MS = 5000;
+  const SLEEP_APPROACHING_WINDOW_MS = 15 * 60_000;
   const MAX_CONFETTI_PIECES = 64;
   const CONFETTI_FILTERS = [
     '',
@@ -124,8 +126,22 @@
   let prevHadActiveCheckIn = false;
   let initialQuotaPoolSeen = false;
   let welcomePendingByPool = Object.create(null);
+  let welcomeBubbleShownByPool = Object.create(null);
   let continueAfterCheckInByPool = Object.create(null);
   let lastStrikeNoticeId = '';
+  let lastPawConfettiBubbleAtMs = 0;
+  let prevCriticalByKey = Object.create(null);
+  let criticalEnterNotifiedByCycle = Object.create(null);
+  let prevExhaustedByKey = Object.create(null);
+  let exhaustedNotifiedByCycle = Object.create(null);
+  let lastSleepApproachingCycleKey = '';
+  let prevOvertimeActive = false;
+  let prevOvertimeCycleKey = '';
+  let prevOvertimeSleepEndMs = 0;
+  let lastOvertimeEndedCycleKey = '';
+  let prevCalibratingByPool = Object.create(null);
+  let lastActivePoolId = '';
+  let lastReportedDaemonError = '';
   let dragState = null;
   let longPressState = null;
   let slingshotState = null;
@@ -133,7 +149,8 @@
   let transitionAnim = null;
   let petVerticalAnim = null;
   let petGroundedY = COMPACT_PET_Y;
-  let activeBubble = { open: false, text: '', tone: 'normal' };
+  let activeBubble = { open: false, text: '', tone: 'normal', shadowColor: '' };
+  let lastBubbleShadowColor = '';
 
   // 标题切换状态与 Magic UI Number Ticker 弹簧物理状态
   let renderedTitleBar = selectedBar;
@@ -315,10 +332,102 @@
   petCanvasEl.height = 32;
   petHitEl.appendChild(petCanvasEl);
 
+  function createPixelBubbleTail() {
+    if (typeof document.createElementNS !== 'function') {
+      const fb = document.createElement('span');
+      fb.className = 'pp-bubble-tail';
+      return fb;
+    }
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('class', 'pp-bubble-tail');
+    svg.setAttribute('viewBox', '0 0 18 10');
+    svg.setAttribute('aria-hidden', 'true');
+
+    const shadowPath = document.createElementNS(ns, 'path');
+    shadowPath.setAttribute('class', 'pp-bubble-tail-shadow');
+    shadowPath.setAttribute('transform', 'translate(2.8, 2)');
+    shadowPath.setAttribute('d', 'M 6 0 L 16 0 C 14.2 4.8 10.4 7.6 4.4 8.2 C 6.8 5.6 7.2 3.0 6 0 Z');
+    svg.appendChild(shadowPath);
+
+    const outlinePath = document.createElementNS(ns, 'path');
+    outlinePath.setAttribute('class', 'pp-bubble-tail-outline');
+    outlinePath.setAttribute('d', 'M 6 0 L 16 0 C 14.2 4.8 10.4 7.6 4.4 8.2 C 6.8 5.6 7.2 3.0 6 0 Z');
+    svg.appendChild(outlinePath);
+
+    const fillPath = document.createElementNS(ns, 'path');
+    fillPath.setAttribute('class', 'pp-bubble-tail-fill');
+    fillPath.setAttribute('d', 'M 8.2 -1 L 13.8 -1 C 12.4 3.0 10.0 5.3 6.8 6.2 C 8.0 4.0 8.4 1.8 8.2 -1 Z');
+    svg.appendChild(fillPath);
+
+    return svg;
+  }
+
+  function createPixelSparkleSvg(className, viewBox, rects) {
+    if (typeof document.createElementNS !== 'function') {
+      const fb = document.createElement('span');
+      fb.className = `pp-bubble-sparkle ${className}`;
+      return fb;
+    }
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('class', `pp-bubble-sparkle ${className}`);
+    svg.setAttribute('viewBox', viewBox);
+    svg.setAttribute('aria-hidden', 'true');
+    for (let i = 0; i < rects.length; i++) {
+      const [x, y, w, h] = rects[i];
+      const r = document.createElementNS(ns, 'rect');
+      r.setAttribute('x', String(x));
+      r.setAttribute('y', String(y));
+      r.setAttribute('width', String(w));
+      r.setAttribute('height', String(h));
+      svg.appendChild(r);
+    }
+    return svg;
+  }
+
   const bubbleEl = document.createElement('div');
   bubbleEl.className = 'pp-bubble';
   bubbleEl.setAttribute('data-open', '0');
   bubbleEl.setAttribute('data-tone', 'normal');
+  bubbleEl.setAttribute('data-align', 'center');
+
+  const bubbleShadowEl = document.createElement('div');
+  bubbleShadowEl.className = 'pp-bubble-shadow';
+  const bubbleOutlineEl = document.createElement('div');
+  bubbleOutlineEl.className = 'pp-bubble-outline';
+  const bubbleFillEl = document.createElement('div');
+  bubbleFillEl.className = 'pp-bubble-fill';
+  const bubbleTextEl = document.createElement('span');
+  bubbleTextEl.className = 'pp-bubble-text';
+
+  const bubbleTailEl = createPixelBubbleTail();
+  const bubbleSparkleTlEl = createPixelSparkleSvg('pp-bubble-sparkle-tl', '0 0 9 9', [
+    [3, 0, 3, 3],
+    [3, 6, 3, 3],
+    [0, 3, 3, 3],
+    [6, 3, 3, 3],
+  ]);
+  const bubbleSparkleBrEl = createPixelSparkleSvg('pp-bubble-sparkle-br', '0 0 22 14', [
+    // 左下小星
+    [2, 6, 2, 2],
+    [2, 10, 2, 2],
+    [0, 8, 2, 2],
+    [4, 8, 2, 2],
+    // 右上大星
+    [15, 1, 3, 3],
+    [15, 7, 3, 3],
+    [12, 4, 3, 3],
+    [18, 4, 3, 3],
+  ]);
+
+  bubbleEl.appendChild(bubbleShadowEl);
+  bubbleEl.appendChild(bubbleOutlineEl);
+  bubbleEl.appendChild(bubbleFillEl);
+  bubbleEl.appendChild(bubbleTailEl);
+  bubbleEl.appendChild(bubbleSparkleTlEl);
+  bubbleEl.appendChild(bubbleSparkleBrEl);
+  bubbleEl.appendChild(bubbleTextEl);
   petHitEl.appendChild(bubbleEl);
   stageEl.appendChild(petHitEl);
 
@@ -719,7 +828,17 @@
     };
   }
 
-  function updatePetOverlapState({ petX, petSize, barType, isOvertimeBadge, isStatusVisible, nowMs }) {
+  function updatePetOverlapState({
+    petX,
+    petSize,
+    barType,
+    isOvertimeBadge,
+    isStatusVisible,
+    nowMs,
+    pool = null,
+    pace = null,
+    suppressBubble = false,
+  }) {
     let withTitle = false;
     let withStatusPill = false;
     let withOvertimeBadge = false;
@@ -788,6 +907,14 @@
 
     if (changed) {
       const nextSnapshot = { ...petOverlapState };
+      if (!prevSnapshot.overlapping && nextSnapshot.overlapping && !suppressBubble && !activeBubble.open) {
+        renderBubbleByCategory('petOverlap', {
+          pool,
+          pace,
+          activeBar: barType,
+          tone: 'normal',
+        });
+      }
       for (const listener of [...petOverlapListeners]) {
         try {
           listener(nextSnapshot, prevSnapshot);
@@ -1126,13 +1253,33 @@
     confettiParticles = alive;
   }
 
+  function pickRandomSchemeBubbleShadowColor() {
+    const palette = resolveColorSchemePalette(getConfig(), lastTheme);
+    const candidates = [palette.track, palette.surplus, palette.overspend].filter(
+      (c) => typeof c === 'string' && c.trim().length > 0
+    );
+    if (candidates.length === 0) return '#29B6F6';
+    if (candidates.length === 1) {
+      lastBubbleShadowColor = candidates[0];
+      return candidates[0];
+    }
+    let idx = Math.floor(Math.random() * candidates.length);
+    if (candidates[idx] === lastBubbleShadowColor) {
+      idx = (idx + 1) % candidates.length;
+    }
+    lastBubbleShadowColor = candidates[idx];
+    return candidates[idx];
+  }
+
   function showBubble(text, { tone = 'normal', autoCloseSec } = {}) {
     if (destroyed) return;
     const cleanText = String(text || '').trim();
     if (!cleanText) return;
     clearTimeout(bubbleTimer);
-    activeBubble = { open: true, text: cleanText, tone };
-    bubbleEl.textContent = cleanText;
+    const shadowColor = pickRandomSchemeBubbleShadowColor();
+    activeBubble = { open: true, text: cleanText, tone, shadowColor };
+    bubbleTextEl.textContent = cleanText;
+    bubbleEl.style.setProperty('--pp-bubble-shadow-active', shadowColor);
     bubbleEl.setAttribute('data-tone', tone);
     bubbleEl.setAttribute('data-open', '1');
     scheduleBubbleAutoClose(autoCloseSec);
@@ -1754,6 +1901,127 @@
       });
     }
 
+    // 采集异常气泡提示
+    const errRaw = state && state.lastError;
+    const errKey = errRaw
+      ? String(typeof errRaw === 'string' ? errRaw : errRaw.message || errRaw.code || JSON.stringify(errRaw))
+      : '';
+    if (!errKey) {
+      lastReportedDaemonError = '';
+    } else if (errKey !== lastReportedDaemonError) {
+      lastReportedDaemonError = errKey;
+      if (!activeCheckIn && !strikeActive) {
+        renderBubbleByCategory('daemonError', { pool, pace, activeBar: effectiveBar, tone: 'critical' });
+      }
+    }
+
+    // 模型池切换气泡提示
+    if (pool && activePoolId) {
+      if (!lastActivePoolId) {
+        lastActivePoolId = activePoolId;
+      } else if (activePoolId !== lastActivePoolId) {
+        lastActivePoolId = activePoolId;
+        if (!activeCheckIn && !strikeActive) {
+          renderBubbleByCategory('poolSwitched', { pool, pace, activeBar: effectiveBar, tone: 'normal' });
+        }
+      }
+    }
+
+    // 首次开窗且 5h 未激活时的欢迎气泡
+    if (
+      isFiveHourStandby &&
+      activePoolId &&
+      welcomePendingByPool[activePoolId] &&
+      !continueAfterCheckInByPool[activePoolId] &&
+      !welcomeBubbleShownByPool[activePoolId] &&
+      !activeCheckIn &&
+      !strikeActive &&
+      !activeBubble.open
+    ) {
+      welcomeBubbleShownByPool[activePoolId] = true;
+      renderBubbleByCategory('welcomeBack', { pool, pace, activeBar: effectiveBar, tone: 'normal' });
+    }
+
+    // 校准完成气泡提示
+    if (pace && activePoolId) {
+      const isCalNow = Boolean(pace.isCalibrating);
+      const wasCal = prevCalibratingByPool[activePoolId];
+      prevCalibratingByPool[activePoolId] = isCalNow;
+      if (wasCal === true && !isCalNow && Number.isFinite(pace.kPool) && pace.kPool > 0 && !activeCheckIn && !strikeActive) {
+        renderBubbleByCategory('calibrationDone', { pool, pace, activeBar: effectiveBar, tone: 'normal' });
+      }
+    }
+
+    // 加班自然结束与睡前提醒气泡
+    const isOvertimeNow = Boolean(pace && pace.overtimeActive);
+    const otObj = overtimeState && overtimeState.overtime ? overtimeState.overtime : null;
+    if (isOvertimeNow && otObj) {
+      prevOvertimeCycleKey = String(otObj.cycleKey || '');
+      prevOvertimeSleepEndMs = Number(otObj.sleepEndMs || 0);
+    } else if (prevOvertimeActive && !isOvertimeNow) {
+      const endedNaturally = Boolean(
+        (otObj && otObj.expiredAtMs) || (prevOvertimeSleepEndMs > 0 && nowMs >= prevOvertimeSleepEndMs)
+      );
+      const endedCycleKey = String((otObj && otObj.cycleKey) || prevOvertimeCycleKey || '');
+      if (endedNaturally && endedCycleKey && endedCycleKey !== lastOvertimeEndedCycleKey && !activeCheckIn && !strikeActive) {
+        lastOvertimeEndedCycleKey = endedCycleKey;
+        renderBubbleByCategory('overtimeEnded', { pool, pace, activeBar: effectiveBar, tone: 'overtime' });
+      }
+    }
+    prevOvertimeActive = isOvertimeNow;
+
+    if (
+      !activeCheckIn &&
+      !strikeActive &&
+      !isOvertimeNow &&
+      cfg.sleep &&
+      cfg.sleep.enabled &&
+      Engine &&
+      typeof Engine.getRawSleepSegmentsInRange === 'function'
+    ) {
+      const upcomingSegs = Engine.getRawSleepSegmentsInRange(nowMs, nowMs + SLEEP_APPROACHING_WINDOW_MS, cfg.sleep);
+      for (let i = 0; i < upcomingSegs.length; i++) {
+        const seg = upcomingSegs[i];
+        if (seg && seg.startMs > nowMs && seg.startMs - nowMs <= SLEEP_APPROACHING_WINDOW_MS) {
+          if (seg.cycleKey && seg.cycleKey !== lastSleepApproachingCycleKey) {
+            lastSleepApproachingCycleKey = seg.cycleKey;
+            renderBubbleByCategory('sleepApproaching', { pool, pace, activeBar: effectiveBar, tone: 'normal' });
+          }
+          break;
+        }
+      }
+    }
+
+    // 首次跌入低额度告急或耗尽主动预警
+    if (activeStatus && activeBarData) {
+      const statusKey = `${activePoolId}:${effectiveBar}`;
+      const resetCycleKey = `${statusKey}:${Number(activeBarData.resetMs) || 0}`;
+      const isExhaustedNow = Boolean(
+        activeStatus.activated &&
+          Number.isFinite(activeStatus.effectiveActualPct) &&
+          activeStatus.effectiveActualPct <= 1e-6
+      );
+      const isCriticalNow = Boolean(activeStatus.activated && activeStatus.isCritical && !isExhaustedNow);
+      const wasExhausted = prevExhaustedByKey[statusKey];
+      const wasCritical = prevCriticalByKey[statusKey];
+      prevExhaustedByKey[statusKey] = isExhaustedNow;
+      prevCriticalByKey[statusKey] = isCriticalNow;
+
+      if (wasExhausted === false && isExhaustedNow && !exhaustedNotifiedByCycle[resetCycleKey] && !activeCheckIn && !strikeActive) {
+        exhaustedNotifiedByCycle[resetCycleKey] = true;
+        renderBubbleByCategory('exhausted', { pool, pace, activeBar: effectiveBar, tone: 'critical' });
+      } else if (
+        wasCritical === false &&
+        isCriticalNow &&
+        !criticalEnterNotifiedByCycle[resetCycleKey] &&
+        !activeCheckIn &&
+        !strikeActive
+      ) {
+        criticalEnterNotifiedByCycle[resetCycleKey] = true;
+        renderBubbleByCategory('criticalEnter', { pool, pace, activeBar: effectiveBar, tone: 'critical' });
+      }
+    }
+
     if (settingsPanel) {
       settingsPanel.sync(state, { theme: lastTheme });
     }
@@ -1810,15 +2078,16 @@
       isOvertimeBadge,
       isStatusVisible,
       nowMs,
+      pool,
+      pace,
+      suppressBubble: Boolean(activeCheckIn || strikeActive),
     });
 
-    // 若靠近边缘，动态微调气泡偏移防止溢出
-    if (petX < 120) {
-      bubbleEl.style.left = '100%';
-    } else if (petX > anchorBoxWidth - 120) {
-      bubbleEl.style.left = '0%';
+    // 靠左时气泡向右展开，其余情况向左展开；两端均锚定 30px 使尾巴尖角精准对准猫猫中心
+    if (petX < 180) {
+      bubbleEl.setAttribute('data-align', 'left');
     } else {
-      bubbleEl.style.left = '50%';
+      bubbleEl.setAttribute('data-align', 'center');
     }
 
     const unactivated = Boolean(pace && pace.fiveHour && !pace.fiveHour.activated);
@@ -1920,8 +2189,8 @@
           renderBubbleByCategory('overtimeUnlocked', { pool, pace, activeBar: selectedBar, tone: 'overtime' });
         } else {
           triggerShake();
-          const lines = (cfg.bubble && cfg.bubble.lines && cfg.bubble.lines.strikeClicks) || ['不想工作1', '不想工作2', '不想工作3'];
-          const line = lines[Math.min(lines.length - 1, Math.max(0, res.promptIndex))] || '不想工作1';
+          const lines = (cfg.bubble && cfg.bubble.lines && cfg.bubble.lines.strikeClicks) || ['诶？', '不睡了吗？', '要工作吗？'];
+          const line = lines[Math.min(lines.length - 1, Math.max(0, res.promptIndex))] || '诶？';
           showBubble(line, { tone: 'strike' });
         }
         updateView(nowMs);
@@ -1978,10 +2247,24 @@
     }
     const nowMs = Date.now();
     const { pool, pace } = computeCurrentPace(nowMs);
+    const activeBarData = pace ? (selectedBar === 'weekly' ? pace.weekly : pace.fiveHour) : null;
+    const activeStatus = activeBarData && activeBarData.status ? activeBarData.status : null;
+    const isFiveHourUnactivated = Boolean(pool && pool.fiveHour && pool.fiveHour.unactivated);
+    const isNoResetTime = Boolean(
+      pace && activeStatus && !activeStatus.activated && (selectedBar === 'weekly' || !isFiveHourUnactivated)
+    );
+    const hasDaemonError = Boolean(state && state.lastError);
     const cat = BubbleEngine
-      ? BubbleEngine.selectClickBubbleCategory({ pace, activeBar: selectedBar })
+      ? BubbleEngine.selectClickBubbleCategory({
+          pace,
+          activeBar: selectedBar,
+          isNoResetTime,
+          hasDaemonError,
+        })
       : 'onPace';
-    const tone = cat === 'critical' ? 'critical' : pace && pace.overtimeActive ? 'overtime' : 'normal';
+    const isCriticalTone =
+      cat === 'critical' || cat === 'exhausted' || cat === 'weeklyCapHit' || cat === 'daemonError';
+    const tone = isCriticalTone ? 'critical' : pace && pace.overtimeActive ? 'overtime' : 'normal';
     renderBubbleByCategory(cat, { pool, pace, activeBar: selectedBar, tone });
   }
 
@@ -2034,6 +2317,8 @@
     };
     petHitEl.setAttribute('data-jumping', '1');
     petHitEl.setAttribute('data-slingshot', '1');
+    const { pool, pace } = computeCurrentPace();
+    renderBubbleByCategory('slingshotLaunch', { pool, pace, activeBar: selectedBar, tone: 'normal' });
     ensureAnimLoop();
     updateView();
   }
@@ -2184,6 +2469,12 @@
     showPawPacePct();
     if (pawClickCount >= 2) {
       spawnPawConfetti(pawClickCount);
+      const nowMs = Date.now();
+      if (nowMs - lastPawConfettiBubbleAtMs >= PAW_CONFETTI_BUBBLE_COOLDOWN_MS) {
+        lastPawConfettiBubbleAtMs = nowMs;
+        const { pool, pace } = computeCurrentPace(nowMs);
+        renderBubbleByCategory('pawConfetti', { pool, pace, activeBar: selectedBar, tone: 'normal' });
+      }
     }
   });
   panelEl.addEventListener('pointerenter', () => {
@@ -2432,6 +2723,13 @@
         toX: destPos.x,
         toY: destPos.y,
         onComplete: () => scheduleAutoHide(),
+      });
+    } else if (finished.moved) {
+      renderBubbleByCategory('checkInDropMiss', {
+        pool,
+        pace,
+        activeBar: finished.event.barType,
+        tone: 'checkin',
       });
     }
     updateView();
@@ -2863,6 +3161,7 @@
     clearTimeout(pawClickResetTimer);
     pawClickResetTimer = 0;
     pawClickCount = 0;
+    lastPawConfettiBubbleAtMs = 0;
     clearTimeout(bubbleTimer);
     clearTimeout(clickDebounceTimer);
     clearTimeout(modelDebounceTimer);
