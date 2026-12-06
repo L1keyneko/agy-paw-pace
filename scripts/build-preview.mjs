@@ -241,7 +241,7 @@ export function buildPreviewHtml({ pluginRoot = resolveDefaultPluginRoot() } = {
       <div class="ctrl-row">
         <button id="btn-theme">切换明/暗主题</button>
         <button id="btn-dir">方向: standard</button>
-        <button id="btn-pill-toggle">状态显示: 开</button>
+        <button id="btn-pill-toggle">状态显示: 完整</button>
       </div>
       <div class="ctrl-row">
         <label>配色方案
@@ -621,8 +621,12 @@ export function buildPreviewHtml({ pluginRoot = resolveDefaultPluginRoot() } = {
       sync();
     };
     document.getElementById('btn-pill-toggle').onclick = (e) => {
-      previewState.config.showStatusPill = previewState.config.showStatusPill === false;
-      e.target.textContent = '状态显示: ' + (previewState.config.showStatusPill !== false ? '开' : '关');
+      const order = ['full', 'compact', 'off'];
+      const labels = { full: '完整', compact: '简洁', off: '关闭' };
+      const cur = previewState.config.statusPillMode || 'full';
+      const next = order[(order.indexOf(cur) + 1) % order.length];
+      previewState.config.statusPillMode = next;
+      e.target.textContent = '状态显示: ' + labels[next];
       sync();
     };
     document.getElementById('sel-scheme').onchange = (e) => {

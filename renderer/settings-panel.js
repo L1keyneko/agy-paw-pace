@@ -1708,9 +1708,16 @@
         }
 
         {
-          const r = makeRow('状态显示', '在详情展开时显示当前的状态标签。');
-          refs.showStatusPillToggle = makeToggle((val) => sendPatch({ showStatusPill: val }));
-          r.ctrl.appendChild(refs.showStatusPillToggle.el);
+          const r = makeRow('状态显示', '在详情展开时显示当前的状态标签，简洁会显示部分关键状态标签。');
+          refs.statusPillModeSeg = makeSeg(
+            [
+              { value: 'off', label: '关闭' },
+              { value: 'compact', label: '简洁' },
+              { value: 'full', label: '完整' },
+            ],
+            (v) => sendPatch({ statusPillMode: v })
+          );
+          r.ctrl.appendChild(refs.statusPillModeSeg.wrap);
           card.appendChild(r.row);
         }
 
@@ -2408,7 +2415,13 @@
       const th = cfg.theme || {};
       const scheme = th.colorScheme || 'follow_theme';
       refs.colorSchemeSeg.setActive(scheme);
-      refs.showStatusPillToggle.setChecked(cfg.showStatusPill !== false);
+      const pillMode =
+        cfg.statusPillMode === 'off' || cfg.statusPillMode === 'compact' || cfg.statusPillMode === 'full'
+          ? cfg.statusPillMode
+          : cfg.showStatusPill === false
+            ? 'off'
+            : 'full';
+      refs.statusPillModeSeg.setActive(pillMode);
 
       const compactOpVal = Number.isFinite(Number(th.compactBarOpacity)) ? Number(th.compactBarOpacity) : 0.75;
       if (!isNodeFocused(refs.compactOpacityInp)) {

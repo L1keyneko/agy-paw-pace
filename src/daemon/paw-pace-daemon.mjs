@@ -69,8 +69,14 @@ export function sanitizeConfigPatch(rawPatch) {
   if (typeof rawPatch.powerSaveMode === 'boolean') {
     patch.powerSaveMode = rawPatch.powerSaveMode;
   }
-  if (typeof rawPatch.showStatusPill === 'boolean') {
-    patch.showStatusPill = rawPatch.showStatusPill;
+  if (
+    rawPatch.statusPillMode === 'off' ||
+    rawPatch.statusPillMode === 'compact' ||
+    rawPatch.statusPillMode === 'full'
+  ) {
+    patch.statusPillMode = rawPatch.statusPillMode;
+  } else if (typeof rawPatch.showStatusPill === 'boolean') {
+    patch.statusPillMode = rawPatch.showStatusPill ? 'full' : 'off';
   }
   if (rawPatch.lowQuotaThresholdPct !== undefined) {
     patch.lowQuotaThresholdPct = Math.round(clampNum(rawPatch.lowQuotaThresholdPct, 1, 50, 10));

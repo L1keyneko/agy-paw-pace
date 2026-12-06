@@ -679,10 +679,38 @@ test('bundled client handles mount, hover/double-click, strike 4-click, check-in
   assert.equal(statusPillEl.textContent, '正在加班！');
   assert.equal(statusPillEl.getAttribute('data-tone'), 'overtime');
 
-  // 6) 关闭状态显示开关后隐藏标签
-  const hiddenPillState = structuredClone(overtimePillState);
-  hiddenPillState.config.showStatusPill = false;
-  api.updateState(hiddenPillState);
+  // 6) 状态显示三态模式：off 全部隐藏、compact 仅显示 checkin/strike/overtime/critical、兼容旧 showStatusPill=false
+  const compactOvertimeState = structuredClone(overtimePillState);
+  compactOvertimeState.config.statusPillMode = 'compact';
+  api.updateState(compactOvertimeState);
+  assert.equal(statusPillEl.hidden, false);
+  assert.equal(statusPillEl.getAttribute('data-tone'), 'overtime');
+
+  const compactCriticalState = structuredClone(criticalPillState);
+  compactCriticalState.config.statusPillMode = 'compact';
+  api.updateState(compactCriticalState);
+  assert.equal(statusPillEl.hidden, false);
+  assert.equal(statusPillEl.getAttribute('data-tone'), 'critical');
+
+  const compactWarnState = structuredClone(calPillState);
+  compactWarnState.config.statusPillMode = 'compact';
+  api.updateState(compactWarnState);
+  assert.equal(statusPillEl.hidden, true, '简洁模式下非关键状态（如 warn）应隐藏');
+
+  const compactSurplusState = structuredClone(surplusPillState);
+  compactSurplusState.config.statusPillMode = 'compact';
+  api.updateState(compactSurplusState);
+  assert.equal(statusPillEl.hidden, true, '简洁模式下非关键状态（如 surplus）应隐藏');
+
+  const offPillState = structuredClone(overtimePillState);
+  offPillState.config.statusPillMode = 'off';
+  api.updateState(offPillState);
+  assert.equal(statusPillEl.hidden, true);
+
+  const legacyHiddenPillState = structuredClone(overtimePillState);
+  delete legacyHiddenPillState.config.statusPillMode;
+  legacyHiddenPillState.config.showStatusPill = false;
+  api.updateState(legacyHiddenPillState);
   assert.equal(statusPillEl.hidden, true);
 
   // 幂等重注清理旧实例，不重复挂载根节点；并顺便验证首次打开即离线重置且已校准时显示欢迎提示「你回来啦~」

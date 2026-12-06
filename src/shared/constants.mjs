@@ -120,7 +120,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   fiveHourMode: 'smart',
   checkInEnabled: true,
   powerSaveMode: false,
-  showStatusPill: true,
+  statusPillMode: 'full',
   lowQuotaThresholdPct: 10,
   theme: {
     colorScheme: 'follow_theme',

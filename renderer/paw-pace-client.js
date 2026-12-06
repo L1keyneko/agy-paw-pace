@@ -1618,7 +1618,12 @@
 
     const overtimeState = getActiveOvertimeState();
     const strikeActive = !activeCheckIn && Boolean(overtimeState && overtimeState.strike && overtimeState.strike.active);
-    const showStatusPill = cfg.showStatusPill !== false;
+    const statusPillMode =
+      cfg.statusPillMode === 'off' || cfg.statusPillMode === 'compact' || cfg.statusPillMode === 'full'
+        ? cfg.statusPillMode
+        : cfg.showStatusPill === false
+          ? 'off'
+          : 'full';
     const activeStatus = activeBarData && activeBarData.status ? activeBarData.status : null;
     const activeDiffPct = activeStatus && Number.isFinite(activeStatus.diffPct) ? activeStatus.diffPct : 0;
     const lowQuotaThresholdPct = Number.isFinite(Number(cfg.lowQuotaThresholdPct))
@@ -1653,7 +1658,7 @@
       isStatusVisible = true;
     };
 
-    if (!showStatusPill) {
+    if (statusPillMode === 'off') {
       statusPillEl.hidden = true;
       statusPillEl.setAttribute('data-cjk-punct-end', '0');
     } else if (activeCheckIn) {
@@ -1665,6 +1670,9 @@
       isOvertimeBadge = true;
     } else if (isCriticalByThreshold) {
       applyStatusPill('critical', '没、没有余量了 > <');
+    } else if (statusPillMode === 'compact') {
+      statusPillEl.hidden = true;
+      statusPillEl.setAttribute('data-cjk-punct-end', '0');
     } else if (pace && pace.isCalibrating) {
       applyStatusPill('warn', '配速分析中…');
     } else if (activeStatus && activeStatus.activated && Math.abs(activeDiffPct) <= onPaceTolerancePct) {
