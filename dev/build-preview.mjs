@@ -86,8 +86,8 @@ export function buildPreviewHtml({ pluginRoot = resolveDefaultPluginRoot() } = {
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: space-between;
-      padding: 24px 20px 36px;
+      justify-content: flex-start;
+      padding: 14px 20px 28px;
       box-sizing: border-box;
       transition: background-color 180ms ease, color 180ms ease;
     }
@@ -111,6 +111,7 @@ export function buildPreviewHtml({ pluginRoot = resolveDefaultPluginRoot() } = {
       border-color: rgba(15, 23, 42, 0.12);
     }
     .ctrl-group { display: flex; flex-direction: column; gap: 5px; }
+    .ctrl-col { display: flex; flex-direction: column; gap: 12px; }
     .ctrl-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     button, select {
       padding: 4px 10px;
@@ -127,11 +128,11 @@ export function buildPreviewHtml({ pluginRoot = resolveDefaultPluginRoot() } = {
     button:hover { border-color: #4F8BFF; }
     .pill-matrix-card {
       width: min(820px, 100%);
-      margin-top: 10px;
+      margin-top: 8px;
       background: rgba(15, 23, 42, 0.72);
       border: 1px solid rgba(148, 163, 184, 0.22);
       border-radius: 14px;
-      padding: 12px 16px;
+      padding: 10px 14px;
       box-sizing: border-box;
       font-size: 12px;
     }
@@ -194,7 +195,8 @@ export function buildPreviewHtml({ pluginRoot = resolveDefaultPluginRoot() } = {
     }
     .log-box {
       width: min(820px, 100%);
-      height: 110px;
+      height: 88px;
+      margin-top: 8px;
       overflow: auto;
       font-family: ui-monospace, monospace;
       font-size: 11px;
@@ -204,9 +206,13 @@ export function buildPreviewHtml({ pluginRoot = resolveDefaultPluginRoot() } = {
       border: 1px solid rgba(148, 163, 184, 0.18);
       box-sizing: border-box;
     }
+    .log-box[hidden] {
+      display: none;
+    }
     .chat-box-wrap {
       width: min(720px, 100%);
-      margin-top: 90px;
+      margin-top: auto;
+      padding-top: 80px;
     }
     [data-testid="agent-input-box"] {
       border-radius: 14px;
@@ -265,15 +271,35 @@ export function buildPreviewHtml({ pluginRoot = resolveDefaultPluginRoot() } = {
       </div>
     </div>
 
-    <div class="ctrl-group">
-      <strong>池与算法模式</strong>
-      <div class="ctrl-row">
-        <button id="btn-pool">当前池: gemini</button>
-        <button id="btn-mode">5h模式: smart</button>
+    <div class="ctrl-col">
+      <div class="ctrl-group">
+        <strong>池与算法模式</strong>
+        <div class="ctrl-row">
+          <button id="btn-pool">当前池: gemini</button>
+          <button id="btn-mode">5h模式: smart</button>
+        </div>
+        <div class="ctrl-row">
+          <button id="btn-cal">校准态: calibrated</button>
+          <button id="btn-unact">5h激活: 是</button>
+        </div>
       </div>
-      <div class="ctrl-row">
-        <button id="btn-cal">校准态: calibrated</button>
-        <button id="btn-unact">5h激活: 是</button>
+
+      <div class="ctrl-group">
+        <strong>状态机动作测试</strong>
+        <div class="ctrl-row">
+          <button id="btn-strike">触发睡眠罢工 (点宠物4下解锁)</button>
+          <button id="btn-end-ot">结束加班</button>
+        </div>
+        <div class="ctrl-row">
+          <button id="btn-rst-wk">周重置打卡</button>
+          <button id="btn-rst-5h">5h重置打卡</button>
+          <button id="btn-rst-both">同时重置</button>
+          <button id="btn-checkin-mode">打卡模式: 开</button>
+          <button id="btn-toggle-settings">模拟 Settings 弹窗</button>
+          <button id="btn-bubble" type="button">触发气泡</button>
+          <button id="btn-expand-now" type="button">展开/收起详情</button>
+          <button id="btn-toggle-log" type="button">日志: 隐藏</button>
+        </div>
       </div>
     </div>
 
@@ -295,21 +321,6 @@ export function buildPreviewHtml({ pluginRoot = resolveDefaultPluginRoot() } = {
         <button id="btn-reset-pace" type="button">重置自动配速</button>
       </div>
     </div>
-
-    <div class="ctrl-group">
-      <strong>状态机动作测试</strong>
-      <div class="ctrl-row">
-        <button id="btn-strike">触发睡眠罢工 (点宠物4下解锁)</button>
-        <button id="btn-end-ot">结束加班</button>
-      </div>
-      <div class="ctrl-row">
-        <button id="btn-rst-wk">周重置打卡</button>
-        <button id="btn-rst-5h">5h重置打卡</button>
-        <button id="btn-rst-both">同时重置</button>
-        <button id="btn-checkin-mode">打卡模式: 开</button>
-        <button id="btn-toggle-settings">模拟 Settings 弹窗</button>
-      </div>
-    </div>
   </div>
 
   <div class="pill-matrix-card">
@@ -322,14 +333,13 @@ export function buildPreviewHtml({ pluginRoot = resolveDefaultPluginRoot() } = {
 
   <div id="mock-settings-host"></div>
 
-  <div class="log-box" id="bridge-log">Bridge 日志将在此显示...</div>
+  <div class="log-box" id="bridge-log" hidden>Bridge 日志将在此显示...</div>
 
   <div class="chat-box-wrap">
     <div data-testid="agent-input-box">
       <div class="fake-editor" contenteditable="true">悬停猫娘/猫爪/细进度条 0.5s 展开详情；单击猫爪看配速百分比，连点猫爪放彩蛋；左键向下拖拽猫娘蓄力松手弹射，长按 1s 刷新，双击切换 5h/周~</div>
       <div class="fake-toolbar">
         <button id="btn-model-chip" type="button">Gemini 4 Neon</button>
-        <button id="btn-expand-now" type="button">强制展开/收起</button>
       </div>
     </div>
   </div>
@@ -759,9 +769,27 @@ export function buildPreviewHtml({ pluginRoot = resolveDefaultPluginRoot() } = {
       e.target.textContent = '打卡模式: ' + (previewState.config.checkInEnabled ? '开' : '关');
       sync();
     };
+    const PREVIEW_BUBBLES = [
+      { text: '节奏正好，继续保持喵~', tone: 'normal' },
+      { text: '消耗有点快喔，注意控制配速！', tone: 'warn' },
+      { text: '主人，现在是睡觉时间，本喵罢工啦！', tone: 'strike' },
+      { text: '加班模式启动，再陪主人冲刺一会儿~', tone: 'overtime' },
+      { text: '新周期开始啦，拖着我到标记处打卡上班吧！', tone: 'checkin' },
+    ];
+    let previewBubbleIdx = 0;
+    document.getElementById('btn-bubble').onclick = () => {
+      const item = PREVIEW_BUBBLES[previewBubbleIdx % PREVIEW_BUBBLES.length];
+      previewBubbleIdx += 1;
+      api().showBubble(item.text, { tone: item.tone, autoCloseSec: 6 });
+    };
     document.getElementById('btn-expand-now').onclick = () => {
       const diag = api().getDiagnostics();
       api().setExpanded(!diag.expanded);
+    };
+    document.getElementById('btn-toggle-log').onclick = (e) => {
+      logEl.hidden = !logEl.hidden;
+      e.target.textContent = '日志: ' + (logEl.hidden ? '隐藏' : '显示');
+      window.dispatchEvent(new Event('resize'));
     };
     document.getElementById('btn-toggle-settings').onclick = () => {
       const host = document.getElementById('mock-settings-host');
