@@ -1,6 +1,6 @@
 # `agy-paw-pace`
 
-面向 **Google Antigravity 2.0** 的零侵入式 **额度配速进度条** 插件，和极其猫一起轻松把握工作节奏~
+面向 **Google Antigravity 2.0** 的零侵入式**额度配速进度条**插件，和极其猫一起轻松把握工作节奏~
 
 ## 可以不看的关于项目
 
@@ -37,6 +37,8 @@
     - **普通模式**：将当前的 5 小时限额视为独立块，猫爪配速简单标记在 5 小时耗尽限额的位置。
     - **智能换算**（总之它就是很智能就对了，非开发请不用在意这里）：如果周限额重置前还能新开的 5h 窗口足够耗尽周限额时（用量瓶颈为周限额），会采用智能换算模式，猫爪配速标记位置以周限额量为准也显示在 5 小时限额跑道上。
   - 配速换算模式可以进行设置选择，智能换算会在不满足只能换算条件时回落到普通模式，也可以一直保持为普通模式标记，采用双击切换跑道来查看自己的周限额配速。
+- **状态标签**：可以查看当前状态了！在用量详情态中显示在标题附近的状态标签，会根据用量、配速、时间等进行切换。
+  - 可以在设置中关闭标签或仅显示关键标签。
 - **睡眠时间**：可以进行睡眠了（我在讲什么）！在睡眠时间内的猫猫将直接罢工不再移动计算用量，配速的计算也会扣除睡眠时间，保证工作时配速节奏正确。
   - 睡眠时间可以进行自定义设置，也可以直接关闭；
   - 配速计算时不会包括睡眠时间。因此，在还剩 1h 进入睡眠时，即便 5 小时限额刚刚激活，也会以 1h 为基准来计算配速，提醒你在睡觉之前用到足够的配额。
@@ -52,16 +54,39 @@
   - 任意限额重置后，均会触发待打卡状态，可以在任意跑道上进行打卡；
   - 待打卡状态中，猫爪配速标记不会移动，猫猫会做准备来等待上班。
 
-## 一些核心特性
+## 一些核心说明
 
 - **零侵入安全架构**：未修改宿主 `resources/app.asar`，未读写宿主在线 SQLite 或 `config.json`；本地控制面仅绑定本地并校验 `Host`、`Origin` 与随机 Token。
-- **实时线性平滑 & 动态换算比例**：
-  - 支持每日睡眠时间扣减（含跨午夜区间）与 5h 未激活态冻结；
-  - 按每个配额池独立观测 $\Delta_{\text{5h}} / \Delta_{\text{week}}$ 动态收敛换算比例 $k_{\text{pool}}$，智能换算模式在周额度充裕时自动回落普通模式，亦可切换为独立模式；
-  - 支持「标准余量条」与「左空右满（右对齐余量条）」双方向切换。
 - **原生 Settings 面板 & 双模式更新器**：
-  - 向 Antigravity 原生 Settings 挂载独立 `Paw Pace` 设置区；
-  - 支持 Git 仓库模式（`pull --ff-only`）与 GitHub Releases 模式（SHA-256 校验原子更新，保留 `data/`）。
+  - 在 Antigravity 的原生 Settings 挂载了独立 `Paw Pace` 设置区，希望其他需要设置的插件项目也能这么干；
+  - 支持 Git 仓库模式（`pull --ff-only`）与 GitHub Releases 模式更新。
+
+## 快速开始
+
+### 部署与自检（用户 / 联调）
+
+```powershell
+# 1. 部署/同步插件到 ~/.gemini/config/plugins/agy-paw-pace/
+npm run deploy
+
+# 2. 离线契约自检 / 实机只读联调（检测 Language Server、额度解析、CDP 与快捷方式）
+npm run doctor
+npm run doctor:live
+
+# 3. 快捷方式 --remote-debugging-port=0 守护检查与修补（卸载 --restore-shortcuts）
+node scripts/setup.mjs --guard-shortcuts --dry-run
+node scripts/setup.mjs --guard-shortcuts
+```
+
+### 本地开发与测试
+
+```powershell
+# 1. 运行全量单元测试
+npm test
+
+# 2. 生成独立单文件交互预览页（输出至系统临时目录）
+npm run preview:build
+```
 
 ## 目录结构
 
@@ -79,32 +104,18 @@ agy-paw-pace/
 │   ├── store/                  # 独立 data/ 数据持久化
 │   └── updater/                # 快捷方式 CDP 参数守护与 GitHub 更新器
 ├── renderer/                   # 前端渲染部分
-├── scripts/                    # 安装 (setup.mjs)、自检 (doctor.mjs)、交互预览 (build-preview.mjs)
+├── scripts/                    # 安装部署 (setup.mjs) 与运行自检 (doctor.mjs)
+├── dev/                        # 本地开发调试工具 (build-preview.mjs)
 └── tests/                      # 单元测试和端到端共存测试
 ```
 
-## 常用命令
 
-```powershell
-# 1. 运行全量单元测试
-npm test
 
-# 2. 部署/同步插件到 ~/.gemini/config/plugins/agy-paw-pace/
-npm run deploy
 
-# 3. 离线契约自检 / 实机只读联调（检测 Language Server、额度解析、CDP 与快捷方式）
-npm run doctor
-npm run doctor:live
 
-# 4. 快捷方式 --remote-debugging-port=0 守护检查与修补（卸载 --restore-shortcuts）
-node scripts/setup.mjs --guard-shortcuts --dry-run
-node scripts/setup.mjs --guard-shortcuts
+## 自定义约定
 
-# 5. 生成独立单文件交互预览页
-npm run preview:build
-```
-
-## 自定义 7×4 像素精灵表约定
+### 桌宠自定义 7×4 像素精灵表约定
 
 在 Settings 的「宠物台词 → 精灵表路径/URL」填入自定义 PNG/WebP 时，图片按 **7 行 × 4 列** 均分裁剪，从上到下 7 行依次对应：
 
@@ -116,4 +127,4 @@ npm run preview:build
 6. `overtime`（加班奔跑）
 7. `checkin_drag`（打卡拖拽）
 
-若外部精灵图加载失败，自动回退内置像素极其猫。
+外部精灵图加载失败时会自动回退内置像素极其猫。

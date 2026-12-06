@@ -15,6 +15,6 @@
     "deploy": "node scripts/setup.mjs --install",
     "doctor": "node scripts/doctor.mjs",
     "doctor:live": "node scripts/doctor.mjs --live",
-    "preview:build": "node scripts/build-preview.mjs"
+    "preview:build": "node dev/build-preview.mjs"
   }
 }
