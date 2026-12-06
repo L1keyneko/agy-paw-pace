@@ -9,6 +9,7 @@ const ENGINE_MODULE_ORDER = [
   'overtime.mjs',
   'pace-calculator.mjs',
   'reset-checkin.mjs',
+  'md3-pill-palette.mjs',
   'index.mjs',
 ];
 

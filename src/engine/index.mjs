@@ -3,6 +3,7 @@ export * from './calibration.mjs';
 export * from './overtime.mjs';
 export * from './pace-calculator.mjs';
 export * from './reset-checkin.mjs';
+export * from './md3-pill-palette.mjs';
 
 import { DEFAULT_FALLBACK_K, createEmptyPoolCalibration, recomputePoolCalibration } from './calibration.mjs';
 import { getActiveExemptRanges, reconcileOvertimeState } from './overtime.mjs';

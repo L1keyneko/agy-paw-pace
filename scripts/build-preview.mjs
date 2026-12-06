@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_CONFIG, PLUGIN_VERSION } from '../src/shared/constants.mjs';
+import { COLOR_SCHEMES, DEFAULT_CONFIG, PLUGIN_VERSION } from '../src/shared/constants.mjs';
 import { bundleRendererSource } from '../src/cdp/bundle.mjs';
 import { buildInjectionScript } from '../src/cdp/injector.mjs';
 
@@ -125,6 +125,73 @@ export function buildPreviewHtml({ pluginRoot = resolveDefaultPluginRoot() } = {
       background: #E2E8F0;
     }
     button:hover { border-color: #4F8BFF; }
+    .pill-matrix-card {
+      width: min(820px, 100%);
+      margin-top: 10px;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 14px;
+      padding: 12px 16px;
+      box-sizing: border-box;
+      font-size: 12px;
+    }
+    body.light-theme .pill-matrix-card {
+      background: rgba(255, 255, 255, 0.9);
+      border-color: rgba(15, 23, 42, 0.12);
+    }
+    .pill-matrix-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .pill-matrix-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+      gap: 8px;
+    }
+    .pill-item-btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 10px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      background: rgba(15, 23, 42, 0.35);
+      color: inherit;
+      cursor: pointer;
+      text-align: left;
+    }
+    body.light-theme .pill-item-btn {
+      background: rgba(241, 245, 249, 0.9);
+      border-color: rgba(15, 23, 42, 0.1);
+    }
+    .pill-item-btn.is-active {
+      border-color: #4F8BFF;
+      box-shadow: 0 0 0 1px rgba(79, 139, 255, 0.35);
+    }
+    .preview-pill-chip {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 9.5px;
+      font-weight: 500;
+      line-height: 1.2;
+      white-space: nowrap;
+      font-feature-settings: "palt" 1, "halt" 1;
+    }
+    .preview-pill-chip[data-cjk-punct-end="1"] {
+      padding-inline: 7.5px 2.5px;
+    }
+    .pill-item-meta {
+      font-family: ui-monospace, monospace;
+      font-size: 10px;
+      opacity: 0.72;
+    }
     .log-box {
       width: min(820px, 100%);
       height: 110px;
@@ -174,14 +241,27 @@ export function buildPreviewHtml({ pluginRoot = resolveDefaultPluginRoot() } = {
       <div class="ctrl-row">
         <button id="btn-theme">切换明/暗主题</button>
         <button id="btn-dir">方向: standard</button>
+        <button id="btn-pill-toggle">状态显示: 开</button>
       </div>
       <div class="ctrl-row">
-        <label>主色 <input id="inp-color" type="color" value="#F19CBB" /></label>
-        <label>尺寸 <select id="sel-size"><option>24</option><option selected>32</option><option>48</option><option>64</option></select></label>
+        <label>配色方案
+          <select id="sel-scheme">
+            <option value="follow_theme" selected>跟随主题</option>
+            <option value="cat_eyes">猫猫瞳色</option>
+            <option value="neon_sunset">Neon Sunset</option>
+            <option value="sunflower">Sunflower</option>
+            <option value="aurora">Aurora</option>
+          </select>
+        </label>
+        <label>宿主主色 <input id="inp-color" type="color" value="#5E72E4" /></label>
+        <label>配速标记主色 <input id="inp-marker-color" type="color" value="#F472B6" /></label>
       </div>
-      <label>细条透明度: <span id="lbl-compact-op">85%</span>
-        <input id="rng-compact-op" type="range" min="0" max="1" step="0.05" value="0.85" />
-      </label>
+      <div class="ctrl-row">
+        <label>尺寸 <select id="sel-size"><option>24</option><option selected>32</option><option>48</option><option>64</option></select></label>
+        <label>细条透明度: <span id="lbl-compact-op">75%</span>
+          <input id="rng-compact-op" type="range" min="0" max="1" step="0.05" value="0.75" />
+        </label>
+      </div>
     </div>
 
     <div class="ctrl-group">
@@ -229,6 +309,14 @@ export function buildPreviewHtml({ pluginRoot = resolveDefaultPluginRoot() } = {
         <button id="btn-toggle-settings">模拟 Settings 弹窗</button>
       </div>
     </div>
+  </div>
+
+  <div class="pill-matrix-card">
+    <div class="pill-matrix-head">
+      <strong>MD3 动态状态标签调试矩阵（点击任意标签即可切换下方真实悬浮窗状态）</strong>
+      <span id="lbl-scheme-summary" class="pill-item-meta">dark · follow_theme</span>
+    </div>
+    <div class="pill-matrix-grid" id="pill-matrix-grid"></div>
   </div>
 
   <div id="mock-settings-host"></div>
@@ -362,7 +450,165 @@ export function buildPreviewHtml({ pluginRoot = resolveDefaultPluginRoot() } = {
       };
     }
 
-    function sync() { api().updateState(structuredClone(previewState)); }
+    const COLOR_SCHEMES_MAP = ${JSON.stringify(COLOR_SCHEMES)};
+    const PILL_PRESETS = [
+      { tone: 'checkin', label: '等待打卡…' },
+      { tone: 'strike', label: '现在是睡觉时间！' },
+      { tone: 'overtime', label: '正在加班！' },
+      { tone: 'critical', label: '没、没有余量了 > <' },
+      { tone: 'warn', label: '配速分析中…' },
+      { tone: 'on_pace', label: '节奏正好！' },
+      { tone: 'overspend', label: '消耗有些快…' },
+      { tone: 'surplus', label: '还有余裕呢！' },
+      { tone: 'unlimited', label: '无、无限额度？' },
+      { tone: 'welcome', label: '你回来啦~' },
+      { tone: 'continue', label: '那么继续吧！' },
+    ];
+    let selectedPreviewTone = '';
+
+    function renderPillMatrix() {
+      const eng = window.__AGY_PAW_PACE_ENGINE__;
+      const grid = document.getElementById('pill-matrix-grid');
+      if (!eng || typeof eng.buildMd3PillPalette !== 'function' || !grid) return;
+
+      const themeMode = document.body.classList.contains('light-theme') ? 'light' : 'dark';
+      const schemeId = (previewState.config.theme && previewState.config.theme.colorScheme) || 'follow_theme';
+      const scheme = COLOR_SCHEMES_MAP[schemeId] || COLOR_SCHEMES_MAP.follow_theme;
+      const hostAccent = (previewState.config.theme && previewState.config.theme.accentColor) || '#5E72E4';
+      const markerColor = (document.getElementById('inp-marker-color') && document.getElementById('inp-marker-color').value) || '#F472B6';
+      const seedColor = schemeId === 'follow_theme' ? hostAccent : scheme.track;
+      const surplusColor = schemeId === 'follow_theme' ? 'color-mix(in srgb, ' + hostAccent + ' 74%, #FFFFFF)' : scheme.surplus;
+      const overspendColor = scheme.overspend;
+
+      const md3 = eng.buildMd3PillPalette({
+        seedColor,
+        surplusColor,
+        overspendColor,
+        paceMarkerColor: markerColor,
+        themeMode,
+      });
+      const sumEl = document.getElementById('lbl-scheme-summary');
+      if (sumEl) sumEl.textContent = themeMode + ' · ' + schemeId + ' (seed ' + seedColor + ', marker ' + markerColor + ')';
+
+      grid.textContent = '';
+      for (const item of PILL_PRESETS) {
+        const pair = md3[item.tone];
+        if (!pair) continue;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pill-item-btn' + (selectedPreviewTone === item.tone ? ' is-active' : '');
+
+        const chip = document.createElement('span');
+        chip.className = 'preview-pill-chip';
+        chip.textContent = item.label;
+        chip.style.color = pair.fg;
+        chip.style.background = pair.bg;
+        if (/[！？]$/.test(item.label)) chip.setAttribute('data-cjk-punct-end', '1');
+
+        const meta = document.createElement('span');
+        meta.className = 'pill-item-meta';
+        meta.textContent = pair.fg;
+
+        btn.appendChild(chip);
+        btn.appendChild(meta);
+        btn.onclick = () => applyPillDebugState(item.tone);
+        grid.appendChild(btn);
+      }
+    }
+
+    function applyPillDebugState(tone) {
+      selectedPreviewTone = tone;
+      const poolId = previewState.activePoolId;
+      const pool = previewState.quota.poolsById[poolId];
+      const cal = previewState.calibration.pools[poolId] || (previewState.calibration.pools[poolId] = {});
+      const now = Date.now();
+
+      // 重置基础状态
+      previewState.checkInQueue = [];
+      previewState.overtimeState = { overtime: null, exemptHistory: [], strike: null };
+      previewState.strikeNoticeId = '';
+      previewState.config.sleep = { enabled: false, start: '00:00', end: '08:00' };
+      cal.status = 'calibrated';
+      cal.k = 4.2;
+      cal.persistedK = 4.2;
+      pool.fiveHour = { remainingPct: 60, resetMs: now + 3 * 3600e3, unactivated: false, disabled: false };
+      pool.weekly = { remainingPct: 75, resetMs: now + 4 * 86400e3, disabled: false };
+      manualPace.fiveHour = 60;
+      manualPace.weekly = 60;
+
+      if (tone === 'checkin') {
+        previewState.checkInQueue = [
+          { id: poolId + ':5h:' + now, poolId, barType: '5h', prevRemainingPct: 48, status: 'pending' },
+        ];
+      } else if (tone === 'strike' || tone === 'overtime') {
+        const d = new Date();
+        const sh = String(d.getHours()).padStart(2, '0');
+        const eh = String((d.getHours() + 2) % 24).padStart(2, '0');
+        previewState.config.sleep = { enabled: true, start: sh + ':00', end: eh + ':00' };
+        let otState = window.__AGY_PAW_PACE_ENGINE__.evaluateSleepStrike({
+          overtimeState: previewState.overtimeState,
+          nowMs: now,
+          sleepConfig: previewState.config.sleep,
+          workDetected: true,
+        }).state;
+        if (tone === 'overtime') {
+          for (let i = 0; i < 4; i++) {
+            otState = window.__AGY_PAW_PACE_ENGINE__.registerStrikeClick({
+              overtimeState: otState,
+              nowMs: now + i * 50,
+              sleepConfig: previewState.config.sleep,
+              exemptMode: 'from_activation',
+            }).state;
+          }
+        }
+        previewState.overtimeState = otState;
+      } else if (tone === 'critical') {
+        pool.fiveHour.remainingPct = 8;
+        manualPace.fiveHour = 55;
+      } else if (tone === 'warn') {
+        cal.status = 'calibrating';
+        cal.k = null;
+        cal.persistedK = null;
+      } else if (tone === 'on_pace') {
+        pool.fiveHour.remainingPct = 60;
+        manualPace.fiveHour = 60;
+      } else if (tone === 'overspend') {
+        pool.fiveHour.remainingPct = 35;
+        manualPace.fiveHour = 65;
+      } else if (tone === 'surplus') {
+        pool.fiveHour.remainingPct = 85;
+        manualPace.fiveHour = 55;
+      } else if (tone === 'unlimited') {
+        pool.fiveHour = { remainingPct: 80, resetMs: 0, unactivated: false, disabled: false };
+      } else if (tone === 'welcome') {
+        // 通过切换未激活态并在状态上提示说明；若要看真实 welcome，可重载或直接触发重注
+        pool.fiveHour = { remainingPct: 100, resetMs: 0, unactivated: true, disabled: false };
+        if (window.__AGY_PAW_PACE_BOOTSTRAP__) {
+          window.__AGY_PAW_PACE_BOOTSTRAP__.initialState = structuredClone(previewState);
+          window.__AGY_PAW_PACE_BOOTSTRAP__.bundleHash = 'preview-welcome-' + now;
+          const scripts = document.getElementsByTagName('script');
+          for (const s of scripts) {
+            if (s.textContent && s.textContent.includes('__AGY_PAW_PACE__')) {
+              try { (0, eval)(s.textContent); } catch {}
+              break;
+            }
+          }
+        }
+      } else if (tone === 'continue') {
+        pool.fiveHour = { remainingPct: 100, resetMs: 0, unactivated: true, disabled: false };
+      }
+
+      document.getElementById('rng-5h').value = String(pool.fiveHour.remainingPct);
+      document.getElementById('lbl-5h').textContent = pool.fiveHour.remainingPct + '%';
+      sync();
+      api().setExpanded(true);
+      renderPillMatrix();
+    }
+
+    function sync() {
+      api().updateState(structuredClone(previewState));
+      renderPillMatrix();
+    }
 
     document.getElementById('btn-theme').onclick = () => {
       document.body.classList.toggle('light-theme');
@@ -374,9 +620,25 @@ export function buildPreviewHtml({ pluginRoot = resolveDefaultPluginRoot() } = {
       e.target.textContent = '方向: ' + next;
       sync();
     };
+    document.getElementById('btn-pill-toggle').onclick = (e) => {
+      previewState.config.showStatusPill = previewState.config.showStatusPill === false;
+      e.target.textContent = '状态显示: ' + (previewState.config.showStatusPill !== false ? '开' : '关');
+      sync();
+    };
+    document.getElementById('sel-scheme').onchange = (e) => {
+      previewState.config.theme.colorScheme = e.target.value;
+      sync();
+    };
     document.getElementById('inp-color').oninput = (e) => {
       previewState.config.theme.accentColor = e.target.value;
+      document.documentElement.style.setProperty('--vscode-button-background', e.target.value);
       sync();
+    };
+    document.getElementById('inp-marker-color').oninput = (e) => {
+      if (api() && typeof api().setPaceMarkerColor === 'function') {
+        api().setPaceMarkerColor(e.target.value);
+      }
+      renderPillMatrix();
     };
     document.getElementById('rng-compact-op').oninput = (e) => {
       const v = Number(e.target.value);
@@ -517,6 +779,13 @@ export function buildPreviewHtml({ pluginRoot = resolveDefaultPluginRoot() } = {
       dlg.appendChild(inner);
       host.appendChild(dlg);
     };
+
+    // 首次打开预览页时默认展开详情并渲染 MD3 状态标签矩阵
+    document.documentElement.style.setProperty('--vscode-button-background', '#5E72E4');
+    renderPillMatrix();
+    setTimeout(() => {
+      try { api().setExpanded(true); } catch {}
+    }, 80);
   </script>
 </body>
 </html>`;

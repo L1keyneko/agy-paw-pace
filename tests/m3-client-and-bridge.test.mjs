@@ -399,6 +399,7 @@ test('bundled client handles mount, hover/double-click, strike 4-click, check-in
   assert.equal(findByClass(rootEl, 'pp-checkin-zone').length, 0, '应已删去原先的打卡位置提示元素');
   const petXBeforeCheckIn = api.getDiagnostics().petX;
   const checkInState = structuredClone(initialState);
+  checkInState.config.sleep.enabled = false;
   checkInState.quota.poolsById.gemini.fiveHour.remainingPct = 100;
   checkInState.checkInQueue = [
     { id: 'gemini:5h:999', poolId: 'gemini', barType: '5h', prevRemainingPct: 60, status: 'pending' },
@@ -545,41 +546,70 @@ test('bundled client handles mount, hover/double-click, strike 4-click, check-in
   assert.equal(stageEl.getAttribute('data-paused'), '1');
   assert.equal(api.getDiagnostics().paused, true);
 
-  // 验证状态标签 5 种状态文案、优先级、配色 tone 与 showStatusPill 开关
+  // 验证状态标签完整状态文案、优先级、配色 tone、CJK 尾部标点视觉平衡与 showStatusPill 开关
   const statusPillEl = findByClass(rootEl, 'pp-status-pill')[0];
   assert.ok(statusPillEl, '应存在状态标签元素');
   assert.match(bundled.source, /\.pp-status-pill\[data-tone="overtime"\][\s\S]*?#3949AB/);
   assert.match(bundled.source, /\.pp-status-pill\[data-tone="overspend"\][\s\S]*?var\(--pp-overspend-color\)/);
   assert.match(bundled.source, /\.pp-status-pill\[data-tone="surplus"\][\s\S]*?var\(--pp-surplus-color\)/);
+  assert.match(bundled.source, /\.pp-status-pill\[data-cjk-punct-end="1"\][\s\S]*?padding-inline/);
 
-  // 1) 超额态（实际余量 < 虚拟余量）：消耗有些快…
+  // 1) 超额态（高于告警阈值，且实际余量 < 虚拟余量 - 3%）：消耗有些快…
   const overPillState = structuredClone(initialState);
+  overPillState.config.sleep.enabled = false;
   overPillState.config.powerSaveMode = false;
+  overPillState.config.lowQuotaThresholdPct = 10;
   overPillState.calibration = { pools: { gemini: { status: 'calibrated', k: 4, persistedK: 4, samples: [] } } };
-  overPillState.quota.poolsById.gemini.fiveHour.remainingPct = 10;
+  overPillState.quota.poolsById.gemini.fiveHour.remainingPct = 12;
   api.updateState(overPillState);
   assert.equal(statusPillEl.hidden, false);
   assert.equal(statusPillEl.textContent, '消耗有些快…');
   assert.equal(statusPillEl.getAttribute('data-tone'), 'overspend');
+  assert.equal(statusPillEl.getAttribute('data-cjk-punct-end'), '0');
 
-  // 2) 余量态（实际余量 > 虚拟余量）：还有余裕呢！
+  // 1.5) 节奏刚好（|diffPct| <= 3%）：节奏正好！
+  const onPacePillState = structuredClone(overPillState);
+  const currentPace5h = win.__AGY_PAW_PACE_ENGINE__.evaluatePoolPace({
+    pool: onPacePillState.quota.poolsById.gemini,
+    calibrationPool: onPacePillState.calibration.pools.gemini,
+    config: onPacePillState.config,
+    nowMs: Date.now(),
+  }).fiveHour;
+  onPacePillState.quota.poolsById.gemini.fiveHour.remainingPct = currentPace5h.virtualPct;
+  api.updateState(onPacePillState);
+  assert.equal(statusPillEl.hidden, false);
+  assert.equal(statusPillEl.textContent, '节奏正好！');
+  assert.equal(statusPillEl.getAttribute('data-tone'), 'on_pace');
+  assert.equal(statusPillEl.getAttribute('data-cjk-punct-end'), '1');
+
+  // 2) 余量态（实际余量 > 虚拟余量 + 3%）：还有余裕呢！
   const surplusPillState = structuredClone(overPillState);
   surplusPillState.quota.poolsById.gemini.fiveHour.remainingPct = 95;
   api.updateState(surplusPillState);
   assert.equal(statusPillEl.hidden, false);
   assert.equal(statusPillEl.textContent, '还有余裕呢！');
   assert.equal(statusPillEl.getAttribute('data-tone'), 'surplus');
+  assert.equal(statusPillEl.getAttribute('data-cjk-punct-end'), '1');
 
-  // 3) 校准中优先于超额/余量态：正在收集样本…
+  // 3) 校准中优先于超额/余量/节奏刚好态：配速分析中…
   const calPillState = structuredClone(surplusPillState);
   calPillState.calibration = { pools: { gemini: { status: 'calibrating', k: null, persistedK: null, samples: [] } } };
   api.updateState(calPillState);
   assert.equal(statusPillEl.hidden, false);
-  assert.equal(statusPillEl.textContent, '正在收集样本…');
+  assert.equal(statusPillEl.textContent, '配速分析中…');
   assert.equal(statusPillEl.getAttribute('data-tone'), 'warn');
 
-  // 4) 罢工中优先于校准/配速态：罢工中…（无计数）
-  const strikePillState = structuredClone(calPillState);
+  // 3.5) 额度告急优先于校准中：没、没有余量了 > <
+  const criticalPillState = structuredClone(calPillState);
+  criticalPillState.quota.poolsById.gemini.fiveHour.remainingPct = 10;
+  api.updateState(criticalPillState);
+  assert.equal(statusPillEl.hidden, false);
+  assert.equal(statusPillEl.textContent, '没、没有余量了 > <');
+  assert.equal(statusPillEl.getAttribute('data-tone'), 'critical');
+
+  // 4) 罢工中优先于额度告急/校准/配速态：现在是睡觉时间！
+  const strikePillState = structuredClone(criticalPillState);
+  strikePillState.config.sleep.enabled = true;
   strikePillState.overtimeState = win.__AGY_PAW_PACE_ENGINE__.evaluateSleepStrike({
     overtimeState: strikePillState.overtimeState,
     nowMs: Date.now(),
@@ -588,10 +618,11 @@ test('bundled client handles mount, hover/double-click, strike 4-click, check-in
   }).state;
   api.updateState(strikePillState);
   assert.equal(statusPillEl.hidden, false);
-  assert.equal(statusPillEl.textContent, '罢工中…');
+  assert.equal(statusPillEl.textContent, '现在是睡觉时间！');
   assert.equal(statusPillEl.getAttribute('data-tone'), 'strike');
+  assert.equal(statusPillEl.getAttribute('data-cjk-punct-end'), '1');
 
-  // 4.5) 待打卡状态不视为罢工：即使存在罢工态也显示「等待打卡」(#FF9AA2) 且宠物不进入罢工动画
+  // 4.5) 待打卡状态不视为罢工：即使存在罢工态也显示「等待打卡…」(#FF9AA2) 且宠物不进入罢工动画
   assert.match(bundled.source, /\.pp-status-pill\[data-tone="checkin"\][\s\S]*?#FF9AA2/);
   const checkInPillState = structuredClone(strikePillState);
   checkInPillState.checkInQueue = [
@@ -599,12 +630,40 @@ test('bundled client handles mount, hover/double-click, strike 4-click, check-in
   ];
   api.updateState(checkInPillState);
   assert.equal(statusPillEl.hidden, false);
-  assert.equal(statusPillEl.textContent, '等待打卡');
+  assert.equal(statusPillEl.textContent, '等待打卡…');
   assert.equal(statusPillEl.getAttribute('data-tone'), 'checkin');
   assert.equal(api.getDiagnostics().petState, 'idle');
 
+  // 4.6) 完成打卡后在发新消息前（5h 仍未激活且已校准）显示持续提示：那么继续吧！
+  const afterCheckInStandbyState = structuredClone(overPillState);
+  afterCheckInStandbyState.checkInQueue = [];
+  afterCheckInStandbyState.quota.poolsById.gemini.fiveHour = {
+    remainingPct: 100,
+    resetMs: 0,
+    unactivated: true,
+  };
+  api.updateState(afterCheckInStandbyState);
+  assert.equal(statusPillEl.hidden, false);
+  assert.equal(statusPillEl.textContent, '那么继续吧！');
+  assert.equal(statusPillEl.getAttribute('data-tone'), 'continue');
+  assert.equal(statusPillEl.getAttribute('data-cjk-punct-end'), '1');
+
+  // 4.7) 没有返回重置时间时显示无限提示：无、无限额度？
+  const unlimitedPillState = structuredClone(overPillState);
+  unlimitedPillState.quota.poolsById.gemini.fiveHour = {
+    remainingPct: 80,
+    resetMs: 0,
+    unactivated: false,
+  };
+  api.updateState(unlimitedPillState);
+  assert.equal(statusPillEl.hidden, false);
+  assert.equal(statusPillEl.textContent, '无、无限额度？');
+  assert.equal(statusPillEl.getAttribute('data-tone'), 'unlimited');
+  assert.equal(statusPillEl.getAttribute('data-cjk-punct-end'), '1');
+
   // 5) 加班中优先于校准/配速态：正在加班！
   const overtimePillState = structuredClone(calPillState);
+  overtimePillState.config.sleep.enabled = true;
   let otRes = { state: strikePillState.overtimeState };
   for (let i = 0; i < 4; i++) {
     otRes = win.__AGY_PAW_PACE_ENGINE__.registerStrikeClick({
@@ -626,12 +685,26 @@ test('bundled client handles mount, hover/double-click, strike 4-click, check-in
   api.updateState(hiddenPillState);
   assert.equal(statusPillEl.hidden, true);
 
-  // 幂等重注清理旧实例，不重复挂载根节点
-  win.__AGY_PAW_PACE_BOOTSTRAP__ = { ...win.__AGY_PAW_PACE_BOOTSTRAP__, bundleHash: 'reinjecthash' };
+  // 幂等重注清理旧实例，不重复挂载根节点；并顺便验证首次打开即离线重置且已校准时显示欢迎提示「你回来啦~」
+  const welcomeInitialState = structuredClone(overPillState);
+  welcomeInitialState.quota.poolsById.gemini.fiveHour = {
+    remainingPct: 100,
+    resetMs: 0,
+    unactivated: true,
+  };
+  win.__AGY_PAW_PACE_BOOTSTRAP__ = {
+    ...win.__AGY_PAW_PACE_BOOTSTRAP__,
+    bundleHash: 'reinjecthash',
+    initialState: welcomeInitialState,
+  };
   vm.runInNewContext(bundled.source, win);
   assert.equal(api.getDiagnostics().destroyed, true);
   const roots = body.children.filter((c) => c.id === 'agy-paw-pace-root');
   assert.equal(roots.length, 1);
+  const reinjectedPillEl = findByClass(roots[0], 'pp-status-pill')[0];
+  assert.equal(reinjectedPillEl.hidden, false);
+  assert.equal(reinjectedPillEl.textContent, '你回来啦~');
+  assert.equal(reinjectedPillEl.getAttribute('data-tone'), 'welcome');
   } finally {
     try { win.__AGY_PAW_PACE__?.teardown(); } catch {}
     try { api?.teardown(); } catch {}

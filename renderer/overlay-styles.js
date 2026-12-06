@@ -157,7 +157,7 @@
 .pp-status-pill {
   display: inline-flex;
   align-items: center;
-  padding: 1px 5.5px;
+  padding: 1px 6px;
   border-radius: 999px;
   font-size: 9.5px;
   font-weight: 500;
@@ -165,6 +165,11 @@
   color: var(--pp-muted);
   background: var(--pp-pill-bg);
   white-space: nowrap;
+  font-feature-settings: "palt" 1, "halt" 1;
+}
+
+.pp-status-pill[data-cjk-punct-end="1"] {
+  padding-inline: 7.5px 2.5px;
 }
 
 .pp-status-pill[hidden] {
@@ -172,23 +177,33 @@
 }
 
 .pp-status-pill[data-tone="checkin"] {
-  color: #FF9AA2;
-  background: rgba(255, 154, 162, 0.16);
+  color: var(--pp-pill-checkin-fg, #FF9AA2);
+  background: var(--pp-pill-checkin-bg, rgba(255, 154, 162, 0.16));
 }
 
 .pp-status-pill[data-tone="warn"] {
-  color: #D97706;
-  background: rgba(245, 158, 11, 0.16);
+  color: var(--pp-pill-warn-fg, #D97706);
+  background: var(--pp-pill-warn-bg, rgba(245, 158, 11, 0.16));
 }
 
 .pp-status-pill[data-tone="strike"] {
-  color: #F43F5E;
-  background: rgba(244, 63, 94, 0.16);
+  color: var(--pp-pill-strike-fg, #F43F5E);
+  background: var(--pp-pill-strike-bg, rgba(244, 63, 94, 0.16));
 }
 
 .pp-status-pill[data-tone="overtime"] {
-  color: #3949AB;
-  background: rgba(57, 73, 171, 0.16);
+  color: var(--pp-pill-overtime-fg, #3949AB);
+  background: var(--pp-pill-overtime-bg, rgba(57, 73, 171, 0.16));
+}
+
+.pp-status-pill[data-tone="critical"] {
+  color: var(--pp-pill-critical-fg, #E11D48);
+  background: var(--pp-pill-critical-bg, rgba(225, 29, 72, 0.18));
+}
+
+.pp-status-pill[data-tone="on_pace"] {
+  color: var(--pp-pill-on_pace-fg, var(--pp-accent));
+  background: var(--pp-pill-on_pace-bg, color-mix(in srgb, var(--pp-accent) 16%, transparent));
 }
 
 .pp-status-pill[data-tone="overspend"] {
@@ -199,6 +214,21 @@
 .pp-status-pill[data-tone="surplus"] {
   color: var(--pp-surplus-color);
   background: color-mix(in srgb, var(--pp-surplus-color) 16%, transparent);
+}
+
+.pp-status-pill[data-tone="unlimited"] {
+  color: var(--pp-pill-unlimited-fg, var(--pp-accent));
+  background: var(--pp-pill-unlimited-bg, color-mix(in srgb, var(--pp-accent) 16%, transparent));
+}
+
+.pp-status-pill[data-tone="welcome"] {
+  color: var(--pp-pill-welcome-fg, var(--pp-accent));
+  background: var(--pp-pill-welcome-bg, color-mix(in srgb, var(--pp-accent) 16%, transparent));
+}
+
+.pp-status-pill[data-tone="continue"] {
+  color: var(--pp-pill-continue-fg, var(--pp-accent));
+  background: var(--pp-pill-continue-bg, color-mix(in srgb, var(--pp-accent) 16%, transparent));
 }
 
 /* 进度条主行：简洁态为紧贴上沿的细描边进度条，详情态抬升变粗 */

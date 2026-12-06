@@ -87,6 +87,9 @@
   let lastAnchorFound = null;
   let lastModelSignature = '';
   let lastTheme = 'dark';
+  let lastPillPaletteKey = '';
+  let paceMarkerDominantColor =
+    (Engine && Engine.DEFAULT_PACE_MARKER_HEX) || '#F472B6';
 
   let hoverExpandTimer = 0;
   let autoHideTimer = 0;
@@ -119,6 +122,9 @@
   let lastNormalPetPct = null;
   let checkInHoldPct = null;
   let prevHadActiveCheckIn = false;
+  let initialQuotaPoolSeen = false;
+  let welcomePendingByPool = Object.create(null);
+  let continueAfterCheckInByPool = Object.create(null);
   let lastStrikeNoticeId = '';
   let dragState = null;
   let longPressState = null;
@@ -1500,6 +1506,27 @@
     stageEl.style.setProperty('--pp-accent', palette.track);
     stageEl.style.setProperty('--pp-surplus-color', palette.surplus);
     stageEl.style.setProperty('--pp-overspend-color', palette.overspend);
+    if (Engine && typeof Engine.buildMd3PillPalette === 'function') {
+      const markerColor =
+        (cfg.paceMarker && typeof cfg.paceMarker.color === 'string' && cfg.paceMarker.color.trim()) ||
+        paceMarkerDominantColor;
+      const pillKey = `${lastTheme}|${palette.track}|${palette.surplus}|${palette.overspend}|${markerColor}`;
+      if (pillKey !== lastPillPaletteKey) {
+        lastPillPaletteKey = pillKey;
+        const pillPalette = Engine.buildMd3PillPalette({
+          seedColor: palette.track,
+          surplusColor: palette.surplus,
+          overspendColor: palette.overspend,
+          paceMarkerColor: markerColor,
+          themeMode: lastTheme,
+        });
+        for (const [toneKey, pair] of Object.entries(pillPalette)) {
+          if (!pair) continue;
+          stageEl.style.setProperty(`--pp-pill-${toneKey}-fg`, pair.fg);
+          stageEl.style.setProperty(`--pp-pill-${toneKey}-bg`, pair.bg);
+        }
+      }
+    }
     stageEl.style.setProperty('--pp-opacity', '1');
     const compactOp = Number(cfg.theme && cfg.theme.compactBarOpacity);
     stageEl.style.setProperty(
@@ -1541,6 +1568,11 @@
       }
     } else if (prevHadActiveCheckIn) {
       // 其他对话框完成打卡或状态同步清空待打卡队列：同步退出待打卡态并归位
+      const completedPoolId = (pool && pool.poolId) || getActivePoolId();
+      if (completedPoolId) {
+        delete welcomePendingByPool[completedPoolId];
+        continueAfterCheckInByPool[completedPoolId] = true;
+      }
       const prevX = parseFloat(petHitEl.style.left);
       const prevY = Number.isFinite(parseFloat(petHitEl.style.top))
         ? parseFloat(petHitEl.style.top)
@@ -1569,49 +1601,92 @@
     }
     prevHadActiveCheckIn = Boolean(activeCheckIn);
 
+    const activePoolId = (pool && pool.poolId) || getActivePoolId();
+    const fiveHourBucket = pool && pool.fiveHour ? pool.fiveHour : null;
+    const isFiveHourUnactivated = Boolean(fiveHourBucket && fiveHourBucket.unactivated);
+
+    if (pool && !initialQuotaPoolSeen) {
+      initialQuotaPoolSeen = true;
+      if (isFiveHourUnactivated && !activeCheckIn && activePoolId) {
+        welcomePendingByPool[activePoolId] = true;
+      }
+    }
+    if (pace && pace.fiveHour && pace.fiveHour.activated && activePoolId) {
+      delete welcomePendingByPool[activePoolId];
+      delete continueAfterCheckInByPool[activePoolId];
+    }
+
     const overtimeState = getActiveOvertimeState();
     const strikeActive = !activeCheckIn && Boolean(overtimeState && overtimeState.strike && overtimeState.strike.active);
     const showStatusPill = cfg.showStatusPill !== false;
     const activeStatus = activeBarData && activeBarData.status ? activeBarData.status : null;
     const activeDiffPct = activeStatus && Number.isFinite(activeStatus.diffPct) ? activeStatus.diffPct : 0;
+    const lowQuotaThresholdPct = Number.isFinite(Number(cfg.lowQuotaThresholdPct))
+      ? Number(cfg.lowQuotaThresholdPct)
+      : 10;
+    const onPaceTolerancePct =
+      Engine && Number.isFinite(Engine.ON_PACE_TOLERANCE_PCT) ? Engine.ON_PACE_TOLERANCE_PCT : 3;
+    const isCriticalByThreshold = Boolean(
+      activeStatus &&
+        activeStatus.activated &&
+        lowQuotaThresholdPct > 0 &&
+        Number.isFinite(activeStatus.effectiveActualPct) &&
+        activeStatus.effectiveActualPct <= lowQuotaThresholdPct
+    );
+    const isNoResetTime = Boolean(
+      pace &&
+        activeStatus &&
+        !activeStatus.activated &&
+        (effectiveBar === 'weekly' || !isFiveHourUnactivated)
+    );
+    const isFiveHourStandby = Boolean(
+      pace && effectiveBar === '5h' && activeStatus && !activeStatus.activated && isFiveHourUnactivated
+    );
     let isOvertimeBadge = false;
     let isStatusVisible = false;
 
+    const applyStatusPill = (tone, text) => {
+      statusPillEl.hidden = false;
+      statusPillEl.setAttribute('data-tone', tone);
+      statusPillEl.textContent = text;
+      statusPillEl.setAttribute('data-cjk-punct-end', /[！？]$/.test(text) ? '1' : '0');
+      isStatusVisible = true;
+    };
+
     if (!showStatusPill) {
       statusPillEl.hidden = true;
+      statusPillEl.setAttribute('data-cjk-punct-end', '0');
     } else if (activeCheckIn) {
-      statusPillEl.hidden = false;
-      statusPillEl.setAttribute('data-tone', 'checkin');
-      statusPillEl.textContent = '等待打卡';
-      isStatusVisible = true;
+      applyStatusPill('checkin', '等待打卡…');
     } else if (strikeActive) {
-      statusPillEl.hidden = false;
-      statusPillEl.setAttribute('data-tone', 'strike');
-      statusPillEl.textContent = '罢工中…';
-      isStatusVisible = true;
+      applyStatusPill('strike', '现在是睡觉时间！');
     } else if (pace && pace.overtimeActive) {
-      statusPillEl.hidden = false;
-      statusPillEl.setAttribute('data-tone', 'overtime');
-      statusPillEl.textContent = '正在加班！';
+      applyStatusPill('overtime', '正在加班！');
       isOvertimeBadge = true;
-      isStatusVisible = true;
+    } else if (isCriticalByThreshold) {
+      applyStatusPill('critical', '没、没有余量了 > <');
     } else if (pace && pace.isCalibrating) {
-      statusPillEl.hidden = false;
-      statusPillEl.setAttribute('data-tone', 'warn');
-      statusPillEl.textContent = '正在收集样本…';
-      isStatusVisible = true;
-    } else if (activeStatus && activeStatus.activated && activeDiffPct < -1e-6) {
-      statusPillEl.hidden = false;
-      statusPillEl.setAttribute('data-tone', 'overspend');
-      statusPillEl.textContent = '消耗有些快…';
-      isStatusVisible = true;
-    } else if (activeStatus && activeStatus.activated && activeDiffPct > 1e-6) {
-      statusPillEl.hidden = false;
-      statusPillEl.setAttribute('data-tone', 'surplus');
-      statusPillEl.textContent = '还有余裕呢！';
-      isStatusVisible = true;
+      applyStatusPill('warn', '配速分析中…');
+    } else if (activeStatus && activeStatus.activated && Math.abs(activeDiffPct) <= onPaceTolerancePct) {
+      applyStatusPill('on_pace', '节奏正好！');
+    } else if (activeStatus && activeStatus.activated && activeDiffPct < -onPaceTolerancePct) {
+      applyStatusPill('overspend', '消耗有些快…');
+    } else if (activeStatus && activeStatus.activated && activeDiffPct > onPaceTolerancePct) {
+      applyStatusPill('surplus', '还有余裕呢！');
+    } else if (isNoResetTime) {
+      applyStatusPill('unlimited', '无、无限额度？');
+    } else if (
+      isFiveHourStandby &&
+      activePoolId &&
+      welcomePendingByPool[activePoolId] &&
+      !continueAfterCheckInByPool[activePoolId]
+    ) {
+      applyStatusPill('welcome', '你回来啦~');
+    } else if (isFiveHourStandby) {
+      applyStatusPill('continue', '那么继续吧！');
     } else {
       statusPillEl.hidden = true;
+      statusPillEl.setAttribute('data-cjk-punct-end', '0');
     }
 
     applyActiveBarUi(effectiveBar, activeBarData, activeCheckIn, nowMs);
@@ -2320,6 +2395,11 @@
         }
       }
       localRemovedCheckInIds.add(finished.event.id);
+      const checkedPoolId = finished.event.poolId || (pool && pool.poolId) || getActivePoolId();
+      if (checkedPoolId) {
+        delete welcomePendingByPool[checkedPoolId];
+        continueAfterCheckInByPool[checkedPoolId] = true;
+      }
       checkInHoldPct = null;
       prevHadActiveCheckIn = false;
       sendBridge('checkin_completed', { eventId: finished.event.id, clearAll: true });
@@ -2825,6 +2905,14 @@
     } catch {}
   }
 
+  function setPaceMarkerColor(color) {
+    const next = String(color || '').trim() || ((Engine && Engine.DEFAULT_PACE_MARKER_HEX) || '#F472B6');
+    if (next === paceMarkerDominantColor) return;
+    paceMarkerDominantColor = next;
+    lastPillPaletteKey = '';
+    updateView();
+  }
+
   G[GLOBAL_KEY] = {
     version: boot.version || '0.1.0',
     bundleHash: boot.bundleHash || '',
@@ -2833,6 +2921,7 @@
     notifyTurnCompleted,
     setExpanded,
     switchBar,
+    setPaceMarkerColor,
     showBubble,
     hideBubble,
     getPetOverlapState,
