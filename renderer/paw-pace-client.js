@@ -1484,8 +1484,12 @@
   function updateView(nowMs = Date.now()) {
     if (destroyed) return;
     const cfg = getConfig();
+    lastTheme = detectHostTheme();
     if (cfg.enabled === false) {
       rootEl.style.display = 'none';
+      if (settingsPanel) {
+        settingsPanel.sync(state, { theme: lastTheme });
+      }
       return;
     }
     if (lastAnchorFound) {
@@ -1500,7 +1504,6 @@
       else ensureAnimLoop();
     }
 
-    lastTheme = detectHostTheme();
     const palette = resolveColorSchemePalette(cfg, lastTheme);
     stageEl.setAttribute('data-theme', lastTheme);
     stageEl.setAttribute('data-direction', cfg.barDirection === 'right_aligned' ? 'right_aligned' : 'standard');
@@ -2735,7 +2738,10 @@
       mutationObserver = new MutationObserver(() => {
         scheduleGeometrySync();
         scheduleModelAndTurnCheck();
-        if (settingsPanel) settingsPanel.sync(state, { theme: lastTheme });
+        if (settingsPanel) {
+          lastTheme = detectHostTheme();
+          settingsPanel.sync(state, { theme: lastTheme });
+        }
       });
       mutationObserver.observe(document.body, {
         childList: true,
@@ -2758,6 +2764,7 @@
     document.addEventListener('keydown', onDocumentKeyDown, true);
 
     if (!settingsPanel && SettingsPanelMod && typeof SettingsPanelMod.createSettingsPanel === 'function') {
+      lastTheme = detectHostTheme();
       settingsPanel = SettingsPanelMod.createSettingsPanel({ sendBridge });
       settingsPanel.sync(state, { theme: lastTheme });
     }
