@@ -171,6 +171,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   barDirection: 'standard',
   fiveHourMode: 'smart',
   checkInEnabled: true,
+  resetSparklesEnabled: true,
   powerSaveMode: false,
   statusPillMode: 'full',
   lowQuotaThresholdPct: 10,

@@ -2140,6 +2140,15 @@
           card.appendChild(r.row);
         }
 
+        {
+          const r = makeRow('跑道提醒动效', '重置发生时跑道出现星光动效。');
+          refs.resetSparklesToggle = makeToggle((checked) =>
+            sendPatch({ resetSparklesEnabled: checked })
+          );
+          r.ctrl.appendChild(refs.resetSparklesToggle.el);
+          card.appendChild(r.row);
+        }
+
         inner.appendChild(group);
       }
 
@@ -2834,6 +2843,7 @@
 
       refs.hoverExpandDd.setValue(toSpeedTier(cfg.hoverExpandSec, 1));
       refs.autoHideDd.setValue(toSpeedTier(cfg.autoHideSec, 1));
+      refs.resetSparklesToggle.setChecked(cfg.resetSparklesEnabled !== false);
 
       const pet = cfg.pet || {};
       const petSize = Number.isFinite(Number(pet.sizePx)) ? Number(pet.sizePx) : 32;

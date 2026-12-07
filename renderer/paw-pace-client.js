@@ -377,12 +377,14 @@
   }
 
   function isQuotaBarResetReady(barData) {
+    if (getConfig().resetSparklesEnabled === false) return false;
     if (!barData) return false;
     const pct = Number(barData.actualPct);
     return Number.isFinite(pct) && pct >= 100 - 1e-6;
   }
 
   function isTimeBarResetReady({ barData, hasValidReset, remainingMs, windowMs }) {
+    if (getConfig().resetSparklesEnabled === false) return false;
     if (!barData) return false;
     if (!hasValidReset) return true;
     return Number.isFinite(remainingMs) && Number.isFinite(windowMs) && remainingMs >= windowMs - 1000;

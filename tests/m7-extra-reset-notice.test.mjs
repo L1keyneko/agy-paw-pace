@@ -662,7 +662,14 @@ test('quota bar and time bar toggle Magic UI sparkles reminder on full reset, tr
     assert.equal(quotaRow.getAttribute('data-reset-ready'), '1');
     assert.equal(timeRow.getAttribute('data-reset-ready'), '0');
 
-    // 5) 发送消息产生消耗（5h 剩余变为 94%，时间剩 4h59m）：两者均消失
+    // 5) 关闭 resetSparklesEnabled 开关：即使满额也不显示星光提醒
+    const disabledSparklesState = structuredClone(state);
+    disabledSparklesState.config.resetSparklesEnabled = false;
+    api.updateState(disabledSparklesState);
+    assert.equal(quotaRow.getAttribute('data-reset-ready'), '0');
+    assert.equal(timeRow.getAttribute('data-reset-ready'), '0');
+
+    // 6) 发送消息产生消耗（5h 剩余变为 94%，时间剩 4h59m）：两者均消失
     const consumedState = structuredClone(state);
     consumedState.quota.pools[0].fiveHour = {
       windowKind: '5h',
@@ -676,7 +683,7 @@ test('quota bar and time bar toggle Magic UI sparkles reminder on full reset, tr
     assert.equal(quotaRow.getAttribute('data-reset-ready'), '0');
     assert.equal(timeRow.getAttribute('data-reset-ready'), '0');
 
-    // 6) 校验样式表中包含 Magic UI Sparkles 4 色与动画规则
+    // 7) 校验样式表中包含 Magic UI Sparkles 4 色与动画规则
     const css = win.__AGY_PAW_PACE_MODS__.overlayStyles.getOverlayCss();
     assert.ok(css.includes('.pp-bar-sparkles'));
     assert.ok(css.includes('@keyframes pp-magic-sparkle'));

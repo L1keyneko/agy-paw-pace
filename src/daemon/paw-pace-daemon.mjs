@@ -71,6 +71,9 @@ export function sanitizeConfigPatch(rawPatch) {
   if (typeof rawPatch.checkInEnabled === 'boolean') {
     patch.checkInEnabled = rawPatch.checkInEnabled;
   }
+  if (typeof rawPatch.resetSparklesEnabled === 'boolean') {
+    patch.resetSparklesEnabled = rawPatch.resetSparklesEnabled;
+  }
   if (typeof rawPatch.powerSaveMode === 'boolean') {
     patch.powerSaveMode = rawPatch.powerSaveMode;
   }
