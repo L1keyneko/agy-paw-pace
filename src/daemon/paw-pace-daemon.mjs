@@ -11,12 +11,16 @@ import { detectModelPoolFromText } from '../quota/parser.mjs';
 import { createQuotaCollector } from '../quota/collector.mjs';
 import { createCdpInjector } from '../cdp/injector.mjs';
 import {
+  acknowledgeExtraResetNotice,
+  buildWeeklyTrackingByPool,
   completeActiveCheckIn,
   createEmptyOvertimeState,
   createFiveHourAnchor,
+  detectExtraWeeklyResets,
   detectQuotaResets,
   endOvertimeEarly,
   enqueueCheckIns,
+  enqueueExtraResetNotices,
   evaluatePoolPace,
   evaluateSleepStrike,
   parseTimeOfDayMinutes,
@@ -254,7 +258,43 @@ export function createPawPaceDaemon({
     let calChanged = false;
     const persistentState = store.getState();
     const anchorsByPool = { ...(persistentState.anchorsByPool || {}) };
+    const prevPersistedWeekly = persistentState.lastWeeklyByPool || {};
+    const prevWeeklyByPool = { ...prevPersistedWeekly };
+    if (prevSnapshot && Array.isArray(prevSnapshot.pools)) {
+      for (const prevPool of prevSnapshot.pools) {
+        if (!prevPool || !prevPool.poolId || !prevPool.weekly || prevPool.weekly.disabled) continue;
+        const rem = Number(prevPool.weekly.remainingPct);
+        if (!Number.isFinite(rem)) continue;
+        prevWeeklyByPool[prevPool.poolId] = {
+          resetMs: Number(prevPool.weekly.resetMs || 0),
+          remainingPct: rem,
+          updatedAtMs: Number(prevSnapshot.fetchedAtMs || nowMs),
+        };
+      }
+    }
+    let pendingExtraResetNotices = Array.isArray(persistentState.pendingExtraResetNotices)
+      ? persistentState.pendingExtraResetNotices.map((item) => ({ ...item }))
+      : [];
     let stateChanged = false;
+
+    // 无论离线还是在线，只要在原定周刷新时间尚未结束时出现时间和剩余额度回满，均触发额外重置提醒
+    const extraResetEvents = detectExtraWeeklyResets({
+      prevWeeklyByPool,
+      nextSnapshot: snapshot,
+      nowMs,
+    });
+    if (extraResetEvents.length > 0) {
+      const enqExtra = enqueueExtraResetNotices(pendingExtraResetNotices, extraResetEvents);
+      if (enqExtra.added.length > 0) {
+        pendingExtraResetNotices = enqExtra.queue;
+        stateChanged = true;
+      }
+    }
+
+    const nextWeeklyByPool = buildWeeklyTrackingByPool(prevWeeklyByPool, snapshot, nowMs);
+    if (JSON.stringify(nextWeeklyByPool) !== JSON.stringify(prevPersistedWeekly)) {
+      stateChanged = true;
+    }
 
     let workDetected = false;
     if (prevSnapshot && prevSnapshot.poolsById) {
@@ -362,6 +402,8 @@ export function createPawPaceDaemon({
       store.saveState({
         anchorsByPool,
         overtimeState: strikeEval.state,
+        lastWeeklyByPool: nextWeeklyByPool,
+        pendingExtraResetNotices,
       });
     }
   }
@@ -412,6 +454,10 @@ export function createPawPaceDaemon({
       strikeNoticeId,
       checkInQueue: checkInQueue.map((item) => ({ ...item })),
       autoCheckInEvents: autoCheckInEvents.map((item) => ({ ...item })),
+      extraResetNotices: (Array.isArray(persistentState.pendingExtraResetNotices)
+        ? persistentState.pendingExtraResetNotices
+        : []
+      ).map((item) => ({ ...item })),
       selectedBar,
       deployMode: updater.detectDeployMode(store.getPaths().pluginRoot),
       updateState,
@@ -487,6 +533,18 @@ export function createPawPaceDaemon({
       checkInQueue = completedRes.queue;
       if (cdpInjector) {
         cdpInjector.broadcastState(buildPublicState()).catch(() => {});
+      }
+      return;
+    }
+
+    if (msg.type === 'extra_reset_acked') {
+      const st = store.getState();
+      const ackRes = acknowledgeExtraResetNotice(st.pendingExtraResetNotices, msg.payload?.eventId || null);
+      if (ackRes.removed) {
+        store.saveState({ pendingExtraResetNotices: ackRes.queue });
+        if (cdpInjector) {
+          cdpInjector.broadcastState(buildPublicState()).catch(() => {});
+        }
       }
       return;
     }

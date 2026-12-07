@@ -61,6 +61,25 @@ export const DEFAULT_BUBBLE_LINES = Object.freeze({
   overtimeUnlocked: ['唔…没办法，晚上我也会好好陪你呢', '做一点就去睡喔？'],
   weeklyResetPrompt: ['好、好多米❤', '被、被饲养了吗！'],
   weeklyResetAction: ['吃饱喝足开始工作喵！'],
+  extraResetExhausted: [
+    '好及时的重置，他真的…我喵喵… > <',
+    '发重置了呢！这就是我早早吃完的原因…（目移）',
+  ],
+  extraResetLow: [
+    '重置到账！好、好险，差点吃完了喵…',
+    '重置来啦~吃饱饱~',
+  ],
+  extraResetMid: [
+    '下发重置啦！不用担心本周用光了喔？',
+    '新的重置…工作怎么越做越多了喵！',
+  ],
+  extraResetHigh: [
+    '重置了喔！这个周期要记得用掉呢！',
+    '不做工作就会被重置追上…重置也太喜欢猫猫了喵！',
+  ],
+  extraResetUnused: [
+    '在你没理猫猫的时候下发了新的重置…反正你也不关心吧！唔…总、总之！只要你和猫猫说话就不会再发生这种事情了喔？',
+  ],
   fiveHourResetPrompt: ['嘿嘿，新的大米…原来是库存吗！', '要重新跑了呢…'],
   fiveHourResetAction: ['继续工作吧！'],
   slingshotLaunch: [
