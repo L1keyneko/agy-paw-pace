@@ -120,6 +120,8 @@
   let pawPctState = { open: false, text: '', avoidLiftPx: 14 };
   let confettiParticles = [];
   let titleCleanupTimers = new Set();
+  let statusPillAnimTimer = 0;
+  let lastStatusPillState = { visible: false, tone: '', text: '' };
   let geometryRafId = 0;
   let animRafId = 0;
   let paceTickTimer = 0;
@@ -288,18 +290,25 @@
 
   const titleViewportEl = document.createElement('span');
   titleViewportEl.className = 'pp-title-viewport';
-  titleViewportEl.setAttribute('data-motion', 'text-animate');
+  titleViewportEl.setAttribute('data-motion', 'dia-text-reveal');
   let activeTitleEl = document.createElement('span');
   activeTitleEl.className = 'pp-title-item';
   activeTitleEl.textContent = getBarTitleText(selectedBar);
+  activeTitleEl.setAttribute('data-title-text', getBarTitleText(selectedBar));
   titleViewportEl.appendChild(activeTitleEl);
+
+  const statusPillViewportEl = document.createElement('span');
+  statusPillViewportEl.className = 'pp-status-pill-viewport';
+  statusPillViewportEl.setAttribute('data-motion', 'dia-text-reveal');
+  statusPillViewportEl.hidden = true;
 
   const statusPillEl = document.createElement('span');
   statusPillEl.className = 'pp-status-pill';
   statusPillEl.hidden = true;
+  statusPillViewportEl.appendChild(statusPillEl);
 
   detailHeaderEl.appendChild(titleViewportEl);
-  detailHeaderEl.appendChild(statusPillEl);
+  detailHeaderEl.appendChild(statusPillViewportEl);
   panelEl.appendChild(detailHeaderEl);
 
   // 单一当前激活进度条（简洁态为细描边，详情态抬升变粗）
@@ -516,24 +525,15 @@
 
   const timeTitleViewportEl = document.createElement('span');
   timeTitleViewportEl.className = 'pp-title-viewport';
-  timeTitleViewportEl.setAttribute('data-motion', 'text-animate');
+  timeTitleViewportEl.setAttribute('data-motion', 'dia-text-reveal');
   let activeTimeTitleEl = document.createElement('span');
   activeTimeTitleEl.className = 'pp-title-item';
-  activeTimeTitleEl.textContent = getTimeBarTitleText(selectedBar);
-  activeTimeTitleEl.setAttribute('data-title-text', getTimeBarTitleText(selectedBar));
+  const initialTimeTitle = `${getTimeBarTitleText(selectedBar)} · --`;
+  activeTimeTitleEl.textContent = initialTimeTitle;
+  activeTimeTitleEl.setAttribute('data-title-text', initialTimeTitle);
   timeTitleViewportEl.appendChild(activeTimeTitleEl);
 
-  const timeSepEl = document.createElement('span');
-  timeSepEl.className = 'pp-time-sep';
-  timeSepEl.textContent = '·';
-
-  const timeRemainingEl = document.createElement('span');
-  timeRemainingEl.className = 'pp-time-remaining';
-  timeRemainingEl.textContent = '--';
-
   timeDetailHeaderEl.appendChild(timeTitleViewportEl);
-  timeDetailHeaderEl.appendChild(timeSepEl);
-  timeDetailHeaderEl.appendChild(timeRemainingEl);
 
   timePanelEl.appendChild(timeBarRowEl);
   timePanelEl.appendChild(timeDetailHeaderEl);
@@ -772,17 +772,27 @@
     }
 
     const exitingEl = activeTitleEl;
-    exitingEl.className = 'pp-title-item pp-title-exit';
-    populateTextAnimateChars(exitingEl, prevText, 22);
+    exitingEl.className = 'pp-title-item pp-title-exit pp-dia-exit';
+    exitingEl.textContent = prevText;
 
     const enteringEl = document.createElement('span');
-    enteringEl.className = 'pp-title-item pp-title-enter';
+    enteringEl.className = 'pp-title-item pp-title-enter pp-dia-enter';
     enteringEl.setAttribute('data-title-text', nextText);
-    populateTextAnimateChars(enteringEl, nextText, 30);
+    enteringEl.textContent = nextText;
     titleViewportEl.appendChild(enteringEl);
     activeTitleEl = enteringEl;
 
-    const cleanupDelayMs = Math.max(340, Array.from(nextText).length * 30 + 300);
+    const exitCleanupId = setTimeout(() => {
+      titleCleanupTimers.delete(exitCleanupId);
+      if (destroyed) return;
+      try {
+        if (exitingEl.parentNode === titleViewportEl) {
+          titleViewportEl.removeChild(exitingEl);
+        }
+      } catch {}
+    }, 260);
+    titleCleanupTimers.add(exitCleanupId);
+
     const cleanupId = setTimeout(() => {
       titleCleanupTimers.delete(cleanupId);
       if (destroyed) return;
@@ -795,43 +805,51 @@
         enteringEl.className = 'pp-title-item';
         enteringEl.textContent = nextText;
       }
-    }, cleanupDelayMs);
+    }, 760);
     titleCleanupTimers.add(cleanupId);
   }
 
-  function animateTimeTitleTo(nextBarType) {
-    const nextText = getTimeBarTitleText(nextBarType);
-    if (
-      renderedTimeTitleBar === nextBarType &&
-      activeTimeTitleEl.getAttribute('data-title-text') === nextText
-    ) {
+  function animateTimeTitleTo(nextBarType, remainingText) {
+    const nextText = `${getTimeBarTitleText(nextBarType)} · ${remainingText || '--'}`;
+    const barChanged = renderedTimeTitleBar !== nextBarType;
+    if (!barChanged && activeTimeTitleEl.getAttribute('data-title-text') === nextText) {
       return;
     }
     const prevText =
       activeTimeTitleEl.getAttribute('data-title-text') ||
       activeTimeTitleEl.textContent ||
-      getTimeBarTitleText(renderedTimeTitleBar);
+      `${getTimeBarTitleText(renderedTimeTitleBar)} · --`;
     renderedTimeTitleBar = nextBarType;
 
-    if (!timeExpanded || prefersReducedMotion()) {
-      activeTimeTitleEl.className = 'pp-title-item';
+    // 仅剩余时间倒计时更新、或收起态/减弱动效时，直接更新文本而不重播 Dia Reveal
+    if (!barChanged || !timeExpanded || prefersReducedMotion()) {
       activeTimeTitleEl.setAttribute('data-title-text', nextText);
       activeTimeTitleEl.textContent = nextText;
       return;
     }
 
     const exitingEl = activeTimeTitleEl;
-    exitingEl.className = 'pp-title-item pp-title-exit';
-    populateTextAnimateChars(exitingEl, prevText, 22);
+    exitingEl.className = 'pp-title-item pp-title-exit pp-dia-exit';
+    exitingEl.textContent = prevText;
 
     const enteringEl = document.createElement('span');
-    enteringEl.className = 'pp-title-item pp-title-enter';
+    enteringEl.className = 'pp-title-item pp-title-enter pp-dia-enter';
     enteringEl.setAttribute('data-title-text', nextText);
-    populateTextAnimateChars(enteringEl, nextText, 30);
+    enteringEl.textContent = nextText;
     timeTitleViewportEl.appendChild(enteringEl);
     activeTimeTitleEl = enteringEl;
 
-    const cleanupDelayMs = Math.max(340, Array.from(nextText).length * 30 + 300);
+    const exitCleanupId = setTimeout(() => {
+      titleCleanupTimers.delete(exitCleanupId);
+      if (destroyed) return;
+      try {
+        if (exitingEl.parentNode === timeTitleViewportEl) {
+          timeTitleViewportEl.removeChild(exitingEl);
+        }
+      } catch {}
+    }, 260);
+    titleCleanupTimers.add(exitCleanupId);
+
     const cleanupId = setTimeout(() => {
       titleCleanupTimers.delete(cleanupId);
       if (destroyed) return;
@@ -844,7 +862,7 @@
         enteringEl.className = 'pp-title-item';
         enteringEl.textContent = nextText;
       }
-    }, cleanupDelayMs);
+    }, 760);
     titleCleanupTimers.add(cleanupId);
   }
 
@@ -1817,8 +1835,7 @@
     stageEl.style.setProperty('--pp-time-color', resolvedColor);
     timeBarRowEl.setAttribute('data-bar-type', barType);
     timeFillEl.style.width = `${remainingPct.toFixed(2)}%`;
-    animateTimeTitleTo(barType);
-    timeRemainingEl.textContent = formatTimeBarRemaining(remainingMs, hasValidReset);
+    animateTimeTitleTo(barType, formatTimeBarRemaining(remainingMs, hasValidReset));
   }
 
   function scheduleAutoHide() {
@@ -2081,17 +2098,87 @@
     let isOvertimeBadge = false;
     let isStatusVisible = false;
 
+    const hideStatusPill = () => {
+      statusPillViewportEl.hidden = true;
+      statusPillEl.hidden = true;
+      statusPillEl.className = 'pp-status-pill';
+      statusPillEl.setAttribute('data-cjk-punct-end', '0');
+      lastStatusPillState = { visible: false, tone: '', text: '' };
+    };
+
+    const barSwitchedForPill = renderedTitleBar !== effectiveBar;
+
     const applyStatusPill = (tone, text) => {
+      const prev = lastStatusPillState;
+      const changed = !prev.visible || prev.tone !== tone || prev.text !== text;
+      const shouldReveal = (changed && prev.visible) || barSwitchedForPill;
+
+      statusPillViewportEl.hidden = false;
       statusPillEl.hidden = false;
       statusPillEl.setAttribute('data-tone', tone);
       statusPillEl.textContent = text;
       statusPillEl.setAttribute('data-cjk-punct-end', /[！？]$/.test(text) ? '1' : '0');
       isStatusVisible = true;
+
+      if (shouldReveal && expanded && !prefersReducedMotion()) {
+        clearTimeout(statusPillAnimTimer);
+        try {
+          const children = statusPillViewportEl.children || [];
+          for (let i = children.length - 1; i >= 0; i--) {
+            if (children[i] !== statusPillEl) {
+              statusPillViewportEl.removeChild(children[i]);
+            }
+          }
+        } catch {}
+
+        let exitingPill = null;
+        if (prev.visible && prev.text) {
+          exitingPill = document.createElement('span');
+          exitingPill.className = 'pp-status-pill pp-status-pill-exit';
+          exitingPill.setAttribute('data-tone', prev.tone);
+          exitingPill.setAttribute('data-cjk-punct-end', /[！？]$/.test(prev.text) ? '1' : '0');
+          exitingPill.textContent = prev.text;
+          statusPillViewportEl.appendChild(exitingPill);
+        }
+
+        const delayMs = exitingPill ? (barSwitchedForPill ? 260 : 220) : barSwitchedForPill ? 80 : 0;
+        statusPillEl.style.setProperty('--pp-dia-delay', `${delayMs}ms`);
+        statusPillEl.className = 'pp-status-pill';
+        try {
+          void statusPillEl.offsetWidth;
+        } catch {}
+        statusPillEl.className = 'pp-status-pill pp-dia-enter';
+
+        if (exitingPill) {
+          const pillExitId = setTimeout(() => {
+            titleCleanupTimers.delete(pillExitId);
+            if (destroyed) return;
+            try {
+              if (exitingPill.parentNode === statusPillViewportEl) {
+                statusPillViewportEl.removeChild(exitingPill);
+              }
+            } catch {}
+          }, 260);
+          titleCleanupTimers.add(pillExitId);
+        }
+
+        statusPillAnimTimer = setTimeout(() => {
+          statusPillAnimTimer = 0;
+          if (destroyed) return;
+          try {
+            if (exitingPill && exitingPill.parentNode === statusPillViewportEl) {
+              statusPillViewportEl.removeChild(exitingPill);
+            }
+          } catch {}
+          statusPillEl.className = 'pp-status-pill';
+        }, 540 + delayMs);
+      }
+
+      lastStatusPillState = { visible: true, tone, text };
     };
 
     if (statusPillMode === 'off') {
-      statusPillEl.hidden = true;
-      statusPillEl.setAttribute('data-cjk-punct-end', '0');
+      hideStatusPill();
     } else if (activeCheckIn) {
       applyStatusPill('checkin', '等待打卡…');
     } else if (strikeActive) {
@@ -2102,8 +2189,7 @@
     } else if (isCriticalByThreshold) {
       applyStatusPill('critical', '没、没有余量了 > <');
     } else if (statusPillMode === 'compact') {
-      statusPillEl.hidden = true;
-      statusPillEl.setAttribute('data-cjk-punct-end', '0');
+      hideStatusPill();
     } else if (pace && pace.isCalibrating) {
       applyStatusPill('warn', '配速分析中…');
     } else if (activeStatus && activeStatus.activated && Math.abs(activeDiffPct) <= onPaceTolerancePct) {
@@ -2124,8 +2210,7 @@
     } else if (isFiveHourStandby) {
       applyStatusPill('continue', '那么继续吧！');
     } else {
-      statusPillEl.hidden = true;
-      statusPillEl.setAttribute('data-cjk-punct-end', '0');
+      hideStatusPill();
     }
 
     applyActiveBarUi(effectiveBar, activeBarData, activeCheckIn, nowMs);
@@ -3565,6 +3650,8 @@
     clearTimeout(modelDebounceTimer);
     clearTimeout(turnDebounceTimer);
     clearTimeout(shakeTimer);
+    clearTimeout(statusPillAnimTimer);
+    statusPillAnimTimer = 0;
     for (const tid of titleCleanupTimers) {
       clearTimeout(tid);
     }

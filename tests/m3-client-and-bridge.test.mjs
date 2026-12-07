@@ -339,14 +339,14 @@ test('bundled client handles mount, hover/double-click, strike 4-click, check-in
   assert.equal(api.getDiagnostics().petX, compactX);
   assert.notEqual(api.getDiagnostics().petY, compactY);
 
-  // 详情态双击切换回 5h：标题触发 Text Animate 逐字符动画，数字使用 Number Ticker 收敛到 60.0%
+  // 详情态双击切换回 5h：标题触发 Dia Text Reveal 配色流光动画，数字使用 Number Ticker 收敛到 60.0%
   petHit.dispatchEvent({ type: 'click' });
   petHit.dispatchEvent({ type: 'click' });
   assert.equal(stageEl.getAttribute('data-expanded'), '1');
   assert.equal(api.getDiagnostics().selectedBar, '5h');
   assert.equal(api.getDiagnostics().titleText, '5h额度');
   assert.ok(findByClass(rootEl, 'pp-title-enter').length >= 1);
-  assert.ok(findByClass(rootEl, 'pp-ta-char').length >= 4);
+  assert.ok(findByClass(rootEl, 'pp-dia-enter').length >= 1);
   await new Promise((r) => setTimeout(r, 1200));
   assert.equal(api.getDiagnostics().pctText, '60.0%');
   assert.equal(api.getDiagnostics().pctVisible, true);

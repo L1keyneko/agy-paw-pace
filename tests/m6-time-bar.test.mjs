@@ -301,7 +301,18 @@ test('bundled client renders bottom time bar with formatting, double-click switc
         },
       },
     },
-    calibration: { pools: {} },
+    calibration: {
+      pools: {
+        gemini: {
+          status: 'calibrated',
+          k: 10,
+          persistedK: 10,
+          samples: [
+            { fiveHourDelta: 10, weeklyDelta: 1, ratio: 10, ts: nowMs - 60_000 },
+          ],
+        },
+      },
+    },
     overtimeState: null,
     checkInQueue: [],
   };
@@ -321,27 +332,38 @@ test('bundled client renders bottom time bar with formatting, double-click switc
   const timeBarRowEl = findByClass(body, 'pp-time-bar-row')[0];
   const timeFillEl = findByClass(body, 'pp-time-fill')[0];
   const timeDetailHeaderEl = findByClass(body, 'pp-time-detail-header')[0];
-  const timeRemainingEl = findByClass(body, 'pp-time-remaining')[0];
+  const getTimeTitleText = () => {
+    const vp = timeDetailHeaderEl.children[0];
+    return vp.children[vp.children.length - 1].textContent;
+  };
 
   assert.ok(timePanelEl, 'bottom time panel should be mounted');
   assert.equal(stageEl.style['--pp-anchor-height'], '84px');
   assert.equal(stageEl.style['--pp-time-color'], '#C7C2E9');
   assert.equal(stageEl.style['--pp-time-opacity'], 'var(--pp-compact-opacity)');
   assert.equal(timeBarRowEl.getAttribute('data-alert'), '0');
-  assert.equal(timeDetailHeaderEl.children[0].children[0].textContent, '5h窗口刷新');
-  assert.equal(timeDetailHeaderEl.children[1].textContent, '·');
-  assert.equal(timeRemainingEl.textContent, '3h5min');
+  assert.equal(timeDetailHeaderEl.children[0].getAttribute('data-motion'), 'dia-text-reveal');
+  assert.equal(getTimeTitleText(), '5h窗口刷新 · 3h5min');
   assert.ok(parseFloat(timeFillEl.style.width) > 60 && parseFloat(timeFillEl.style.width) < 64);
 
-  // Double-click switches to weekly and formats as 2d12h
+  // Expand both bars and verify unified Dia Text Reveal on time title and quota title + status pill
+  client.setExpanded(true);
+  client.setTimeExpanded(true);
+  const statusPillViewport = findByClass(body, 'pp-status-pill-viewport')[0];
+  const statusPillEl = findByClass(body, 'pp-status-pill')[0];
+  assert.equal(statusPillViewport.getAttribute('data-motion'), 'dia-text-reveal');
+
+  // Double-click switches to weekly and formats as 每周刷新 · 2d12h with Dia Text Reveal
   timePanelEl.dispatchEvent({ type: 'dblclick', preventDefault() {}, stopPropagation() {} });
-  assert.equal(timeDetailHeaderEl.children[0].children[0].textContent, '每周刷新');
-  assert.equal(timeRemainingEl.textContent, '2d12h');
+  assert.equal(getTimeTitleText(), '每周刷新 · 2d12h');
+  assert.ok(findByClass(timeDetailHeaderEl, 'pp-dia-enter').length >= 1);
   assert.ok(bridgeMessages.some((m) => m.type === 'bar_switched' && m.payload.barType === 'weekly'));
+  // Quota title + status pill animate together using Dia Text Reveal
+  assert.ok(statusPillEl.className.includes('pp-dia-enter'));
 
   // Switch back to 5h for dynamic color and alert tests
   timePanelEl.dispatchEvent({ type: 'dblclick', preventDefault() {}, stopPropagation() {} });
-  assert.equal(timeDetailHeaderEl.children[0].children[0].textContent, '5h窗口刷新');
+  assert.equal(getTimeTitleText(), '5h窗口刷新 · 3h5min');
 
   // Unsynced mode: double-clicking time bar switches only time bar, not quota bar
   const quotaBarRowEl = findByClass(body, 'pp-bar-row')[0];
@@ -354,8 +376,7 @@ test('bundled client renders bottom time bar with formatting, double-click switc
     },
   });
   timePanelEl.dispatchEvent({ type: 'dblclick', preventDefault() {}, stopPropagation() {} });
-  assert.equal(timeDetailHeaderEl.children[0].children[0].textContent, '每周刷新');
-  assert.equal(timeRemainingEl.textContent, '2d12h');
+  assert.equal(getTimeTitleText(), '每周刷新 · 2d12h');
   assert.equal(quotaBarRowEl.getAttribute('data-bar-type'), '5h');
   assert.equal(bridgeMessages.filter((m) => m.type === 'bar_switched').length, prevSwitchMsgCount);
 
@@ -367,8 +388,7 @@ test('bundled client renders bottom time bar with formatting, double-click switc
       timeBar: { ...initialState.config.timeBar, syncWithQuotaBar: true },
     },
   });
-  assert.equal(timeDetailHeaderEl.children[0].children[0].textContent, '5h窗口刷新');
-  assert.equal(timeRemainingEl.textContent, '3h5min');
+  assert.equal(getTimeTitleText(), '5h窗口刷新 · 3h5min');
 
   // Custom color & independent opacity
   client.updateState({

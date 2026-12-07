@@ -145,7 +145,54 @@
   right: 0;
 }
 
-/* Magic UI Text Animate 逐字符交错进入/退出 */
+/* Magic UI Dia Text Reveal 先扫光消失、再扫光进入 */
+.pp-title-item.pp-dia-enter {
+  background-image: linear-gradient(
+    90deg,
+    var(--pp-text) 0%,
+    var(--pp-text) 34%,
+    var(--pp-accent) 42%,
+    var(--pp-surplus-color) 50%,
+    var(--pp-overspend-color) 58%,
+    var(--pp-time-color) 66%,
+    transparent 76%,
+    transparent 100%
+  );
+  background-size: 320% 100%;
+  background-position: 100% 0%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  text-shadow: none;
+  will-change: background-position;
+  animation: pp-dia-reveal-in 500ms cubic-bezier(0.22, 1, 0.36, 1) 220ms both;
+}
+
+.pp-title-item.pp-dia-exit {
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    transparent 34%,
+    var(--pp-time-color) 42%,
+    var(--pp-overspend-color) 48%,
+    var(--pp-surplus-color) 54%,
+    var(--pp-accent) 60%,
+    var(--pp-text) 68%,
+    var(--pp-text) 100%
+  );
+  background-size: 320% 100%;
+  background-position: 100% 0%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  text-shadow: none;
+  will-change: background-position, opacity;
+  animation: pp-dia-reveal-out 250ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+/* Magic UI Text Animate 逐字符交错进入/退出（用于猫爪百分比提示） */
 .pp-ta-char {
   display: inline-block;
   will-change: transform, opacity, filter;
@@ -163,7 +210,21 @@
   animation-delay: var(--pp-char-delay, 0ms);
 }
 
+/* 状态标签与标题统一使用 Dia Text Reveal 配色流光扫入 */
+.pp-status-pill-viewport {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  overflow: hidden;
+  border-radius: 999px;
+}
+
+.pp-status-pill-viewport[hidden] {
+  display: none;
+}
+
 .pp-status-pill {
+  position: relative;
   display: inline-flex;
   align-items: center;
   padding: 1px 6px;
@@ -174,7 +235,78 @@
   color: var(--pp-muted);
   background: var(--pp-pill-bg);
   white-space: nowrap;
+  overflow: hidden;
   font-feature-settings: "palt" 1, "halt" 1;
+}
+
+.pp-status-pill.pp-dia-enter {
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 38%, transparent 72%, transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0%, #000 38%, transparent 72%, transparent 100%);
+  -webkit-mask-size: 320% 100%;
+  mask-size: 320% 100%;
+  -webkit-mask-position: 100% 0%;
+  mask-position: 100% 0%;
+  animation: pp-dia-mask-in 500ms cubic-bezier(0.22, 1, 0.36, 1) var(--pp-dia-delay, 220ms) both;
+}
+
+.pp-status-pill.pp-dia-enter::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    transparent 34%,
+    var(--pp-accent) 44%,
+    var(--pp-surplus-color) 52%,
+    var(--pp-overspend-color) 60%,
+    var(--pp-time-color) 68%,
+    transparent 78%,
+    transparent 100%
+  );
+  background-size: 320% 100%;
+  background-position: 100% 0%;
+  opacity: 0.78;
+  animation: pp-dia-sheen-in 500ms cubic-bezier(0.22, 1, 0.36, 1) var(--pp-dia-delay, 220ms) both;
+}
+
+.pp-status-pill.pp-status-pill-exit {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, transparent 34%, #000 66%, #000 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, transparent 34%, #000 66%, #000 100%);
+  -webkit-mask-size: 320% 100%;
+  mask-size: 320% 100%;
+  -webkit-mask-position: 100% 0%;
+  mask-position: 100% 0%;
+  animation: pp-dia-mask-out 250ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.pp-status-pill.pp-status-pill-exit::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    transparent 34%,
+    var(--pp-time-color) 42%,
+    var(--pp-overspend-color) 48%,
+    var(--pp-surplus-color) 54%,
+    var(--pp-accent) 60%,
+    transparent 70%,
+    transparent 100%
+  );
+  background-size: 320% 100%;
+  background-position: 100% 0%;
+  opacity: 0.78;
+  animation: pp-dia-sheen-in 250ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
 }
 
 .pp-status-pill[data-cjk-punct-end="1"] {
@@ -984,6 +1116,70 @@
   right: -11px;
 }
 
+@keyframes pp-dia-reveal-in {
+  0% {
+    background-position: 100% 0%;
+  }
+  100% {
+    background-position: 0% 0%;
+  }
+}
+
+@keyframes pp-dia-reveal-out {
+  0% {
+    background-position: 100% 0%;
+    opacity: 1;
+  }
+  96% {
+    opacity: 1;
+  }
+  100% {
+    background-position: 0% 0%;
+    opacity: 0;
+  }
+}
+
+@keyframes pp-dia-mask-in {
+  0% {
+    -webkit-mask-position: 100% 0%;
+    mask-position: 100% 0%;
+  }
+  100% {
+    -webkit-mask-position: 0% 0%;
+    mask-position: 0% 0%;
+  }
+}
+
+@keyframes pp-dia-mask-out {
+  0% {
+    -webkit-mask-position: 100% 0%;
+    mask-position: 100% 0%;
+    opacity: 1;
+  }
+  96% {
+    opacity: 1;
+  }
+  100% {
+    -webkit-mask-position: 0% 0%;
+    mask-position: 0% 0%;
+    opacity: 0;
+  }
+}
+
+@keyframes pp-dia-sheen-in {
+  0% {
+    background-position: 100% 0%;
+    opacity: 0.85;
+  }
+  80% {
+    opacity: 0.6;
+  }
+  100% {
+    background-position: 0% 0%;
+    opacity: 0;
+  }
+}
+
 @keyframes pp-ta-char-in {
   0% {
     opacity: 0;
@@ -1062,6 +1258,12 @@
   .pp-pet-hit,
   .pp-pet-canvas,
   .pp-title-item,
+  .pp-dia-enter,
+  .pp-dia-exit,
+  .pp-status-pill,
+  .pp-status-pill.pp-dia-enter::after,
+  .pp-status-pill.pp-status-pill-exit,
+  .pp-status-pill.pp-status-pill-exit::after,
   .pp-ta-char,
   .pp-bubble {
     transition: none !important;
