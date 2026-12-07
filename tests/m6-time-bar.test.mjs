@@ -480,6 +480,24 @@ test('bundled client renders bottom time bar with formatting, double-click switc
   client.updateState(makeTimeDynState(0.04 * 5 * 3600_000, 0));
   assert.equal(timeBarRowEl.getAttribute('data-alert'), '0');
 
+  // Expired 5h resetMs (window just refreshed) automatically refills to 100%, clears alert, and requests soft refresh once
+  const prevRefreshCount = bridgeMessages.filter((m) => m.type === 'request_refresh').length;
+  const expiredState = makeTimeDynState(-1000, 5);
+  client.updateState(expiredState);
+  assert.equal(timeFillEl.style.width, '100.00%');
+  assert.equal(timeBarRowEl.getAttribute('data-alert'), '0');
+  assert.equal(getTimeTitleText(), '5h窗口刷新 · --');
+  assert.equal(
+    bridgeMessages.filter((m) => m.type === 'request_refresh' && m.payload.force === false).length,
+    prevRefreshCount + 1
+  );
+  // Repeating update with same expired resetMs does not spam refresh
+  client.updateState(expiredState);
+  assert.equal(
+    bridgeMessages.filter((m) => m.type === 'request_refresh' && m.payload.force === false).length,
+    prevRefreshCount + 1
+  );
+
   // Disabled hides time panel
   client.updateState({
     ...initialState,

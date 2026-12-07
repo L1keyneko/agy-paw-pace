@@ -156,6 +156,7 @@
   let prevCalibratingByPool = Object.create(null);
   let lastActivePoolId = '';
   let lastReportedDaemonError = '';
+  const autoResetRefreshKeys = new Set();
   let dragState = null;
   let longPressState = null;
   let slingshotState = null;
@@ -1843,7 +1844,15 @@
     const windowMs = barType === 'weekly' ? WEEKLY_WINDOW_MS : FIVE_HOUR_WINDOW_MS;
     const resetMs = barData && Number.isFinite(Number(barData.resetMs)) ? Number(barData.resetMs) : 0;
     const isStandby = barType === '5h' && Boolean(isFiveHourUnactivated);
-    const hasValidReset = resetMs > 0 && !isStandby;
+    const isExpiredReset = resetMs > 0 && nowMs >= resetMs;
+    if (isExpiredReset && !isStandby) {
+      const refreshKey = `${getActivePoolId()}:${barType}:${resetMs}`;
+      if (!autoResetRefreshKeys.has(refreshKey)) {
+        autoResetRefreshKeys.add(refreshKey);
+        requestRefresh(false);
+      }
+    }
+    const hasValidReset = resetMs > nowMs && !isStandby;
     const remainingMs = hasValidReset ? Math.max(0, resetMs - nowMs) : windowMs;
     const remainingPct = hasValidReset ? Math.min(100, Math.max(0, (remainingMs / windowMs) * 100)) : 100;
 
