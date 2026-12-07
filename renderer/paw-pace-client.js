@@ -194,7 +194,7 @@
   }
 
   function getTimeBarTitleText(barType) {
-    return barType === 'weekly' ? '每周刷新' : '5h 窗口刷新';
+    return barType === 'weekly' ? '每周刷新' : '5h窗口刷新';
   }
 
   function formatTimeBarRemaining(remainingMs, hasValidReset) {

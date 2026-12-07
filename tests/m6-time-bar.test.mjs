@@ -328,7 +328,7 @@ test('bundled client renders bottom time bar with formatting, double-click switc
   assert.equal(stageEl.style['--pp-time-color'], '#C7C2E9');
   assert.equal(stageEl.style['--pp-time-opacity'], 'var(--pp-compact-opacity)');
   assert.equal(timeBarRowEl.getAttribute('data-alert'), '0');
-  assert.equal(timeDetailHeaderEl.children[0].children[0].textContent, '5h 窗口刷新');
+  assert.equal(timeDetailHeaderEl.children[0].children[0].textContent, '5h窗口刷新');
   assert.equal(timeDetailHeaderEl.children[1].textContent, '·');
   assert.equal(timeRemainingEl.textContent, '3h5min');
   assert.ok(parseFloat(timeFillEl.style.width) > 60 && parseFloat(timeFillEl.style.width) < 64);
@@ -341,7 +341,7 @@ test('bundled client renders bottom time bar with formatting, double-click switc
 
   // Switch back to 5h for dynamic color and alert tests
   timePanelEl.dispatchEvent({ type: 'dblclick', preventDefault() {}, stopPropagation() {} });
-  assert.equal(timeDetailHeaderEl.children[0].children[0].textContent, '5h 窗口刷新');
+  assert.equal(timeDetailHeaderEl.children[0].children[0].textContent, '5h窗口刷新');
 
   // Unsynced mode: double-clicking time bar switches only time bar, not quota bar
   const quotaBarRowEl = findByClass(body, 'pp-bar-row')[0];
@@ -367,7 +367,7 @@ test('bundled client renders bottom time bar with formatting, double-click switc
       timeBar: { ...initialState.config.timeBar, syncWithQuotaBar: true },
     },
   });
-  assert.equal(timeDetailHeaderEl.children[0].children[0].textContent, '5h 窗口刷新');
+  assert.equal(timeDetailHeaderEl.children[0].children[0].textContent, '5h窗口刷新');
   assert.equal(timeRemainingEl.textContent, '3h5min');
 
   // Custom color & independent opacity
