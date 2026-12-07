@@ -317,16 +317,8 @@
   const MAGIC_SPARKLE_PATH =
     'M9.82531 0.843845C10.0553 0.215178 10.9446 0.215178 11.1746 0.843845L11.8618 2.72026C12.4006 4.19229 12.3916 6.39157 13.5 7.5C14.6084 8.60843 16.8077 8.59935 18.2797 9.13822L20.1561 9.82534C20.7858 10.0553 20.7858 10.9447 20.1561 11.1747L18.2797 11.8618C16.8077 12.4007 14.6084 12.3916 13.5 13.5C12.3916 14.6084 12.4006 16.8077 11.8618 18.2798L11.1746 20.1562C10.9446 20.7858 10.0553 20.7858 9.82531 20.1562L9.13819 18.2798C8.59932 16.8077 8.60843 14.6084 7.5 13.5C6.39157 12.3916 4.19225 12.4007 2.72023 11.8618L0.843814 11.1747C0.215148 10.9447 0.215148 10.0553 0.843814 9.82534L2.72023 9.13822C4.19225 8.59935 6.39157 8.60843 7.5 7.5C8.60843 6.39157 8.59932 4.19229 9.13819 2.72026L9.82531 0.843845Z';
 
-  const BAR_SPARKLE_PRESETS = Object.freeze([
-    { x: '7%', y: '18%', size: 8, tone: 'first', delay: 0.0, dur: 1.9 },
-    { x: '19%', y: '84%', size: 10, tone: 'second', delay: 0.55, dur: 2.3 },
-    { x: '33%', y: '12%', size: 9, tone: 'first', delay: 1.1, dur: 2.0 },
-    { x: '47%', y: '88%', size: 8, tone: 'second', delay: 0.25, dur: 2.2 },
-    { x: '61%', y: '14%', size: 10, tone: 'first', delay: 0.85, dur: 1.85 },
-    { x: '74%', y: '84%', size: 9, tone: 'second', delay: 1.45, dur: 2.35 },
-    { x: '86%', y: '18%', size: 8, tone: 'first', delay: 0.4, dur: 2.05 },
-    { x: '95%', y: '82%', size: 10, tone: 'second', delay: 1.25, dur: 2.15 },
-  ]);
+  const BAR_SPARKLE_COUNT = 10;
+  const BAR_SPARKLE_TONES = Object.freeze(['c1', 'c2', 'c3', 'c4']);
 
   function createBarSparklesLayer(variant) {
     const layer = document.createElement('div');
@@ -337,10 +329,27 @@
 
     const ns = 'http://www.w3.org/2000/svg';
     const hasNs = typeof document.createElementNS === 'function';
-    const offsetDelay = variant === 'time' ? 0.35 : 0;
 
-    for (let i = 0; i < BAR_SPARKLE_PRESETS.length; i++) {
-      const p = BAR_SPARKLE_PRESETS[i];
+    // 随机分配 4 色并确保当前配色方案的 4 个颜色均被覆盖
+    const tones = [];
+    for (let i = 0; i < BAR_SPARKLE_COUNT; i++) {
+      tones.push(BAR_SPARKLE_TONES[i % BAR_SPARKLE_TONES.length]);
+    }
+    for (let i = tones.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = tones[i];
+      tones[i] = tones[j];
+      tones[j] = tmp;
+    }
+
+    for (let i = 0; i < BAR_SPARKLE_COUNT; i++) {
+      const xPct = 3 + Math.random() * 94;
+      // 0% ~ 100% 覆盖跑道上方、跑道重叠区与跑道下方
+      const yPct = Math.random() * 100;
+      const sizePx = Math.round(6 + Math.random() * 7);
+      const durSec = 0.85 + Math.random() * 0.6;
+      const delaySec = Math.random() * 1.2;
+
       let starEl;
       if (hasNs) {
         starEl = document.createElementNS(ns, 'svg');
@@ -355,22 +364,28 @@
         starEl = document.createElement('span');
         starEl.className = 'pp-sparkle-star';
       }
-      starEl.setAttribute('data-tone', p.tone);
-      starEl.style.setProperty('--pp-sp-x', p.x);
-      starEl.style.setProperty('--pp-sp-y', p.y);
-      starEl.style.setProperty('--pp-sp-size', `${p.size}px`);
-      starEl.style.setProperty('--pp-sp-delay', `${(p.delay + offsetDelay).toFixed(2)}s`);
-      starEl.style.setProperty('--pp-sp-dur', `${p.dur.toFixed(2)}s`);
+      starEl.setAttribute('data-tone', tones[i]);
+      starEl.style.setProperty('--pp-sp-x', `${xPct.toFixed(1)}%`);
+      starEl.style.setProperty('--pp-sp-y', `${yPct.toFixed(1)}%`);
+      starEl.style.setProperty('--pp-sp-size', `${sizePx}px`);
+      starEl.style.setProperty('--pp-sp-delay', `${delaySec.toFixed(2)}s`);
+      starEl.style.setProperty('--pp-sp-dur', `${durSec.toFixed(2)}s`);
       layer.appendChild(starEl);
     }
 
     return layer;
   }
 
-  function isBarResetReady(barData) {
+  function isQuotaBarResetReady(barData) {
     if (!barData) return false;
     const pct = Number(barData.actualPct);
     return Number.isFinite(pct) && pct >= 100 - 1e-6;
+  }
+
+  function isTimeBarResetReady({ barData, hasValidReset, remainingMs, windowMs }) {
+    if (!barData) return false;
+    if (!hasValidReset) return true;
+    return Number.isFinite(remainingMs) && Number.isFinite(windowMs) && remainingMs >= windowMs - 1000;
   }
 
   // 单一当前激活进度条（简洁态为细描边，详情态抬升变粗）
@@ -1149,7 +1164,7 @@
     barRowEl.setAttribute('data-bar-type', barType);
     barRowEl.setAttribute('data-active', '1');
     barRowEl.setAttribute('data-checkin-target', checkInEvent ? '1' : '0');
-    barRowEl.setAttribute('data-reset-ready', isBarResetReady(barData) ? '1' : '0');
+    barRowEl.setAttribute('data-reset-ready', isQuotaBarResetReady(barData) ? '1' : '0');
 
     animateTitleTo(barType);
 
@@ -1909,7 +1924,10 @@
 
     stageEl.style.setProperty('--pp-time-color', resolvedColor);
     timeBarRowEl.setAttribute('data-bar-type', barType);
-    timeBarRowEl.setAttribute('data-reset-ready', isBarResetReady(barData) ? '1' : '0');
+    timeBarRowEl.setAttribute(
+      'data-reset-ready',
+      isTimeBarResetReady({ barData, hasValidReset, remainingMs, windowMs }) ? '1' : '0'
+    );
     timeFillEl.style.width = `${remainingPct.toFixed(2)}%`;
     animateTimeTitleTo(barType, formatTimeBarRemaining(remainingMs, hasValidReset));
   }
@@ -2015,6 +2033,10 @@
     stageEl.style.setProperty('--pp-accent', palette.track);
     stageEl.style.setProperty('--pp-surplus-color', palette.surplus);
     stageEl.style.setProperty('--pp-overspend-color', palette.overspend);
+    stageEl.style.setProperty('--pp-sparkle-c1', palette.track);
+    stageEl.style.setProperty('--pp-sparkle-c2', palette.surplus);
+    stageEl.style.setProperty('--pp-sparkle-c3', palette.overspend);
+    stageEl.style.setProperty('--pp-sparkle-c4', palette.timeBar || palette.track);
     if (Engine && typeof Engine.buildMd3PillPalette === 'function') {
       const markerColor =
         (cfg.paceMarker && typeof cfg.paceMarker.color === 'string' && cfg.paceMarker.color.trim()) ||

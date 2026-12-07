@@ -658,14 +658,14 @@
   position: absolute;
   left: 0;
   right: 0;
-  top: -7px;
-  bottom: -7px;
+  top: -8px;
+  bottom: -8px;
   pointer-events: none;
   overflow: visible;
   opacity: 0;
   visibility: hidden;
   transition: opacity 220ms ease, visibility 220ms ease;
-  z-index: 2;
+  z-index: 3;
 }
 
 .pp-bar-row[data-reset-ready="1"] .pp-bar-sparkles,
@@ -684,24 +684,24 @@
   opacity: 0;
   pointer-events: none;
   will-change: transform, opacity;
-  filter: drop-shadow(0 0 3px color-mix(in srgb, currentColor 55%, transparent));
-  animation: pp-magic-sparkle var(--pp-sp-dur, 2.1s) ease-in-out var(--pp-sp-delay, 0s) infinite;
+  filter: brightness(1.35) saturate(1.15) drop-shadow(0 0 4px color-mix(in srgb, currentColor 72%, #FFFFFF));
+  animation: pp-magic-sparkle var(--pp-sp-dur, 1.15s) ease-in-out var(--pp-sp-delay, 0s) infinite;
 }
 
-.pp-bar-sparkles[data-variant="quota"] .pp-sparkle-star[data-tone="first"] {
-  color: var(--pp-surplus-color, #FE8BBB);
+.pp-sparkle-star[data-tone="c1"] {
+  color: var(--pp-sparkle-c1, var(--pp-accent, #5E72E4));
 }
 
-.pp-bar-sparkles[data-variant="quota"] .pp-sparkle-star[data-tone="second"] {
-  color: var(--pp-accent, #9E7AFF);
+.pp-sparkle-star[data-tone="c2"] {
+  color: var(--pp-sparkle-c2, var(--pp-surplus-color, #FF629F));
 }
 
-.pp-bar-sparkles[data-variant="time"] .pp-sparkle-star[data-tone="first"] {
-  color: var(--pp-time-color, #9E7AFF);
+.pp-sparkle-star[data-tone="c3"] {
+  color: var(--pp-sparkle-c3, var(--pp-overspend-color, #FEDB3D));
 }
 
-.pp-bar-sparkles[data-variant="time"] .pp-sparkle-star[data-tone="second"] {
-  color: var(--pp-surplus-color, #FE8BBB);
+.pp-sparkle-star[data-tone="c4"] {
+  color: var(--pp-sparkle-c4, var(--pp-time-color, #C7C2E9));
 }
 
 .pp-bar-row[data-reset-ready="0"] .pp-sparkle-star,
@@ -1314,7 +1314,7 @@
     transform: translate(-50%, -50%) scale(0) rotate(75deg);
   }
   50% {
-    opacity: 0.96;
+    opacity: 0.75;
     transform: translate(-50%, -50%) scale(1) rotate(120deg);
   }
   80% {
@@ -1361,7 +1361,7 @@
 
   .pp-bar-row[data-reset-ready="1"] .pp-sparkle-star,
   .pp-time-bar-row[data-reset-ready="1"] .pp-sparkle-star {
-    opacity: 0.72;
+    opacity: 0.75;
     transform: translate(-50%, -50%) scale(0.82) rotate(120deg);
   }
 }

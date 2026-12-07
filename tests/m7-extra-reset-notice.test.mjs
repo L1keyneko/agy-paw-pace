@@ -624,13 +624,21 @@ test('quota bar and time bar toggle Magic UI sparkles reminder on full reset, tr
     const sparkleStars = findByClass(rootEl, 'pp-sparkle-star');
 
     assert.equal(sparkleLayers.length, 2);
-    assert.ok(sparkleStars.length >= 16);
+    assert.equal(sparkleStars.length, 20);
 
-    // 1) 当前在满额的 5h 跑道：额度跑道与时间跑道均开启星星提醒
+    // 校验 4 个配色方案颜色槽位全部出现，且闪烁速度已加快（0.85s ~ 1.45s）
+    const tones = new Set(sparkleStars.map((el) => el.getAttribute('data-tone')));
+    assert.deepEqual([...tones].sort(), ['c1', 'c2', 'c3', 'c4']);
+    for (const star of sparkleStars) {
+      const dur = parseFloat(star.style['--pp-sp-dur']);
+      assert.ok(dur >= 0.85 && dur <= 1.46, `unexpected sparkle dur: ${dur}`);
+    }
+
+    // 1) 当前在满额未激活的 5h 跑道：额度跑道与时间跑道均开启星星提醒
     assert.equal(quotaRow.getAttribute('data-reset-ready'), '1');
     assert.equal(timeRow.getAttribute('data-reset-ready'), '1');
 
-    // 2) 切换到未重置（72%）的周跑道：提醒消失
+    // 2) 切换到未重置（72%、剩 4 天）的周跑道：提醒消失
     api.switchBar('weekly');
     assert.equal(quotaRow.getAttribute('data-reset-ready'), '0');
     assert.equal(timeRow.getAttribute('data-reset-ready'), '0');
@@ -640,12 +648,26 @@ test('quota bar and time bar toggle Magic UI sparkles reminder on full reset, tr
     assert.equal(quotaRow.getAttribute('data-reset-ready'), '1');
     assert.equal(timeRow.getAttribute('data-reset-ready'), '1');
 
-    // 4) 发送消息产生消耗（5h 剩余变为 94%）：提醒消失
+    // 4) 额度跑道与时间跑道解耦：额度仍是 100%，但时间已经开始流逝（剩 4h）-> 仅额度跑道亮星星，时间跑道不亮
+    const timeTickingOnlyState = structuredClone(state);
+    timeTickingOnlyState.quota.pools[0].fiveHour = {
+      windowKind: '5h',
+      remainingPct: 100,
+      resetMs: nowMs + 4 * 3600_000,
+      unactivated: false,
+      disabled: false,
+    };
+    timeTickingOnlyState.quota.poolsById.gemini.fiveHour = timeTickingOnlyState.quota.pools[0].fiveHour;
+    api.updateState(timeTickingOnlyState);
+    assert.equal(quotaRow.getAttribute('data-reset-ready'), '1');
+    assert.equal(timeRow.getAttribute('data-reset-ready'), '0');
+
+    // 5) 发送消息产生消耗（5h 剩余变为 94%，时间剩 4h59m）：两者均消失
     const consumedState = structuredClone(state);
     consumedState.quota.pools[0].fiveHour = {
       windowKind: '5h',
       remainingPct: 94,
-      resetMs: nowMs + 5 * 3600_000,
+      resetMs: nowMs + 5 * 3600_000 - 60_000,
       unactivated: false,
       disabled: false,
     };
@@ -654,10 +676,11 @@ test('quota bar and time bar toggle Magic UI sparkles reminder on full reset, tr
     assert.equal(quotaRow.getAttribute('data-reset-ready'), '0');
     assert.equal(timeRow.getAttribute('data-reset-ready'), '0');
 
-    // 5) 校验样式表中包含 Magic UI Sparkles 关键样式与动画
+    // 6) 校验样式表中包含 Magic UI Sparkles 4 色与动画规则
     const css = win.__AGY_PAW_PACE_MODS__.overlayStyles.getOverlayCss();
     assert.ok(css.includes('.pp-bar-sparkles'));
     assert.ok(css.includes('@keyframes pp-magic-sparkle'));
+    assert.ok(css.includes('--pp-sparkle-c4'));
     assert.ok(css.includes('[data-reset-ready="1"]'));
   } finally {
     try {
