@@ -597,3 +597,60 @@ test('daemon runs silent auto-update on startup without immediate restart and su
     fs.rmSync(tmpPlugin, { recursive: true, force: true });
   }
 });
+
+test('settings-panel collapses dependent rows when timeBar, sleep, or autoUpdate toggles are off', () => {
+  const { sandbox } = createSettingsSandboxDom();
+  vm.runInNewContext(fs.readFileSync(path.resolve('renderer', 'settings-panel.js'), 'utf8'), sandbox);
+  const sp = sandbox.__AGY_PAW_PACE_MODS__.settingsPanel.createSettingsPanel({ sendBridge() {} });
+
+  const findByAttr = (node, attr, val) => {
+    const out = [];
+    if (node.getAttribute && node.getAttribute(attr) === val) out.push(node);
+    for (const c of node.children || []) out.push(...findByAttr(c, attr, val));
+    if (node.shadowRoot) out.push(...findByAttr(node.shadowRoot, attr, val));
+    return out;
+  };
+
+  sp.sync({
+    version: '0.1.0',
+    config: {
+      timeBar: { enabled: true },
+      sleep: { enabled: true, start: '00:00', end: '08:00' },
+      updater: { autoCheckOnStartup: true, repo: '' },
+    },
+  }, { theme: 'light' });
+
+  const sec = sandbox.document.getElementById('agy-paw-pace-settings-sec');
+  const sleepTimeRow = findByAttr(sec, 'data-setting', 'sleep-time-row')[0];
+  const sleepOtModeRow = findByAttr(sec, 'data-setting', 'sleep-overtime-mode-row')[0];
+  const sleepEndOtRow = findByAttr(sec, 'data-setting', 'sleep-end-overtime-row')[0];
+  const updaterRepoRow = findByAttr(sec, 'data-setting', 'updater-repo-row')[0];
+  const updaterShortcutRow = findByAttr(sec, 'data-setting', 'updater-shortcut-row')[0];
+
+  assert.equal(sleepTimeRow.hidden, false);
+  assert.equal(sleepOtModeRow.hidden, false);
+  assert.equal(sleepEndOtRow.hidden, false);
+  assert.equal(updaterRepoRow.hidden, false);
+  assert.equal(updaterShortcutRow.hidden, false);
+
+  // 关闭三个联动主开关：对应从属项全部收起，快捷方式守护保持可见
+  sp.sync({
+    version: '0.1.0',
+    config: {
+      timeBar: { enabled: false },
+      sleep: { enabled: false, start: '00:00', end: '08:00' },
+      updater: { autoCheckOnStartup: false, repo: '' },
+    },
+  }, { theme: 'light' });
+
+  const hiddenTimeBarRows = findByAttr(sec, 'data-disabled', '1').filter((n) => n.className === 'pp-row');
+  assert.equal(hiddenTimeBarRows.length, 5);
+  assert.equal(hiddenTimeBarRows.every((r) => r.hidden === true), true);
+  assert.equal(sleepTimeRow.hidden, true);
+  assert.equal(sleepOtModeRow.hidden, true);
+  assert.equal(sleepEndOtRow.hidden, true);
+  assert.equal(updaterRepoRow.hidden, true);
+  assert.equal(updaterShortcutRow.hidden, false);
+
+  sp.teardown();
+});

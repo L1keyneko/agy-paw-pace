@@ -685,6 +685,12 @@
   border-top: 1px solid var(--pp-divider);
 }
 
+.pp-row[hidden],
+.pp-row-col[hidden],
+.pp-time-row[hidden] {
+  display: none !important;
+}
+
 .pp-row-top {
   display: flex;
   align-items: center;
@@ -1954,7 +1960,13 @@
 
         {
           const r = makeRow('显示时间跑道', '在底部显示窗口剩余时间的进度条。');
-          refs.timeBarEnabledToggle = makeToggle((val) => sendPatch({ timeBar: { enabled: val } }));
+          refs.timeBarEnabledToggle = makeToggle((val) => {
+            for (let i = 0; i < refs.timeBarDependentRows.length; i++) {
+              refs.timeBarDependentRows[i].hidden = !val;
+              refs.timeBarDependentRows[i].setAttribute('data-disabled', val ? '0' : '1');
+            }
+            sendPatch({ timeBar: { enabled: val } });
+          });
           refs.timeBarEnabledToggle.el.setAttribute('data-setting', 'time-bar-enabled');
           r.ctrl.appendChild(refs.timeBarEnabledToggle.el);
           card.appendChild(r.row);
@@ -2266,6 +2278,7 @@
       // 5. 睡眠
       {
         const { group, card } = makeGroup('睡眠');
+        refs.sleepDependentRows = [];
 
         {
           const row = makeEl('div', 'pp-row-col');
@@ -2279,17 +2292,25 @@
               '睡眠时间将不作为配速参考依据，可以设置跨零点时间，关闭后会一起关闭睡眠算法和加班模式。'
             )
           );
-          refs.sleepToggle = makeToggle((val) => sendPatch({ sleep: { enabled: val } }));
+          refs.sleepToggle = makeToggle((val) => {
+            if (refs.sleepTimeRow) refs.sleepTimeRow.hidden = !val;
+            for (let i = 0; i < refs.sleepDependentRows.length; i++) {
+              refs.sleepDependentRows[i].hidden = !val;
+            }
+            sendPatch({ sleep: { enabled: val } });
+          });
           top.appendChild(info);
           top.appendChild(refs.sleepToggle.el);
 
           const timeRow = makeEl('div', 'pp-time-row');
+          timeRow.setAttribute('data-setting', 'sleep-time-row');
           const startInp = makeEl('input', 'pp-input pp-time-inp');
           startInp.type = 'time';
           startInp.addEventListener('change', () => sendPatch({ sleep: { start: startInp.value } }));
           const endInp = makeEl('input', 'pp-input pp-time-inp');
           endInp.type = 'time';
           endInp.addEventListener('change', () => sendPatch({ sleep: { end: endInp.value } }));
+          refs.sleepTimeRow = timeRow;
           refs.sleepStartInp = startInp;
           refs.sleepEndInp = endInp;
           timeRow.appendChild(startInp);
@@ -2306,6 +2327,7 @@
             '加班模式算法',
             '加班开始后的扣除睡眠时间方法，用以计算配速：现在开加选项不会扣除加班前进入的睡眠时间；加一整晚选项则会将本轮睡眠时间全部扣除。'
           );
+          r.row.setAttribute('data-setting', 'sleep-overtime-mode-row');
           refs.exemptSeg = makeSeg(
             [
               { value: 'from_activation', label: '现在开加' },
@@ -2315,10 +2337,12 @@
           );
           r.ctrl.appendChild(refs.exemptSeg.wrap);
           card.appendChild(r.row);
+          refs.sleepDependentRows.push(r.row);
         }
 
         {
           const r = makeRow('结束加班', '手动结束加班，然后开始睡觉！将会返还本轮剩余的睡眠时间。');
+          r.row.setAttribute('data-setting', 'sleep-end-overtime-row');
           const endOtHold = makeHoldButton({
             label: '下班！',
             extraClass: 'pp-btn-danger-outline pp-overtime-btn',
@@ -2328,6 +2352,7 @@
           refs.endOtBtn = endOtHold.btn;
           r.ctrl.appendChild(endOtHold.btn);
           card.appendChild(r.row);
+          refs.sleepDependentRows.push(r.row);
         }
 
         inner.appendChild(group);
@@ -2340,15 +2365,17 @@
         {
           const r = makeRow('自动更新', '在启动时进行更新静默检查，当前版本 <v0.1.0>。');
           refs.autoUpdateDescEl = r.info.querySelector('.pp-desc') || r.info.lastChild;
-          refs.autoCheckToggle = makeToggle((val) =>
-            sendPatch({ updater: { autoCheckOnStartup: val } })
-          );
+          refs.autoCheckToggle = makeToggle((val) => {
+            if (refs.repoRow) refs.repoRow.hidden = !val;
+            sendPatch({ updater: { autoCheckOnStartup: val } });
+          });
           r.ctrl.appendChild(refs.autoCheckToggle.el);
           card.appendChild(r.row);
         }
 
         {
           const r = makeRow('GitHub 仓库配置', '更新源设置，自动更新时会拉取 Release 发布包。');
+          r.row.setAttribute('data-setting', 'updater-repo-row');
           const repoInp = makeEl('input', 'pp-input pp-input-repo');
           repoInp.type = 'text';
           repoInp.placeholder = '例如：L1keyneko/agy-paw-pace';
@@ -2361,6 +2388,7 @@
               repoInp.blur?.();
             }
           });
+          refs.repoRow = r.row;
           refs.repoInp = repoInp;
           r.ctrl.appendChild(repoInp);
           card.appendChild(r.row);
@@ -2371,6 +2399,7 @@
             '快捷方式 CDP 参数守护',
             '维护桌面、开始菜单、任务栏中快捷方式的参数，含参启动才能正常使用自定义插件。'
           );
+          r.row.setAttribute('data-setting', 'updater-shortcut-row');
           const scHint = makeEl('div', 'pp-status-hint', '');
           scHint.hidden = true;
           r.info.appendChild(scHint);
@@ -2756,6 +2785,7 @@
 
       refs.timeBarEnabledToggle.setChecked(tbEnabled);
       for (let i = 0; i < refs.timeBarDependentRows.length; i++) {
+        refs.timeBarDependentRows[i].hidden = !tbEnabled;
         refs.timeBarDependentRows[i].setAttribute('data-disabled', tbEnabled ? '0' : '1');
       }
 
@@ -2823,6 +2853,10 @@
       const sleep = cfg.sleep || {};
       const sleepEnabled = sleep.enabled !== false;
       refs.sleepToggle.setChecked(sleepEnabled);
+      if (refs.sleepTimeRow) refs.sleepTimeRow.hidden = !sleepEnabled;
+      for (let i = 0; i < refs.sleepDependentRows.length; i++) {
+        refs.sleepDependentRows[i].hidden = !sleepEnabled;
+      }
       refs.sleepStartInp.disabled = !sleepEnabled;
       refs.sleepEndInp.disabled = !sleepEnabled;
       if (!isNodeFocused(refs.sleepStartInp)) refs.sleepStartInp.value = sleep.start || '00:00';
@@ -2839,8 +2873,10 @@
       refs.endOtBtn.disabled = !otActive;
 
       const upd = cfg.updater || {};
+      const autoUpdateEnabled = upd.autoCheckOnStartup !== false;
       refs.autoUpdateDescEl.textContent = `在启动时进行更新静默检查，当前版本 ${displayVer}。`;
-      refs.autoCheckToggle.setChecked(upd.autoCheckOnStartup !== false);
+      refs.autoCheckToggle.setChecked(autoUpdateEnabled);
+      if (refs.repoRow) refs.repoRow.hidden = !autoUpdateEnabled;
       if (!isNodeFocused(refs.repoInp)) refs.repoInp.value = String(upd.repo || '');
 
       const sc = latestState && latestState.shortcutStatus;
