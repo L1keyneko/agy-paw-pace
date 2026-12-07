@@ -36,6 +36,8 @@
   const PAW_MULTI_CLICK_WINDOW_MS = 380;
   const PAW_CONFETTI_BUBBLE_COOLDOWN_MS = 5000;
   const SLEEP_APPROACHING_WINDOW_MS = 15 * 60_000;
+  const FIVE_HOUR_WINDOW_MS = 5 * 60 * 60 * 1000;
+  const WEEKLY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
   const MAX_CONFETTI_PIECES = 64;
   const CONFETTI_FILTERS = [
     '',
@@ -77,9 +79,12 @@
   let destroyed = false;
   let state = boot.initialState || null;
   let selectedBar = (state && state.config && state.config.defaultBar) || '5h';
+  let selectedTimeBar = selectedBar;
   let expanded = false;
   let hoverInside = false;
   let hoverCancelledUntilLeave = false;
+  let timeExpanded = false;
+  let timeHoverInside = false;
   let bubbleHovered = false;
   let windowFocused = typeof document.hasFocus === 'function' ? document.hasFocus() : true;
   let paused = Boolean(
@@ -88,6 +93,7 @@
 
   let hostAnchorEl = null;
   let anchorBoxWidth = 420;
+  let anchorBoxHeight = 60;
   let barInsetPx = DEFAULT_BAR_INSET_PX;
   let lastAnchorFound = null;
   let lastModelSignature = '';
@@ -98,6 +104,8 @@
 
   let hoverExpandTimer = 0;
   let autoHideTimer = 0;
+  let timeHoverExpandTimer = 0;
+  let timeAutoHideTimer = 0;
   let bubbleTimer = 0;
   let clickDebounceTimer = 0;
   let modelDebounceTimer = 0;
@@ -156,6 +164,7 @@
 
   // 标题切换状态与 Magic UI Number Ticker 弹簧物理状态
   let renderedTitleBar = selectedBar;
+  let renderedTimeTitleBar = selectedBar;
   let displayedPct = null;
   let pctTicker = null;
 
@@ -182,6 +191,23 @@
 
   function getBarTitleText(barType) {
     return barType === 'weekly' ? '周额度' : '5h额度';
+  }
+
+  function getTimeBarTitleText(barType) {
+    return barType === 'weekly' ? '每周刷新' : '5h 窗口刷新';
+  }
+
+  function formatTimeBarRemaining(remainingMs, hasValidReset) {
+    if (!hasValidReset || !Number.isFinite(remainingMs)) return '--';
+    if (remainingMs <= 0) return '0min';
+    const totalMin = Math.floor(remainingMs / 60_000);
+    const days = Math.floor(totalMin / 1440);
+    const hours = Math.floor((totalMin % 1440) / 60);
+    const mins = totalMin % 60;
+    if (days > 0) return `${days}d${hours}h`;
+    if (hours > 0) return `${hours}h${mins}min`;
+    if (mins > 0) return `${mins}min`;
+    return '<1min';
   }
 
   function createPixelPawMarker() {
@@ -245,6 +271,7 @@
   const stageEl = document.createElement('div');
   stageEl.className = 'pp-stage';
   stageEl.setAttribute('data-expanded', '0');
+  stageEl.setAttribute('data-time-expanded', '0');
   stageEl.setAttribute('data-theme', 'dark');
   stageEl.setAttribute('data-paused', paused ? '1' : '0');
   stageEl.setAttribute('data-pet-overlap', 'none');
@@ -460,6 +487,57 @@
   pawLayerEl.appendChild(tickEl);
   pawLayerEl.appendChild(pawPctTipEl);
   stageEl.appendChild(pawLayerEl);
+
+  // 对话框底部时间跑道（刷新时间进度条，向下展开）
+  const timePanelEl = document.createElement('div');
+  timePanelEl.className = 'pp-time-panel';
+
+  const timeBarRowEl = document.createElement('div');
+  timeBarRowEl.className = 'pp-time-bar-row';
+  timeBarRowEl.setAttribute('data-bar-type', selectedBar);
+  timeBarRowEl.setAttribute('data-alert', '0');
+
+  const timeTrackEl = document.createElement('div');
+  timeTrackEl.className = 'pp-time-track';
+
+  const timeTrackClipEl = document.createElement('div');
+  timeTrackClipEl.className = 'pp-time-track-clip';
+
+  const timeFillEl = document.createElement('div');
+  timeFillEl.className = 'pp-time-fill';
+  timeFillEl.style.width = '100%';
+
+  timeTrackClipEl.appendChild(timeFillEl);
+  timeTrackEl.appendChild(timeTrackClipEl);
+  timeBarRowEl.appendChild(timeTrackEl);
+
+  const timeDetailHeaderEl = document.createElement('div');
+  timeDetailHeaderEl.className = 'pp-time-detail-header';
+
+  const timeTitleViewportEl = document.createElement('span');
+  timeTitleViewportEl.className = 'pp-title-viewport';
+  timeTitleViewportEl.setAttribute('data-motion', 'text-animate');
+  let activeTimeTitleEl = document.createElement('span');
+  activeTimeTitleEl.className = 'pp-title-item';
+  activeTimeTitleEl.textContent = getTimeBarTitleText(selectedBar);
+  activeTimeTitleEl.setAttribute('data-title-text', getTimeBarTitleText(selectedBar));
+  timeTitleViewportEl.appendChild(activeTimeTitleEl);
+
+  const timeSepEl = document.createElement('span');
+  timeSepEl.className = 'pp-time-sep';
+  timeSepEl.textContent = '·';
+
+  const timeRemainingEl = document.createElement('span');
+  timeRemainingEl.className = 'pp-time-remaining';
+  timeRemainingEl.textContent = '--';
+
+  timeDetailHeaderEl.appendChild(timeTitleViewportEl);
+  timeDetailHeaderEl.appendChild(timeSepEl);
+  timeDetailHeaderEl.appendChild(timeRemainingEl);
+
+  timePanelEl.appendChild(timeBarRowEl);
+  timePanelEl.appendChild(timeDetailHeaderEl);
+  stageEl.appendChild(timePanelEl);
 
   let resizeObserver = null;
   let mutationObserver = null;
@@ -714,6 +792,55 @@
         }
       } catch {}
       if (activeTitleEl === enteringEl) {
+        enteringEl.className = 'pp-title-item';
+        enteringEl.textContent = nextText;
+      }
+    }, cleanupDelayMs);
+    titleCleanupTimers.add(cleanupId);
+  }
+
+  function animateTimeTitleTo(nextBarType) {
+    const nextText = getTimeBarTitleText(nextBarType);
+    if (
+      renderedTimeTitleBar === nextBarType &&
+      activeTimeTitleEl.getAttribute('data-title-text') === nextText
+    ) {
+      return;
+    }
+    const prevText =
+      activeTimeTitleEl.getAttribute('data-title-text') ||
+      activeTimeTitleEl.textContent ||
+      getTimeBarTitleText(renderedTimeTitleBar);
+    renderedTimeTitleBar = nextBarType;
+
+    if (!timeExpanded || prefersReducedMotion()) {
+      activeTimeTitleEl.className = 'pp-title-item';
+      activeTimeTitleEl.setAttribute('data-title-text', nextText);
+      activeTimeTitleEl.textContent = nextText;
+      return;
+    }
+
+    const exitingEl = activeTimeTitleEl;
+    exitingEl.className = 'pp-title-item pp-title-exit';
+    populateTextAnimateChars(exitingEl, prevText, 22);
+
+    const enteringEl = document.createElement('span');
+    enteringEl.className = 'pp-title-item pp-title-enter';
+    enteringEl.setAttribute('data-title-text', nextText);
+    populateTextAnimateChars(enteringEl, nextText, 30);
+    timeTitleViewportEl.appendChild(enteringEl);
+    activeTimeTitleEl = enteringEl;
+
+    const cleanupDelayMs = Math.max(340, Array.from(nextText).length * 30 + 300);
+    const cleanupId = setTimeout(() => {
+      titleCleanupTimers.delete(cleanupId);
+      if (destroyed) return;
+      try {
+        if (exitingEl.parentNode === timeTitleViewportEl) {
+          timeTitleViewportEl.removeChild(exitingEl);
+        }
+      } catch {}
+      if (activeTimeTitleEl === enteringEl) {
         enteringEl.className = 'pp-title-item';
         enteringEl.textContent = nextText;
       }
@@ -1294,11 +1421,11 @@
   }
 
   const COLOR_SCHEME_PALETTES = Object.freeze({
-    cat_eyes: { track: '#5E72E4', surplus: '#FF629F', overspend: '#FEDB3D' },
-    neon_sunset: { track: '#FF0055', surplus: '#8800FF', overspend: '#FF5500' },
-    fire_and_ice: { track: '#F0F8FF', surplus: '#00BFFF', overspend: '#FF4500' },
-    aurora: { track: '#2B32B2', surplus: '#1488CC', overspend: '#7CFFC4' },
-    quiet_morning: { track: '#5A5A6E', surplus: '#A4A4BF', overspend: '#828296' },
+    cat_eyes: { track: '#5E72E4', surplus: '#FF629F', overspend: '#FEDB3D', timeBar: '#C7C2E9' },
+    neon_sunset: { track: '#FF0055', surplus: '#8800FF', overspend: '#FF5500', timeBar: '#FFDD00' },
+    fire_and_ice: { track: '#F0F8FF', surplus: '#00BFFF', overspend: '#FF4500', timeBar: '#00BFFF' },
+    aurora: { track: '#2B32B2', surplus: '#1488CC', overspend: '#7CFFC4', timeBar: '#0B1026' },
+    quiet_morning: { track: '#5A5A6E', surplus: '#A4A4BF', overspend: '#828296', timeBar: '#EAEAEF' },
   });
 
   function detectHostAccentColor(themeMode) {
@@ -1336,6 +1463,7 @@
       track: hostAccent,
       surplus: `color-mix(in srgb, ${hostAccent} 74%, #FFFFFF)`,
       overspend: '#D3D3D3',
+      timeBar: hostAccent,
     };
   }
 
@@ -1596,6 +1724,101 @@
   function clearHoverAndHideTimers() {
     clearTimeout(hoverExpandTimer);
     clearTimeout(autoHideTimer);
+    clearTimeout(timeHoverExpandTimer);
+    clearTimeout(timeAutoHideTimer);
+  }
+
+  function setTimeExpanded(nextExpanded) {
+    const target = Boolean(nextExpanded);
+    if (timeExpanded === target) return;
+    timeExpanded = target;
+    stageEl.setAttribute('data-time-expanded', timeExpanded ? '1' : '0');
+  }
+
+  function scheduleTimeAutoHide() {
+    clearTimeout(timeAutoHideTimer);
+    if (!timeExpanded || timeHoverInside) return;
+    const sec = Number(getConfig().autoHideSec ?? 1);
+    if (!Number.isFinite(sec) || sec <= 0) return;
+    timeAutoHideTimer = setTimeout(() => {
+      if (!timeHoverInside) {
+        setTimeExpanded(false);
+      }
+    }, sec * 1000);
+  }
+
+  function updateTimeBarUi({ cfg, palette, barType, barData, isFiveHourUnactivated, nowMs }) {
+    const tbCfg = (cfg && cfg.timeBar) || {};
+    if (tbCfg.enabled === false) {
+      timePanelEl.hidden = true;
+      setTimeExpanded(false);
+      return;
+    }
+    timePanelEl.hidden = false;
+
+    const windowMs = barType === 'weekly' ? WEEKLY_WINDOW_MS : FIVE_HOUR_WINDOW_MS;
+    const resetMs = barData && Number.isFinite(Number(barData.resetMs)) ? Number(barData.resetMs) : 0;
+    const isStandby = barType === '5h' && Boolean(isFiveHourUnactivated);
+    const hasValidReset = resetMs > 0 && !isStandby;
+    const remainingMs = hasValidReset ? Math.max(0, resetMs - nowMs) : windowMs;
+    const remainingPct = hasValidReset ? Math.min(100, Math.max(0, (remainingMs / windowMs) * 100)) : 100;
+
+    const customColor =
+      typeof tbCfg.customColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(tbCfg.customColor.trim())
+        ? tbCfg.customColor.trim()
+        : '';
+    const baseTimeColor =
+      tbCfg.customColorEnabled === true && customColor ? customColor : palette.timeBar || palette.track;
+
+    const rawOp = Number(tbCfg.opacity);
+    if (Number.isFinite(rawOp) && rawOp > 0) {
+      stageEl.style.setProperty('--pp-time-opacity', String(Math.min(1, rawOp)));
+    } else {
+      stageEl.style.setProperty('--pp-time-opacity', 'var(--pp-compact-opacity)');
+    }
+
+    const alertThresholdPct = Number.isFinite(Number(tbCfg.alertThresholdPct))
+      ? Math.min(50, Math.max(0, Number(tbCfg.alertThresholdPct)))
+      : 5;
+    const isAlert = hasValidReset && alertThresholdPct > 0 && remainingPct <= alertThresholdPct;
+    timeBarRowEl.setAttribute('data-alert', isAlert ? '1' : '0');
+
+    const dynamicMode =
+      tbCfg.dynamicColorMode === 'status' || tbCfg.dynamicColorMode === 'time'
+        ? tbCfg.dynamicColorMode
+        : 'off';
+    let resolvedColor = baseTimeColor;
+    if (dynamicMode === 'status') {
+      const status = barData && barData.status ? barData.status : null;
+      const diffPct = status && Number.isFinite(status.diffPct) ? status.diffPct : 0;
+      const tol = Engine && Number.isFinite(Engine.ON_PACE_TOLERANCE_PCT) ? Engine.ON_PACE_TOLERANCE_PCT : 3;
+      if (status && status.activated && diffPct < -tol) {
+        resolvedColor = palette.overspend;
+      } else if (status && status.activated && diffPct > tol) {
+        resolvedColor = palette.surplus;
+      } else {
+        resolvedColor = palette.track;
+      }
+    } else if (dynamicMode === 'time') {
+      if (!hasValidReset || remainingPct > 50) {
+        resolvedColor = baseTimeColor;
+      } else if (remainingPct > 20) {
+        resolvedColor =
+          Engine && typeof Engine.makeVibrantColor === 'function'
+            ? Engine.makeVibrantColor(baseTimeColor, palette.track)
+            : baseTimeColor;
+      } else if (remainingPct > 10) {
+        resolvedColor = '#FBCF3D';
+      } else {
+        resolvedColor = '#FF6C9E';
+      }
+    }
+
+    stageEl.style.setProperty('--pp-time-color', resolvedColor);
+    timeBarRowEl.setAttribute('data-bar-type', barType);
+    timeFillEl.style.width = `${remainingPct.toFixed(2)}%`;
+    animateTimeTitleTo(barType);
+    timeRemainingEl.textContent = formatTimeBarRemaining(remainingMs, hasValidReset);
   }
 
   function scheduleAutoHide() {
@@ -1727,6 +1950,7 @@
       String(Number.isFinite(compactOp) ? Math.min(1, Math.max(0, compactOp)) : 0.75)
     );
     stageEl.style.setProperty('--pp-bar-inset', `${barInsetPx}px`);
+    stageEl.style.setProperty('--pp-anchor-height', `${anchorBoxHeight}px`);
 
     if (spriteRenderer && cfg.pet) {
       spriteRenderer.setCustomSpriteUrl(cfg.pet.spritePath || '');
@@ -1840,6 +2064,20 @@
     const isFiveHourStandby = Boolean(
       pace && effectiveBar === '5h' && activeStatus && !activeStatus.activated && isFiveHourUnactivated
     );
+    const syncTimeWithQuota = !cfg.timeBar || cfg.timeBar.syncWithQuotaBar !== false;
+    if (syncTimeWithQuota) {
+      selectedTimeBar = effectiveBar;
+    }
+    const effectiveTimeBar = syncTimeWithQuota ? effectiveBar : selectedTimeBar;
+    const activeTimeBarData = pace ? (effectiveTimeBar === 'weekly' ? pace.weekly : pace.fiveHour) : null;
+    updateTimeBarUi({
+      cfg,
+      palette,
+      barType: effectiveTimeBar,
+      barData: activeTimeBarData,
+      isFiveHourUnactivated,
+      nowMs,
+    });
     let isOvertimeBadge = false;
     let isStatusVisible = false;
 
@@ -2461,31 +2699,77 @@
     );
   }
 
+  function isPointInTimeExpandedBounds(clientX, clientY) {
+    if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return false;
+    const targets = [timeTrackEl, timeDetailHeaderEl];
+    let minL = Infinity;
+    let minT = Infinity;
+    let maxR = -Infinity;
+    let maxB = -Infinity;
+    let validCount = 0;
+
+    for (let i = 0; i < targets.length; i++) {
+      try {
+        const r = targets[i].getBoundingClientRect();
+        if (r && (r.width > 0 || r.height > 0)) {
+          minL = Math.min(minL, r.left);
+          minT = Math.min(minT, r.top);
+          maxR = Math.max(maxR, r.right);
+          maxB = Math.max(maxB, r.bottom);
+          validCount += 1;
+        }
+      } catch {}
+    }
+    if (validCount === 0) return false;
+    return (
+      clientX >= minL - EXPANDED_BOUNDS_PAD_PX &&
+      clientX <= maxR + EXPANDED_BOUNDS_PAD_PX &&
+      clientY >= minT - EXPANDED_BOUNDS_PAD_PX &&
+      clientY <= maxB + EXPANDED_BOUNDS_PAD_PX
+    );
+  }
+
   function onDocumentPointerMove(evt) {
     if (destroyed || !evt) return;
     if (slingshotState) {
       handleSlingshotPointerMove(evt);
     }
-    if (!expanded) return;
     const x = Number(evt.clientX);
     const y = Number(evt.clientY);
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-    const inside = isPointInExpandedBounds(x, y);
-    if (inside) {
-      hoverInside = true;
-      clearTimeout(autoHideTimer);
-      autoHideTimer = 0;
-    } else if (hoverInside) {
-      hoverInside = false;
-      scheduleAutoHide();
+    if (expanded) {
+      const inside = isPointInExpandedBounds(x, y);
+      if (inside) {
+        hoverInside = true;
+        clearTimeout(autoHideTimer);
+        autoHideTimer = 0;
+      } else if (hoverInside) {
+        hoverInside = false;
+        scheduleAutoHide();
+      }
+    }
+    if (timeExpanded) {
+      const insideTime = isPointInTimeExpandedBounds(x, y);
+      if (insideTime) {
+        timeHoverInside = true;
+        clearTimeout(timeAutoHideTimer);
+        timeAutoHideTimer = 0;
+      } else if (timeHoverInside) {
+        timeHoverInside = false;
+        scheduleTimeAutoHide();
+      }
     }
   }
 
   function onDocumentPointerLeave() {
-    if (!expanded || destroyed) return;
-    if (hoverInside) {
+    if (destroyed) return;
+    if (expanded && hoverInside) {
       hoverInside = false;
       scheduleAutoHide();
+    }
+    if (timeExpanded && timeHoverInside) {
+      timeHoverInside = false;
+      scheduleTimeAutoHide();
     }
   }
 
@@ -2517,6 +2801,53 @@
     hoverInside = false;
     scheduleAutoHide();
   }
+
+  function onEnterTimeHotspot() {
+    timeHoverInside = true;
+    clearTimeout(timeAutoHideTimer);
+    timeAutoHideTimer = 0;
+    if (timeExpanded) return;
+    const delayMs = Math.max(0, Number(getConfig().hoverExpandSec ?? 1) * 1000);
+    clearTimeout(timeHoverExpandTimer);
+    timeHoverExpandTimer = setTimeout(() => {
+      timeHoverExpandTimer = 0;
+      if (timeHoverInside) setTimeExpanded(true);
+    }, delayMs);
+  }
+
+  function onLeaveTimeHotspot(evt) {
+    clearTimeout(timeHoverExpandTimer);
+    timeHoverExpandTimer = 0;
+    if (timeExpanded && evt && Number.isFinite(Number(evt.clientX)) && Number.isFinite(Number(evt.clientY))) {
+      if (isPointInTimeExpandedBounds(Number(evt.clientX), Number(evt.clientY))) {
+        timeHoverInside = true;
+        return;
+      }
+    }
+    timeHoverInside = false;
+    scheduleTimeAutoHide();
+  }
+
+  timeTrackEl.addEventListener('pointerenter', onEnterTimeHotspot);
+  timeTrackEl.addEventListener('pointerleave', onLeaveTimeHotspot);
+  timePanelEl.addEventListener('pointerenter', () => {
+    timeHoverInside = true;
+    clearTimeout(timeAutoHideTimer);
+    timeAutoHideTimer = 0;
+  });
+  timePanelEl.addEventListener('pointerleave', onLeaveTimeHotspot);
+  timePanelEl.addEventListener('dblclick', (evt) => {
+    evt && evt.preventDefault?.();
+    evt && evt.stopPropagation?.();
+    const cfg = getConfig();
+    const syncWithQuota = !cfg.timeBar || cfg.timeBar.syncWithQuotaBar !== false;
+    if (syncWithQuota) {
+      switchBar(selectedBar === '5h' ? 'weekly' : '5h');
+    } else {
+      selectedTimeBar = selectedTimeBar === '5h' ? 'weekly' : '5h';
+      updateView();
+    }
+  });
 
   petHitEl.addEventListener('pointerenter', onEnterHotspot);
   petHitEl.addEventListener('pointerleave', onLeaveHotspot);
@@ -3005,6 +3336,7 @@
     }
 
     anchorBoxWidth = Math.max(180, Math.round(found.rect.width));
+    anchorBoxHeight = Math.max(20, Math.round(found.rect.height));
     barInsetPx = readAnchorBarInset(hostAnchorEl);
     if (getConfig().enabled !== false) {
       rootEl.style.display = 'block';
@@ -3300,6 +3632,7 @@
     requestRefresh,
     notifyTurnCompleted,
     setExpanded,
+    setTimeExpanded,
     switchBar,
     setPaceMarkerColor,
     showBubble,

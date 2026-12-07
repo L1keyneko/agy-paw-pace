@@ -115,6 +115,39 @@ export function sanitizeConfigPatch(rawPatch) {
     if (Object.keys(theme).length > 0) patch.theme = theme;
   }
 
+  if (rawPatch.timeBar && typeof rawPatch.timeBar === 'object') {
+    const timeBar = {};
+    if (typeof rawPatch.timeBar.enabled === 'boolean') {
+      timeBar.enabled = rawPatch.timeBar.enabled;
+    }
+    if (typeof rawPatch.timeBar.syncWithQuotaBar === 'boolean') {
+      timeBar.syncWithQuotaBar = rawPatch.timeBar.syncWithQuotaBar;
+    }
+    if (typeof rawPatch.timeBar.customColorEnabled === 'boolean') {
+      timeBar.customColorEnabled = rawPatch.timeBar.customColorEnabled;
+    }
+    if (
+      typeof rawPatch.timeBar.customColor === 'string' &&
+      /^#[0-9a-fA-F]{6}$/.test(rawPatch.timeBar.customColor.trim())
+    ) {
+      timeBar.customColor = rawPatch.timeBar.customColor.trim().toUpperCase();
+    }
+    if (rawPatch.timeBar.opacity !== undefined) {
+      timeBar.opacity = Number(clampNum(rawPatch.timeBar.opacity, 0, 1, 0).toFixed(2));
+    }
+    if (
+      rawPatch.timeBar.dynamicColorMode === 'off' ||
+      rawPatch.timeBar.dynamicColorMode === 'status' ||
+      rawPatch.timeBar.dynamicColorMode === 'time'
+    ) {
+      timeBar.dynamicColorMode = rawPatch.timeBar.dynamicColorMode;
+    }
+    if (rawPatch.timeBar.alertThresholdPct !== undefined) {
+      timeBar.alertThresholdPct = Math.round(clampNum(rawPatch.timeBar.alertThresholdPct, 0, 50, 5));
+    }
+    if (Object.keys(timeBar).length > 0) patch.timeBar = timeBar;
+  }
+
   if (rawPatch.pet && typeof rawPatch.pet === 'object') {
     const pet = {};
     if (rawPatch.pet.sizePx !== undefined) {

@@ -92,6 +92,7 @@ export const COLOR_SCHEMES = Object.freeze({
     track: null,
     surplus: null,
     overspend: '#D3D3D3',
+    timeBar: null,
   }),
   cat_eyes: Object.freeze({
     id: 'cat_eyes',
@@ -99,6 +100,7 @@ export const COLOR_SCHEMES = Object.freeze({
     track: '#5E72E4',
     surplus: '#FF629F',
     overspend: '#FEDB3D',
+    timeBar: '#C7C2E9',
   }),
   neon_sunset: Object.freeze({
     id: 'neon_sunset',
@@ -106,6 +108,7 @@ export const COLOR_SCHEMES = Object.freeze({
     track: '#FF0055',
     surplus: '#8800FF',
     overspend: '#FF5500',
+    timeBar: '#FFDD00',
   }),
   fire_and_ice: Object.freeze({
     id: 'fire_and_ice',
@@ -113,6 +116,7 @@ export const COLOR_SCHEMES = Object.freeze({
     track: '#F0F8FF',
     surplus: '#00BFFF',
     overspend: '#FF4500',
+    timeBar: '#00BFFF',
   }),
   aurora: Object.freeze({
     id: 'aurora',
@@ -120,6 +124,7 @@ export const COLOR_SCHEMES = Object.freeze({
     track: '#2B32B2',
     surplus: '#1488CC',
     overspend: '#7CFFC4',
+    timeBar: '#0B1026',
   }),
   quiet_morning: Object.freeze({
     id: 'quiet_morning',
@@ -127,6 +132,7 @@ export const COLOR_SCHEMES = Object.freeze({
     track: '#5A5A6E',
     surplus: '#A4A4BF',
     overspend: '#828296',
+    timeBar: '#EAEAEF',
   }),
 });
 
@@ -155,6 +161,15 @@ export const DEFAULT_CONFIG = Object.freeze({
     accentColor: '#5E72E4',
     opacity: 1,
     compactBarOpacity: 0.75,
+  },
+  timeBar: {
+    enabled: true,
+    syncWithQuotaBar: true,
+    customColorEnabled: false,
+    customColor: '#C7C2E9',
+    opacity: 0,
+    dynamicColorMode: 'off',
+    alertThresholdPct: 5,
   },
   pet: {
     sizePx: 32,

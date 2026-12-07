@@ -21,6 +21,9 @@
   --pp-opacity: 1;
   --pp-compact-opacity: 0.75;
   --pp-bar-inset: 12px;
+  --pp-anchor-height: 0px;
+  --pp-time-color: var(--pp-accent);
+  --pp-time-opacity: var(--pp-compact-opacity);
   --pp-text: #F1F5F9;
   --pp-text-shadow: 0 1px 3px rgba(15, 23, 42, 0.55);
   --pp-muted: #94A3B8;
@@ -406,6 +409,146 @@
   );
   border-left: 1px dashed rgba(148, 163, 184, 0.55);
   border-right: 1px dashed rgba(148, 163, 184, 0.55);
+}
+
+/* 对话框底部时间跑道（刷新时间进度条，向下展开，无反向/桌宠/分段标记） */
+.pp-time-panel {
+  position: absolute;
+  left: var(--pp-bar-inset);
+  right: var(--pp-bar-inset);
+  top: var(--pp-anchor-height);
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  pointer-events: none;
+  box-sizing: border-box;
+  z-index: 3;
+}
+
+.pp-time-panel[hidden] {
+  display: none;
+}
+
+.pp-stage[data-time-expanded="1"] .pp-time-panel {
+  pointer-events: auto;
+}
+
+.pp-time-bar-row {
+  position: relative;
+  width: 100%;
+  height: 2px;
+  margin-top: -1px;
+  opacity: var(--pp-time-opacity);
+  transition: height 220ms cubic-bezier(0.22, 1, 0.36, 1), margin-top 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
+}
+
+.pp-stage[data-time-expanded="1"] .pp-time-bar-row {
+  height: 6px;
+  margin-top: 2px;
+  opacity: 1;
+}
+
+.pp-time-bar-row[data-alert="1"] {
+  opacity: 1 !important;
+}
+
+.pp-time-track {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: transparent;
+  overflow: visible;
+  box-sizing: border-box;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.pp-stage[data-time-expanded="0"] .pp-time-track::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -4px;
+  bottom: -4px;
+}
+
+.pp-time-track-clip {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.pp-stage[data-time-expanded="0"] .pp-time-track-clip {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 5%, #000 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 5%, #000 100%);
+}
+
+.pp-time-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  background: var(--pp-time-color);
+  border-radius: 0 999px 999px 0;
+  transition: width 260ms ease-out, background-color 220ms ease;
+}
+
+.pp-stage[data-time-expanded="1"] .pp-time-fill {
+  border-radius: 999px;
+}
+
+.pp-time-bar-row[data-alert="1"] .pp-time-fill {
+  background: linear-gradient(90deg, #F97316, #EF4444);
+}
+
+.pp-time-detail-header {
+  position: absolute;
+  left: 0;
+  top: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  opacity: 0;
+  transform: translateY(-3px);
+  pointer-events: none;
+  transition: opacity 200ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 4;
+  white-space: nowrap;
+}
+
+.pp-stage[data-time-expanded="1"] .pp-time-detail-header {
+  opacity: var(--pp-opacity);
+  transform: translateY(0);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.pp-time-sep {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--pp-muted);
+  text-shadow: var(--pp-text-shadow);
+  user-select: none;
+}
+
+.pp-time-remaining {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+  color: var(--pp-text);
+  text-shadow: var(--pp-text-shadow);
+  white-space: nowrap;
 }
 
 /* 像素猫爪配速标记顶层覆层：置于桌宠 (z-index: 10) 上方，横向与进度条完全对齐 */
@@ -909,6 +1052,10 @@
   .pp-bar-row,
   .pp-track,
   .pp-seg,
+  .pp-time-panel,
+  .pp-time-bar-row,
+  .pp-time-fill,
+  .pp-time-detail-header,
   .pp-tick-virtual,
   .pp-tick-virtual::after,
   .pp-bar-meta,

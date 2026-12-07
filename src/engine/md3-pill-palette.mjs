@@ -392,3 +392,25 @@ export function buildMd3PillPalette({
     }),
   };
 }
+
+/**
+ * 将给定颜色转换为更鲜艳的高饱和版本（用于时间跑道 20%~50% 时间动态态）。
+ */
+export function makeVibrantColor(cssColor, fallbackHex = '#3B82F6') {
+  const rgb = parseCssColorToRgb(cssColor) || parseCssColorToRgb(fallbackHex) || { r: 59, g: 130, b: 246 };
+  const base = rgbToOklch(rgb);
+  const hue = base.C < 0.01 ? 255 : base.H;
+  const nextC = clamp(Math.max(base.C * 1.45 + 0.06, 0.14), 0.14, 0.28);
+  let nextL = base.L;
+  if (nextL < 0.36) {
+    nextL = clamp(base.L + 0.2, 0.42, 0.62);
+  } else if (nextL > 0.86) {
+    nextL = 0.74;
+  }
+  let outHex = rgbToHex(oklchToRgb(nextL, nextC, hue));
+  if (outHex === rgbToHex(rgb)) {
+    const altL = nextL > 0.65 ? clamp(nextL - 0.08, 0.3, 0.85) : clamp(nextL + 0.08, 0.35, 0.9);
+    outHex = rgbToHex(oklchToRgb(altL, nextC, hue));
+  }
+  return outHex;
+}

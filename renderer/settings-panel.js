@@ -39,13 +39,14 @@
         'var(--pp-follow-track, #3B82F6)',
         'color-mix(in srgb, var(--pp-follow-track, #3B82F6) 74%, #FFFFFF)',
         '#D3D3D3',
+        'var(--pp-follow-track, #3B82F6)',
       ],
     },
-    { value: 'cat_eyes', label: '猫猫瞳色', swatches: ['#5E72E4', '#FF629F', '#FEDB3D'] },
-    { value: 'neon_sunset', label: 'Neon Sunset', swatches: ['#FF0055', '#8800FF', '#FF5500'] },
-    { value: 'fire_and_ice', label: 'Fire&Ice', swatches: ['#F0F8FF', '#00BFFF', '#FF4500'] },
-    { value: 'aurora', label: 'Aurora', swatches: ['#2B32B2', '#1488CC', '#7CFFC4'] },
-    { value: 'quiet_morning', label: 'Quiet Morning', swatches: ['#5A5A6E', '#A4A4BF', '#828296'] },
+    { value: 'cat_eyes', label: '猫猫瞳色', swatches: ['#5E72E4', '#FF629F', '#FEDB3D', '#C7C2E9'] },
+    { value: 'neon_sunset', label: 'Neon Sunset', swatches: ['#FF0055', '#8800FF', '#FF5500', '#FFDD00'] },
+    { value: 'fire_and_ice', label: 'Fire&Ice', swatches: ['#F0F8FF', '#00BFFF', '#FF4500', '#00BFFF'] },
+    { value: 'aurora', label: 'Aurora', swatches: ['#2B32B2', '#1488CC', '#7CFFC4', '#0B1026'] },
+    { value: 'quiet_morning', label: 'Quiet Morning', swatches: ['#5A5A6E', '#A4A4BF', '#828296', '#EAEAEF'] },
   ]);
 
   const SPEED_OPTIONS = Object.freeze([
@@ -658,6 +659,12 @@
   gap: 16px;
   padding: 14px 16px;
   box-sizing: border-box;
+  transition: opacity 160ms ease;
+}
+
+.pp-row[data-disabled="1"] {
+  opacity: 0.45;
+  pointer-events: none;
 }
 
 .pp-row + .pp-row {
@@ -716,6 +723,48 @@
   gap: 8px;
   flex-shrink: 0;
   flex-wrap: wrap;
+}
+
+.pp-color-swatch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 1px solid var(--pp-border);
+  box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.22);
+  cursor: pointer;
+  overflow: hidden;
+  flex-shrink: 0;
+  transition: transform 140ms ease, opacity 140ms ease, border-color 140ms ease;
+}
+
+.pp-color-swatch:hover:not([data-disabled="1"]) {
+  border-color: var(--pp-blue);
+  transform: scale(1.05);
+}
+
+.pp-color-swatch[data-disabled="1"] {
+  cursor: default;
+  opacity: 0.72;
+}
+
+.pp-color-native {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.pp-color-swatch[data-disabled="1"] .pp-color-native {
+  pointer-events: none;
 }
 
 /* 原生风格 Toggle 开关（修长轨道 + 精致小圆滑块） */
@@ -1898,6 +1947,136 @@
         inner.appendChild(group);
       }
 
+      // 1.5 时间跑道
+      {
+        const { group, card } = makeGroup('时间跑道');
+        refs.timeBarDependentRows = [];
+
+        {
+          const r = makeRow('显示时间跑道', '在底部显示窗口剩余时间的进度条。');
+          refs.timeBarEnabledToggle = makeToggle((val) => sendPatch({ timeBar: { enabled: val } }));
+          refs.timeBarEnabledToggle.el.setAttribute('data-setting', 'time-bar-enabled');
+          r.ctrl.appendChild(refs.timeBarEnabledToggle.el);
+          card.appendChild(r.row);
+        }
+
+        {
+          const r = makeRow('跑道联动', '时间跑道和额度跑道关联，同步切换 5h / 周显示。');
+          refs.timeBarSyncToggle = makeToggle((val) => sendPatch({ timeBar: { syncWithQuotaBar: val } }));
+          refs.timeBarSyncToggle.el.setAttribute('data-setting', 'time-bar-sync-quota');
+          r.ctrl.appendChild(refs.timeBarSyncToggle.el);
+          card.appendChild(r.row);
+          refs.timeBarDependentRows.push(r.row);
+        }
+
+        {
+          const r = makeRow('时间跑道颜色', '单独调整时间跑道的配色，关闭后将跟随整体配色方案。');
+          const swatchWrap = makeEl('label', 'pp-color-swatch');
+          swatchWrap.setAttribute('data-setting', 'time-bar-color-swatch');
+          swatchWrap.setAttribute('data-disabled', '1');
+          swatchWrap.title = '选择时间跑道颜色';
+          const colorInp = makeEl('input', 'pp-color-native');
+          colorInp.type = 'color';
+          colorInp.value = '#C7C2E9';
+          colorInp.disabled = true;
+          colorInp.setAttribute('data-setting', 'time-bar-color-input');
+          const onColorChange = () => {
+            const hex = String(colorInp.value || '').trim().toUpperCase();
+            if (/^#[0-9A-F]{6}$/.test(hex)) {
+              swatchWrap.style.background = hex;
+              sendPatch({ timeBar: { customColor: hex } });
+            }
+          };
+          colorInp.addEventListener('input', onColorChange);
+          colorInp.addEventListener('change', onColorChange);
+          swatchWrap.appendChild(colorInp);
+
+          refs.timeBarColorSwatch = swatchWrap;
+          refs.timeBarColorInp = colorInp;
+          refs.timeBarColorToggle = makeToggle((val) => sendPatch({ timeBar: { customColorEnabled: val } }));
+          refs.timeBarColorToggle.el.setAttribute('data-setting', 'time-bar-color-enabled');
+
+          r.ctrl.appendChild(swatchWrap);
+          r.ctrl.appendChild(refs.timeBarColorToggle.el);
+          card.appendChild(r.row);
+          refs.timeBarDependentRows.push(r.row);
+        }
+
+        {
+          const r = makeRow('时间跑道透明度', '单独设置时间跑道的透明度，0% 跟随跑道透明度设置。');
+          const wrap = makeEl('div', 'pp-slider-wrap');
+          const range = makeEl('input', 'pp-range');
+          range.type = 'range';
+          range.min = '0';
+          range.max = '1';
+          range.step = '0.05';
+          range.setAttribute('data-setting', 'time-bar-opacity');
+          const valEl = makeEl('span', 'pp-slider-val', '0%');
+          const onTimeBarOpacity = () => {
+            const v = Number(range.value);
+            updateSliderVisual(range);
+            valEl.textContent = `${Math.round(v * 100)}%`;
+            sendPatch({ timeBar: { opacity: v } });
+          };
+          range.addEventListener('input', onTimeBarOpacity);
+          range.addEventListener('change', onTimeBarOpacity);
+          updateSliderVisual(range);
+          refs.timeBarOpacityInp = range;
+          refs.timeBarOpacityVal = valEl;
+          wrap.appendChild(range);
+          wrap.appendChild(valEl);
+          r.ctrl.appendChild(wrap);
+          card.appendChild(r.row);
+          refs.timeBarDependentRows.push(r.row);
+        }
+
+        {
+          const r = makeRow('动态颜色', '打开后将根据剩余刷新时间或状态显示不同的颜色。');
+          refs.timeBarDynamicSeg = makeSeg(
+            [
+              { value: 'off', label: '关闭' },
+              { value: 'status', label: '状态动态' },
+              { value: 'time', label: '时间动态' },
+            ],
+            (v) => sendPatch({ timeBar: { dynamicColorMode: v } })
+          );
+          refs.timeBarDynamicSeg.wrap.setAttribute('data-setting', 'time-bar-dynamic-mode');
+          r.ctrl.appendChild(refs.timeBarDynamicSeg.wrap);
+          card.appendChild(r.row);
+          refs.timeBarDependentRows.push(r.row);
+        }
+
+        {
+          const r = makeRow('时间告警', '剩余刷新时间低于告警阈值时触发特殊跑道颜色提醒，0% 关闭告警。');
+          const wrap = makeEl('div', 'pp-slider-wrap');
+          const range = makeEl('input', 'pp-range');
+          range.type = 'range';
+          range.min = '0';
+          range.max = '50';
+          range.step = '1';
+          range.setAttribute('data-setting', 'time-bar-alert-threshold');
+          const valEl = makeEl('span', 'pp-slider-val', '5%');
+          const onTimeBarAlert = () => {
+            const v = Number(range.value);
+            updateSliderVisual(range);
+            valEl.textContent = `${Math.round(v)}%`;
+            sendPatch({ timeBar: { alertThresholdPct: v } });
+          };
+          range.addEventListener('input', onTimeBarAlert);
+          range.addEventListener('change', onTimeBarAlert);
+          updateSliderVisual(range);
+          refs.timeBarAlertInp = range;
+          refs.timeBarAlertVal = valEl;
+          wrap.appendChild(range);
+          wrap.appendChild(valEl);
+          r.ctrl.appendChild(wrap);
+          card.appendChild(r.row);
+          refs.timeBarDependentRows.push(r.row);
+        }
+
+        inner.appendChild(group);
+      }
+
       // 2. 交互
       {
         const { group, card } = makeGroup('交互');
@@ -2557,6 +2736,67 @@
       refs.lowPctVal.textContent = `${Math.round(lowPct)}%`;
 
       refs.powerSaveToggle.setChecked(cfg.powerSaveMode === true);
+
+      const tb = cfg.timeBar || {};
+      const tbEnabled = tb.enabled !== false;
+      const tbCustomEnabled = tb.customColorEnabled === true;
+      const tbCustomColor =
+        typeof tb.customColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(tb.customColor.trim())
+          ? tb.customColor.trim().toUpperCase()
+          : '#C7C2E9';
+      const schemeOpt =
+        COLOR_SCHEME_OPTIONS.find((item) => item.value === scheme) || COLOR_SCHEME_OPTIONS[0];
+      const schemeTimeSwatch = (schemeOpt && schemeOpt.swatches && schemeOpt.swatches[3]) || '#3B82F6';
+      const schemeTimeHex =
+        /^#[0-9a-fA-F]{6}$/.test(schemeTimeSwatch)
+          ? schemeTimeSwatch
+          : latestTheme === 'light'
+            ? '#2563EB'
+            : '#3B82F6';
+
+      refs.timeBarEnabledToggle.setChecked(tbEnabled);
+      for (let i = 0; i < refs.timeBarDependentRows.length; i++) {
+        refs.timeBarDependentRows[i].setAttribute('data-disabled', tbEnabled ? '0' : '1');
+      }
+
+      refs.timeBarSyncToggle.setChecked(tb.syncWithQuotaBar !== false);
+      refs.timeBarSyncToggle.el.disabled = !tbEnabled;
+
+      refs.timeBarColorToggle.setChecked(tbCustomEnabled);
+      refs.timeBarColorToggle.el.disabled = !tbEnabled;
+      const canPickColor = tbEnabled && tbCustomEnabled;
+      refs.timeBarColorSwatch.setAttribute('data-disabled', canPickColor ? '0' : '1');
+      refs.timeBarColorSwatch.style.background = tbCustomEnabled ? tbCustomColor : schemeTimeSwatch;
+      refs.timeBarColorInp.disabled = !canPickColor;
+      if (!isNodeFocused(refs.timeBarColorInp)) {
+        refs.timeBarColorInp.value = tbCustomEnabled ? tbCustomColor : schemeTimeHex;
+      }
+
+      const tbOpVal = Number.isFinite(Number(tb.opacity)) ? Math.min(1, Math.max(0, Number(tb.opacity))) : 0;
+      refs.timeBarOpacityInp.disabled = !tbEnabled;
+      if (!isNodeFocused(refs.timeBarOpacityInp)) {
+        refs.timeBarOpacityInp.value = String(tbOpVal);
+        updateSliderVisual(refs.timeBarOpacityInp);
+      }
+      refs.timeBarOpacityVal.textContent = `${Math.round(tbOpVal * 100)}%`;
+
+      const tbDynMode =
+        tb.dynamicColorMode === 'status' || tb.dynamicColorMode === 'time' ? tb.dynamicColorMode : 'off';
+      refs.timeBarDynamicSeg.setActive(tbDynMode);
+      const dynBtns = refs.timeBarDynamicSeg.wrap.querySelectorAll('button');
+      for (let i = 0; i < dynBtns.length; i++) {
+        dynBtns[i].disabled = !tbEnabled;
+      }
+
+      const tbAlertPct = Number.isFinite(Number(tb.alertThresholdPct))
+        ? Math.min(50, Math.max(0, Math.round(Number(tb.alertThresholdPct))))
+        : 5;
+      refs.timeBarAlertInp.disabled = !tbEnabled;
+      if (!isNodeFocused(refs.timeBarAlertInp)) {
+        refs.timeBarAlertInp.value = String(tbAlertPct);
+        updateSliderVisual(refs.timeBarAlertInp);
+      }
+      refs.timeBarAlertVal.textContent = `${tbAlertPct}%`;
 
       const rawBubbleSec = cfg.bubble && cfg.bubble.autoCloseSec;
       const bubbleSec = rawBubbleSec === undefined || rawBubbleSec === null ? 5 : Number(rawBubbleSec);
