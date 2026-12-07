@@ -102,7 +102,7 @@ test('bubble-engine FALLBACK_LINES stays synced with DEFAULT_BUBBLE_LINES and ro
 
   const be = sandbox.globalThis.__AGY_PAW_PACE_MODS__.bubbleEngine;
   assert.deepEqual(JSON.parse(JSON.stringify(be.FALLBACK_LINES)), DEFAULT_BUBBLE_LINES);
-  assert.equal(Object.keys(be.FALLBACK_LINES).length, 30);
+  assert.equal(Object.keys(be.FALLBACK_LINES).length, 35);
 
   assert.equal(
     be.selectClickBubbleCategory({ pace: null, activeBar: '5h', hasDaemonError: true }),
