@@ -1872,7 +1872,7 @@
         }
 
         {
-          const r = makeRow('跑道透明度', '调整跑道的透明度。');
+          const r = makeRow('跑道不透明度', '调整跑道的透明度。');
           const wrap = makeEl('div', 'pp-slider-wrap');
           const range = makeEl('input', 'pp-range');
           range.type = 'range';
@@ -2003,7 +2003,7 @@
         }
 
         {
-          const r = makeRow('时间跑道透明度', '单独设置时间跑道的透明度，0% 跟随跑道透明度设置。');
+          const r = makeRow('时间跑道不透明度', '单独设置时间跑道的透明度，0% 时跟随跑道透明度设置。');
           const wrap = makeEl('div', 'pp-slider-wrap');
           const range = makeEl('input', 'pp-range');
           range.type = 'range';
