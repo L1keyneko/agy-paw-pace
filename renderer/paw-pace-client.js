@@ -133,6 +133,7 @@
   let localOvertimeOverride = null;
   let localRemovedCheckInIds = new Set();
   let announcedCheckInIds = new Set();
+  let announcedExtraResetIds = new Set();
   let consumedAutoCheckInIds = new Set();
   let lastNormalPetPct = null;
   let checkInHoldPct = null;
@@ -311,6 +312,66 @@
   detailHeaderEl.appendChild(statusPillViewportEl);
   panelEl.appendChild(detailHeaderEl);
 
+  // 改造自 Magic UI Sparkles Text 的四角星 SVG 路径与排布预设
+  const MAGIC_SPARKLE_PATH =
+    'M9.82531 0.843845C10.0553 0.215178 10.9446 0.215178 11.1746 0.843845L11.8618 2.72026C12.4006 4.19229 12.3916 6.39157 13.5 7.5C14.6084 8.60843 16.8077 8.59935 18.2797 9.13822L20.1561 9.82534C20.7858 10.0553 20.7858 10.9447 20.1561 11.1747L18.2797 11.8618C16.8077 12.4007 14.6084 12.3916 13.5 13.5C12.3916 14.6084 12.4006 16.8077 11.8618 18.2798L11.1746 20.1562C10.9446 20.7858 10.0553 20.7858 9.82531 20.1562L9.13819 18.2798C8.59932 16.8077 8.60843 14.6084 7.5 13.5C6.39157 12.3916 4.19225 12.4007 2.72023 11.8618L0.843814 11.1747C0.215148 10.9447 0.215148 10.0553 0.843814 9.82534L2.72023 9.13822C4.19225 8.59935 6.39157 8.60843 7.5 7.5C8.60843 6.39157 8.59932 4.19229 9.13819 2.72026L9.82531 0.843845Z';
+
+  const BAR_SPARKLE_PRESETS = Object.freeze([
+    { x: '7%', y: '18%', size: 8, tone: 'first', delay: 0.0, dur: 1.9 },
+    { x: '19%', y: '84%', size: 10, tone: 'second', delay: 0.55, dur: 2.3 },
+    { x: '33%', y: '12%', size: 9, tone: 'first', delay: 1.1, dur: 2.0 },
+    { x: '47%', y: '88%', size: 8, tone: 'second', delay: 0.25, dur: 2.2 },
+    { x: '61%', y: '14%', size: 10, tone: 'first', delay: 0.85, dur: 1.85 },
+    { x: '74%', y: '84%', size: 9, tone: 'second', delay: 1.45, dur: 2.35 },
+    { x: '86%', y: '18%', size: 8, tone: 'first', delay: 0.4, dur: 2.05 },
+    { x: '95%', y: '82%', size: 10, tone: 'second', delay: 1.25, dur: 2.15 },
+  ]);
+
+  function createBarSparklesLayer(variant) {
+    const layer = document.createElement('div');
+    layer.className = 'pp-bar-sparkles';
+    layer.setAttribute('data-motion', 'magic-sparkles');
+    layer.setAttribute('data-variant', variant);
+    layer.setAttribute('aria-hidden', 'true');
+
+    const ns = 'http://www.w3.org/2000/svg';
+    const hasNs = typeof document.createElementNS === 'function';
+    const offsetDelay = variant === 'time' ? 0.35 : 0;
+
+    for (let i = 0; i < BAR_SPARKLE_PRESETS.length; i++) {
+      const p = BAR_SPARKLE_PRESETS[i];
+      let starEl;
+      if (hasNs) {
+        starEl = document.createElementNS(ns, 'svg');
+        starEl.setAttribute('class', 'pp-sparkle-star');
+        starEl.setAttribute('viewBox', '0 0 21 21');
+        starEl.setAttribute('aria-hidden', 'true');
+        const pathEl = document.createElementNS(ns, 'path');
+        pathEl.setAttribute('d', MAGIC_SPARKLE_PATH);
+        pathEl.setAttribute('fill', 'currentColor');
+        starEl.appendChild(pathEl);
+      } else {
+        starEl = document.createElement('span');
+        starEl.className = 'pp-sparkle-star';
+      }
+      starEl.setAttribute('data-tone', p.tone);
+      starEl.style.setProperty('--pp-sp-x', p.x);
+      starEl.style.setProperty('--pp-sp-y', p.y);
+      starEl.style.setProperty('--pp-sp-size', `${p.size}px`);
+      starEl.style.setProperty('--pp-sp-delay', `${(p.delay + offsetDelay).toFixed(2)}s`);
+      starEl.style.setProperty('--pp-sp-dur', `${p.dur.toFixed(2)}s`);
+      layer.appendChild(starEl);
+    }
+
+    return layer;
+  }
+
+  function isBarResetReady(barData) {
+    if (!barData) return false;
+    const pct = Number(barData.actualPct);
+    return Number.isFinite(pct) && pct >= 100 - 1e-6;
+  }
+
   // 单一当前激活进度条（简洁态为细描边，详情态抬升变粗）
   const barRowEl = document.createElement('div');
   barRowEl.className = 'pp-bar-row';
@@ -318,6 +379,7 @@
   barRowEl.setAttribute('data-active', '1');
   barRowEl.setAttribute('data-critical', '0');
   barRowEl.setAttribute('data-checkin-target', '0');
+  barRowEl.setAttribute('data-reset-ready', '0');
 
   const trackEl = document.createElement('div');
   trackEl.className = 'pp-track';
@@ -343,6 +405,7 @@
   trackClipEl.appendChild(segCapEl);
 
   trackEl.appendChild(trackClipEl);
+  trackEl.appendChild(createBarSparklesLayer('quota'));
 
   const pctLabelEl = document.createElement('span');
   pctLabelEl.className = 'pp-bar-meta';
@@ -505,6 +568,7 @@
   timeBarRowEl.className = 'pp-time-bar-row';
   timeBarRowEl.setAttribute('data-bar-type', selectedBar);
   timeBarRowEl.setAttribute('data-alert', '0');
+  timeBarRowEl.setAttribute('data-reset-ready', '0');
 
   const timeTrackEl = document.createElement('div');
   timeTrackEl.className = 'pp-time-track';
@@ -518,6 +582,7 @@
 
   timeTrackClipEl.appendChild(timeFillEl);
   timeTrackEl.appendChild(timeTrackClipEl);
+  timeTrackEl.appendChild(createBarSparklesLayer('time'));
   timeBarRowEl.appendChild(timeTrackEl);
 
   const timeDetailHeaderEl = document.createElement('div');
@@ -1083,6 +1148,7 @@
     barRowEl.setAttribute('data-bar-type', barType);
     barRowEl.setAttribute('data-active', '1');
     barRowEl.setAttribute('data-checkin-target', checkInEvent ? '1' : '0');
+    barRowEl.setAttribute('data-reset-ready', isBarResetReady(barData) ? '1' : '0');
 
     animateTitleTo(barType);
 
@@ -1834,6 +1900,7 @@
 
     stageEl.style.setProperty('--pp-time-color', resolvedColor);
     timeBarRowEl.setAttribute('data-bar-type', barType);
+    timeBarRowEl.setAttribute('data-reset-ready', isBarResetReady(barData) ? '1' : '0');
     timeFillEl.style.width = `${remainingPct.toFixed(2)}%`;
     animateTimeTitleTo(barType, formatTimeBarRemaining(remainingMs, hasValidReset));
   }
@@ -2215,6 +2282,30 @@
 
     applyActiveBarUi(effectiveBar, activeBarData, activeCheckIn, nowMs);
 
+    // 额外重置主动气泡提醒（离线/在线均提醒，优先于常规周重置打卡与欢迎气泡）
+    let extraResetTriggeredThisFrame = false;
+    const extraResetNotices = state && Array.isArray(state.extraResetNotices) ? state.extraResetNotices : [];
+    const activeExtraReset =
+      !strikeActive && activePoolId
+        ? extraResetNotices.find(
+            (item) => item && item.id && item.poolId === activePoolId && !announcedExtraResetIds.has(item.id)
+          ) || null
+        : null;
+    if (activeExtraReset) {
+      extraResetTriggeredThisFrame = true;
+      announcedExtraResetIds.add(activeExtraReset.id);
+      sendBridge('extra_reset_acked', { eventId: activeExtraReset.id });
+      if (activeCheckIn && activeCheckIn.poolId === activeExtraReset.poolId && activeCheckIn.barType === 'weekly') {
+        announcedCheckInIds.add(activeCheckIn.id);
+      }
+      const extraCategory =
+        activeExtraReset.bubbleCategory ||
+        (Engine && typeof Engine.selectExtraResetBubbleCategory === 'function'
+          ? Engine.selectExtraResetBubbleCategory(activeExtraReset.prevRemainingPct)
+          : 'extraResetHigh');
+      renderBubbleByCategory(extraCategory, { pool, pace, activeBar: 'weekly', tone: 'checkin' });
+    }
+
     // 首次进入待打卡 / 罢工提醒 / 自动打卡
     if (activeCheckIn && !announcedCheckInIds.has(activeCheckIn.id)) {
       announcedCheckInIds.add(activeCheckIn.id);
@@ -2286,7 +2377,7 @@
         lastActivePoolId = activePoolId;
       } else if (activePoolId !== lastActivePoolId) {
         lastActivePoolId = activePoolId;
-        if (!activeCheckIn && !strikeActive) {
+        if (!activeCheckIn && !strikeActive && !extraResetTriggeredThisFrame) {
           renderBubbleByCategory('poolSwitched', { pool, pace, activeBar: effectiveBar, tone: 'normal' });
         }
       }
@@ -3573,6 +3664,12 @@
       const serverIds = new Set(nextState.checkInQueue.map((item) => item && item.id));
       for (const id of [...localRemovedCheckInIds]) {
         if (!serverIds.has(id)) localRemovedCheckInIds.delete(id);
+      }
+    }
+    if (nextState && Array.isArray(nextState.extraResetNotices)) {
+      const serverExtraIds = new Set(nextState.extraResetNotices.map((item) => item && item.id));
+      for (const id of [...announcedExtraResetIds]) {
+        if (!serverExtraIds.has(id)) announcedExtraResetIds.delete(id);
       }
     }
     rootEl.setAttribute('data-paw-pace-updated', String(Date.now()));
