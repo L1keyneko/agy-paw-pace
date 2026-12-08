@@ -1,7 +1,7 @@
 {
   "name": "agy-paw-pace",
   "displayName": "Paw Pace · 额度配速与像素宠物",
-  "version": "0.1.0",
+  "version": "0.1.5",
   "description": "面向 Google Antigravity 2.0 的零侵入式 5h/周额度配速进度条与像素猫娘宠物插件，支持动态换算比例校准、睡眠罢工与加班模式。",
   "author": "L1keyneko",
   "homepage": "https://github.com/L1keyneko/agy-paw-pace",

@@ -1,5 +1,5 @@
 export const PLUGIN_NAME = 'agy-paw-pace';
-export const PLUGIN_VERSION = '0.1.0';
+export const PLUGIN_VERSION = '0.1.5';
 
 export const ROOT_ELEMENT_ID = 'agy-paw-pace-root';
 export const WINDOW_GLOBAL_KEY = '__AGY_PAW_PACE__';

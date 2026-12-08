@@ -1,6 +1,6 @@
 {
   "name": "agy-paw-pace",
-  "version": "0.1.0",
+  "version": "0.1.5",
   "type": "module",
   "private": true,
   "description": "Zero-ASAR quota pacing bar and pixel pet plugin for Google Antigravity 2.0",
@@ -44,6 +44,7 @@
     "deploy": "node scripts/setup.mjs --install",
     "doctor": "node scripts/doctor.mjs",
     "doctor:live": "node scripts/doctor.mjs --live",
+    "version:bump": "node scripts/bump-version.mjs",
     "preview:build": "node dev/build-preview.mjs"
   }
 }
