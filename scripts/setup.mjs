@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PLUGIN_NAME } from '../src/shared/constants.mjs';
+import { resolveDefaultDataDir } from '../src/store/data-store.mjs';
 import {
   PATCHED_SHORTCUTS_FILENAME,
   guardShortcuts,
@@ -64,20 +65,26 @@ export function runSetup({
   action = 'install',
   sourceDir = resolveDefaultSourceDir(),
   targetDir = resolveDefaultTargetDir(),
+  dataDir,
   dryRun = false,
   purgeData = false,
 } = {}) {
   const srcRoot = path.resolve(sourceDir);
   const dstRoot = path.resolve(targetDir);
-  const dataDir = path.join(dstRoot, 'data');
+  const defaultTarget = path.resolve(resolveDefaultTargetDir());
+  const resolvedDataDir = path.resolve(
+    dataDir || (dstRoot.toLowerCase() === defaultTarget.toLowerCase() ? resolveDefaultDataDir() : path.join(dstRoot, 'data'))
+  );
+  const legacyDataDir = path.join(dstRoot, 'data');
 
   if (action === 'status') {
     return {
       action,
       sourceDir: srcRoot,
       targetDir: dstRoot,
+      dataDir: resolvedDataDir,
       installed: fs.existsSync(path.join(dstRoot, 'plugin.json')),
-      hasDataDir: fs.existsSync(dataDir),
+      hasDataDir: fs.existsSync(resolvedDataDir) || fs.existsSync(legacyDataDir),
     };
   }
 
@@ -97,9 +104,15 @@ export function runSetup({
         if (!dryRun) fs.rmSync(p, { recursive: true, force: true });
       }
     }
-    if (purgeData && fs.existsSync(dataDir)) {
-      removed.push('data/');
-      if (!dryRun) fs.rmSync(dataDir, { recursive: true, force: true });
+    if (purgeData) {
+      if (fs.existsSync(resolvedDataDir)) {
+        removed.push(`${resolvedDataDir}`);
+        if (!dryRun) fs.rmSync(resolvedDataDir, { recursive: true, force: true });
+      }
+      if (legacyDataDir.toLowerCase() !== resolvedDataDir.toLowerCase() && fs.existsSync(legacyDataDir)) {
+        removed.push('data/');
+        if (!dryRun) fs.rmSync(legacyDataDir, { recursive: true, force: true });
+      }
     }
     if (!dryRun && fs.existsSync(dstRoot) && fs.readdirSync(dstRoot).length === 0) {
       fs.rmdirSync(dstRoot);
@@ -108,6 +121,7 @@ export function runSetup({
       action,
       dryRun,
       targetDir: dstRoot,
+      dataDir: resolvedDataDir,
       preservedData: !purgeData,
       removed,
     };
@@ -161,8 +175,9 @@ export function runSetup({
     dryRun,
     sourceDir: srcRoot,
     targetDir: dstRoot,
+    dataDir: resolvedDataDir,
     preservedData: true,
-    hasExistingData: fs.existsSync(dataDir),
+    hasExistingData: fs.existsSync(resolvedDataDir) || fs.existsSync(legacyDataDir),
     copied,
     pruned,
   };
@@ -194,7 +209,12 @@ const isMain =
 
 if (isMain) {
   const opts = parseSetupArgs(process.argv.slice(2));
-  const patchLogPath = path.join(opts.targetDir, 'data', PATCHED_SHORTCUTS_FILENAME);
+  const defaultTarget = path.resolve(resolveDefaultTargetDir());
+  const effectiveDataDir =
+    path.resolve(opts.targetDir).toLowerCase() === defaultTarget.toLowerCase()
+      ? resolveDefaultDataDir()
+      : path.join(opts.targetDir, 'data');
+  const patchLogPath = path.join(effectiveDataDir, PATCHED_SHORTCUTS_FILENAME);
   if (opts.action === 'guard-shortcuts') {
     const res = await guardShortcuts({ dryRun: opts.dryRun, patchLogPath });
     console.log(JSON.stringify(res, null, 2));

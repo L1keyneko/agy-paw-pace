@@ -11,6 +11,7 @@ import {
   WINDOW_GLOBAL_KEY,
 } from '../src/shared/constants.mjs';
 import { readJsonSafeSync, redactSecretText } from '../src/shared/fs-safe.mjs';
+import { resolveDefaultDataDir } from '../src/store/data-store.mjs';
 import { bundleRendererSource } from '../src/cdp/bundle.mjs';
 import { discoverActivePort } from '../src/cdp/port-discovery.mjs';
 import { listEligibleTargets } from '../src/cdp/transport.mjs';
@@ -214,10 +215,13 @@ export async function runDoctor({
     bundleCheck = { ok: false, error: redactSecretText(err && err.message ? err.message : err) };
   }
 
-  const targetDataDir = path.join(resolvedTarget, 'data');
+  const defaultDataDir = resolveDefaultDataDir();
+  const legacyDataDir = path.join(resolvedTarget, 'data');
+  const targetDataDir = fs.existsSync(defaultDataDir) ? defaultDataDir : legacyDataDir;
   const targetRuntime = readJsonSafeSync(path.join(targetDataDir, 'runtime.json'), null);
   const deployCheck = {
     targetDir: resolvedTarget,
+    dataDir: targetDataDir,
     installed:
       fs.existsSync(path.join(resolvedTarget, 'plugin.json')) &&
       fs.existsSync(path.join(resolvedTarget, 'sidecars', 'paw-pace', 'main.mjs')),

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { COLOR_SCHEME_IDS, PLUGIN_NAME, PLUGIN_VERSION } from '../shared/constants.mjs';
 import { readJsonSafeSync, redactSecretText, writeFileAtomicSync } from '../shared/fs-safe.mjs';
-import { createDataStore } from '../store/data-store.mjs';
+import { createDataStore, resolveDefaultDataDir } from '../store/data-store.mjs';
 import { createLanguageServerClient } from '../quota/ls-rpc.mjs';
 import { detectModelPoolFromText } from '../quota/parser.mjs';
 import { createQuotaCollector } from '../quota/collector.mjs';
@@ -858,14 +858,21 @@ export function createPawPaceDaemon({
     if (paths.dataDir && fs.existsSync(paths.dataDir)) {
       dirsToRemove.add(path.resolve(paths.dataDir));
     }
-    const defaultInstallDir = path.resolve(os.homedir(), '.gemini', 'config', 'plugins', PLUGIN_NAME);
-    if (fs.existsSync(defaultInstallDir)) {
-      dirsToRemove.add(defaultInstallDir);
+    const isInstalledProdDir = isSafeInstalledPluginDir(paths.pluginRoot);
+    if (isInstalledProdDir) {
+      const defaultInstallDir = path.resolve(os.homedir(), '.gemini', 'config', 'plugins', PLUGIN_NAME);
+      if (fs.existsSync(defaultInstallDir)) {
+        dirsToRemove.add(defaultInstallDir);
+      }
+      const defaultExternalDataDir = path.resolve(resolveDefaultDataDir());
+      if (fs.existsSync(defaultExternalDataDir)) {
+        dirsToRemove.add(defaultExternalDataDir);
+      }
     }
     if (
       paths.pluginRoot &&
       fs.existsSync(paths.pluginRoot) &&
-      (allowRemovePluginRoot || isSafeInstalledPluginDir(paths.pluginRoot))
+      (allowRemovePluginRoot || isInstalledProdDir)
     ) {
       dirsToRemove.add(path.resolve(paths.pluginRoot));
     }

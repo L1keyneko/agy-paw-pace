@@ -157,7 +157,10 @@ export const COLOR_SCHEMES = Object.freeze({
 
 export const COLOR_SCHEME_IDS = Object.freeze(Object.keys(COLOR_SCHEMES));
 
+export const CONFIG_SCHEMA_VERSION = 1;
+
 export const DEFAULT_CONFIG = Object.freeze({
+  schemaVersion: CONFIG_SCHEMA_VERSION,
   enabled: true,
   defaultBar: '5h',
   autoHideSec: 1,
@@ -249,4 +252,91 @@ export function deepMergeConfig(base, patch) {
     }
   }
   return result;
+}
+
+/**
+ * 配置版本顺序迁移表：未来发生字段改名、层级调整或类型变更时，在此追加 v -> v+1 纯函数。
+ */
+export const CONFIG_MIGRATIONS = Object.freeze({
+  0: (cfg) => {
+    const next = cloneJsonValue(isPlainObject(cfg) ? cfg : {});
+    next.schemaVersion = 1;
+    return next;
+  },
+});
+
+const VALID_DEFAULT_BARS = new Set(['5h', 'weekly']);
+const VALID_BAR_DIRECTIONS = new Set(['standard', 'right_aligned']);
+const VALID_FIVE_HOUR_MODES = new Set(['smart', 'independent']);
+const VALID_EXEMPT_MODES = new Set(['from_activation', 'full_night']);
+const VALID_STATUS_PILL_MODES = new Set(['full', 'dot', 'off']);
+const VALID_TIME_BAR_DYNAMIC_MODES = new Set(['off', 'status', 'time']);
+
+/**
+ * 集中式配置平滑升级与归并：
+ * 1. 按 schemaVersion 顺序执行迁移函数；
+ * 2. 深合并 DEFAULT_CONFIG 自动补齐新增字段；
+ * 3. 字段级安全回退，避免单个非法值作废整份用户配置；
+ * 4. 遇到未来更高版本 schemaVersion 时不做破坏性降级。
+ */
+export function reconcileConfig(
+  rawConfig,
+  { migrations = CONFIG_MIGRATIONS, targetVersion = CONFIG_SCHEMA_VERSION } = {}
+) {
+  const hasRawObj = isPlainObject(rawConfig);
+  const rawVerNum = hasRawObj ? Number(rawConfig.schemaVersion) : 0;
+  const fromVersion = Number.isInteger(rawVerNum) && rawVerNum >= 0 ? rawVerNum : 0;
+
+  let working = hasRawObj ? cloneJsonValue(rawConfig) : {};
+  let migrated = false;
+  let futureVersion = false;
+  let finalVersion = targetVersion;
+
+  if (fromVersion > targetVersion) {
+    futureVersion = true;
+    finalVersion = fromVersion;
+  } else if (fromVersion < targetVersion) {
+    for (let v = fromVersion; v < targetVersion; v++) {
+      const step = migrations && typeof migrations[v] === 'function' ? migrations[v] : null;
+      if (step) {
+        const out = step(working);
+        if (isPlainObject(out)) working = out;
+      }
+      working.schemaVersion = v + 1;
+    }
+    working.schemaVersion = targetVersion;
+    migrated = true;
+  } else {
+    working.schemaVersion = targetVersion;
+  }
+
+  const merged = deepMergeConfig(DEFAULT_CONFIG, working);
+  merged.schemaVersion = finalVersion;
+
+  // 字段级枚举安全归一化（非法取值仅回退该字段本身）
+  if (!VALID_DEFAULT_BARS.has(merged.defaultBar)) merged.defaultBar = DEFAULT_CONFIG.defaultBar;
+  if (!VALID_BAR_DIRECTIONS.has(merged.barDirection)) merged.barDirection = DEFAULT_CONFIG.barDirection;
+  if (!VALID_FIVE_HOUR_MODES.has(merged.fiveHourMode)) merged.fiveHourMode = DEFAULT_CONFIG.fiveHourMode;
+  if (!VALID_EXEMPT_MODES.has(merged.overtimeExemptMode)) {
+    merged.overtimeExemptMode = DEFAULT_CONFIG.overtimeExemptMode;
+  }
+  if (!VALID_STATUS_PILL_MODES.has(merged.statusPillMode)) {
+    merged.statusPillMode = DEFAULT_CONFIG.statusPillMode;
+  }
+  if (!merged.theme || !COLOR_SCHEMES[merged.theme.colorScheme]) {
+    merged.theme = deepMergeConfig(DEFAULT_CONFIG.theme, merged.theme);
+    merged.theme.colorScheme = DEFAULT_CONFIG.theme.colorScheme;
+  }
+  if (!merged.timeBar || !VALID_TIME_BAR_DYNAMIC_MODES.has(merged.timeBar.dynamicColorMode)) {
+    merged.timeBar = deepMergeConfig(DEFAULT_CONFIG.timeBar, merged.timeBar);
+    merged.timeBar.dynamicColorMode = DEFAULT_CONFIG.timeBar.dynamicColorMode;
+  }
+
+  return {
+    config: merged,
+    migrated,
+    fromVersion,
+    toVersion: finalVersion,
+    futureVersion,
+  };
 }

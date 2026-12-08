@@ -4,9 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deepMergeConfig, DEFAULT_CONFIG } from '../src/shared/constants.mjs';
+import { CONFIG_SCHEMA_VERSION, deepMergeConfig, DEFAULT_CONFIG, reconcileConfig } from '../src/shared/constants.mjs';
 import { redactSecretText, writeFileAtomicSync } from '../src/shared/fs-safe.mjs';
-import { createDataStore } from '../src/store/data-store.mjs';
+import { createDataStore, resolveDefaultDataDir } from '../src/store/data-store.mjs';
 import {
   createLocalHttpServer,
   timingSafeTokenEqual,
@@ -335,5 +335,84 @@ test('DataStore.saveCalibration preserves persisted disk k on non-force empty wr
     assert.deepEqual(reset.pools, {});
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('DataStore defaults to <home>/.agy-paw-pace, migrates legacy pluginRoot/data, and upgrades config schema safely', () => {
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'paw-pace-home-'));
+  const tmpPlugin = fs.mkdtempSync(path.join(os.tmpdir(), 'paw-pace-plugin-'));
+  try {
+    assert.equal(resolveDefaultDataDir(tmpHome), path.join(tmpHome, '.agy-paw-pace'));
+
+    // 1. 准备旧 pluginRoot/data 中的历史数据（无 schemaVersion 的老配置 + 已校准 k 值）
+    const legacyDir = path.join(tmpPlugin, 'data');
+    fs.mkdirSync(legacyDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(legacyDir, 'config.json'),
+      JSON.stringify({
+        defaultBar: 'weekly',
+        barDirection: 'invalid_direction_value',
+        theme: { colorScheme: 'cat_eyes' },
+      }),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(legacyDir, 'calibration.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        pools: { gemini: { status: 'calibrated', k: 4.5, persistedK: 4.5, samples: [], sampleCount: 0 } },
+      }),
+      'utf8'
+    );
+
+    const store = createDataStore({
+      pluginRoot: tmpPlugin,
+      homeDir: tmpHome,
+      env: {},
+    });
+    assert.equal(store.getPaths().dataDir, path.join(tmpHome, '.agy-paw-pace'));
+
+    const loaded = store.init();
+    // 自动从旧目录迁移，且无 schemaVersion 的老配置升级至当前版本并自动备份
+    assert.equal(loaded.config.schemaVersion, CONFIG_SCHEMA_VERSION);
+    assert.equal(loaded.config.defaultBar, 'weekly');
+    assert.equal(loaded.config.theme.colorScheme, 'cat_eyes');
+    // 非法枚举仅回退该字段本身，不影响其他自定义项
+    assert.equal(loaded.config.barDirection, DEFAULT_CONFIG.barDirection);
+    assert.equal(loaded.calibration.pools.gemini.persistedK, 4.5);
+
+    const backups = fs.readdirSync(store.getPaths().backupsDir);
+    assert.ok(backups.some((name) => /^config\.v0\.\d+\.bak\.json$/.test(name)));
+
+    // 2. 模拟未来结构升级（v1 -> v2）顺序迁移
+    const upgraded = reconcileConfig(
+      { schemaVersion: 1, legacyFlag: true, defaultBar: 'weekly' },
+      {
+        targetVersion: 2,
+        migrations: {
+          1: (cfg) => {
+            const next = { ...cfg };
+            if (next.legacyFlag) next.fiveHourMode = 'independent';
+            delete next.legacyFlag;
+            return next;
+          },
+        },
+      }
+    );
+    assert.equal(upgraded.migrated, true);
+    assert.equal(upgraded.fromVersion, 1);
+    assert.equal(upgraded.toVersion, 2);
+    assert.equal(upgraded.config.fiveHourMode, 'independent');
+    assert.equal(upgraded.config.defaultBar, 'weekly');
+    assert.equal('legacyFlag' in upgraded.config, false);
+
+    // 3. 未来更高版本 schemaVersion 不被破坏性降级
+    const future = reconcileConfig({ schemaVersion: 99, defaultBar: 'weekly' });
+    assert.equal(future.futureVersion, true);
+    assert.equal(future.config.schemaVersion, 99);
+    assert.equal(future.config.defaultBar, 'weekly');
+  } finally {
+    fs.rmSync(tmpHome, { recursive: true, force: true });
+    fs.rmSync(tmpPlugin, { recursive: true, force: true });
   }
 });

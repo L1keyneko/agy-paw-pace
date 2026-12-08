@@ -1,7 +1,23 @@
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_CONFIG, cloneJsonValue, deepMergeConfig } from '../shared/constants.mjs';
+import {
+  DEFAULT_CONFIG,
+  PLUGIN_NAME,
+  cloneJsonValue,
+  deepMergeConfig,
+  reconcileConfig,
+} from '../shared/constants.mjs';
 import { ensureDirSync, readJsonSafeSync, writeFileAtomicSync } from '../shared/fs-safe.mjs';
+
+const LEGACY_MIGRATE_FILES = Object.freeze([
+  'config.json',
+  'calibration.json',
+  'state.json',
+  'patched-shortcuts.json',
+]);
+const MAX_CONFIG_BACKUPS = 5;
 
 const DEFAULT_CALIBRATION = Object.freeze({
   schemaVersion: 1,
@@ -30,16 +46,34 @@ function resolveDefaultPluginRoot() {
 }
 
 /**
- * 创建独立数据目录管理器（仅读写 pluginRoot/data，绝不触碰宿主数据库或 config.json）。
+ * 解析外部持久化数据目录（默认放置于 %USERPROFILE%/.agy-paw-pace，独立于插件安装目录）。
  */
-export function createDataStore({ pluginRoot, dataDir, env = process.env } = {}) {
+export function resolveDefaultDataDir(homeDir = os.homedir()) {
+  return path.join(path.resolve(homeDir || os.homedir()), `.${PLUGIN_NAME}`);
+}
+
+/**
+ * 创建独立数据目录管理器（默认读写 %USERPROFILE%/.agy-paw-pace，绝不触碰宿主数据库或 config.json）。
+ */
+export function createDataStore({
+  pluginRoot,
+  dataDir,
+  legacyDataDir,
+  homeDir = os.homedir(),
+  env = process.env,
+  configMigrations,
+  configSchemaVersion,
+} = {}) {
   const resolvedPluginRoot = path.resolve(pluginRoot || resolveDefaultPluginRoot());
   const envDataDir = env && typeof env.PAW_PACE_DATA_DIR === 'string' ? env.PAW_PACE_DATA_DIR.trim() : '';
-  const resolvedDataDir = path.resolve(dataDir || envDataDir || path.join(resolvedPluginRoot, 'data'));
+  const resolvedDataDir = path.resolve(dataDir || envDataDir || resolveDefaultDataDir(homeDir));
+  const resolvedLegacyDataDir = path.resolve(legacyDataDir || path.join(resolvedPluginRoot, 'data'));
 
   const paths = Object.freeze({
     pluginRoot: resolvedPluginRoot,
     dataDir: resolvedDataDir,
+    legacyDataDir: resolvedLegacyDataDir,
+    backupsDir: path.join(resolvedDataDir, 'backups'),
     configPath: path.join(resolvedDataDir, 'config.json'),
     calibrationPath: path.join(resolvedDataDir, 'calibration.json'),
     statePath: path.join(resolvedDataDir, 'state.json'),
@@ -49,17 +83,87 @@ export function createDataStore({ pluginRoot, dataDir, env = process.env } = {})
 
   let initialized = false;
   let configCache = null;
+  let configFileSig = '';
   let calibrationCache = null;
   let stateCache = null;
 
+  function getFileSig(filePath) {
+    try {
+      const st = fs.statSync(filePath);
+      if (!st.isFile()) return '';
+      return `${st.mtimeMs}:${st.size}:${st.ctimeMs}`;
+    } catch {
+      return '';
+    }
+  }
+
+  function migrateLegacyFilesIfNeeded() {
+    const legacyCandidates = [
+      resolvedLegacyDataDir,
+      path.resolve(homeDir || os.homedir(), PLUGIN_NAME),
+    ];
+    for (const candidate of legacyCandidates) {
+      if (candidate.toLowerCase() === resolvedDataDir.toLowerCase()) continue;
+      if (!fs.existsSync(candidate)) continue;
+      ensureDirSync(paths.dataDir);
+      for (const fileName of LEGACY_MIGRATE_FILES) {
+        const srcFile = path.join(candidate, fileName);
+        const dstFile = path.join(paths.dataDir, fileName);
+        try {
+          if (fs.existsSync(srcFile) && !fs.existsSync(dstFile)) {
+            fs.copyFileSync(srcFile, dstFile);
+          }
+        } catch {
+          // 单文件迁移失败不阻塞启动
+        }
+      }
+    }
+  }
+
+  function backupConfigBeforeMigration(fromVersion) {
+    try {
+      if (!fs.existsSync(paths.configPath)) return;
+      ensureDirSync(paths.backupsDir);
+      const stamp = Date.now();
+      const bakPath = path.join(paths.backupsDir, `config.v${fromVersion}.${stamp}.bak.json`);
+      fs.copyFileSync(paths.configPath, bakPath);
+
+      const entries = fs
+        .readdirSync(paths.backupsDir)
+        .filter((name) => /^config\.v\d+\.\d+\.bak\.json$/i.test(name))
+        .sort();
+      while (entries.length > MAX_CONFIG_BACKUPS) {
+        const oldest = entries.shift();
+        try {
+          fs.unlinkSync(path.join(paths.backupsDir, oldest));
+        } catch {}
+      }
+    } catch {
+      // 备份失败不影响主迁移流程
+    }
+  }
+
+  function loadConfigFromDisk({ persistMigration = true } = {}) {
+    const existed = fs.existsSync(paths.configPath);
+    const rawConfig = readJsonSafeSync(paths.configPath, DEFAULT_CONFIG, { backupCorrupt: true });
+    const reconciled = reconcileConfig(rawConfig, {
+      ...(configMigrations ? { migrations: configMigrations } : {}),
+      ...(configSchemaVersion !== undefined ? { targetVersion: configSchemaVersion } : {}),
+    });
+    configCache = reconciled.config;
+    if (existed && persistMigration && reconciled.migrated) {
+      backupConfigBeforeMigration(reconciled.fromVersion);
+      writeFileAtomicSync(paths.configPath, `${JSON.stringify(configCache, null, 2)}\n`);
+    }
+    configFileSig = getFileSig(paths.configPath);
+    return configCache;
+  }
+
   function init() {
     ensureDirSync(paths.dataDir);
+    migrateLegacyFilesIfNeeded();
 
-    const rawConfig = readJsonSafeSync(paths.configPath, DEFAULT_CONFIG, { backupCorrupt: true });
-    configCache = deepMergeConfig(DEFAULT_CONFIG, rawConfig);
-    if (!configCache || typeof configCache !== 'object') {
-      configCache = cloneJsonValue(DEFAULT_CONFIG);
-    }
+    loadConfigFromDisk({ persistMigration: true });
 
     const rawCal = readJsonSafeSync(paths.calibrationPath, DEFAULT_CALIBRATION, { backupCorrupt: true });
     calibrationCache = {
@@ -86,14 +190,23 @@ export function createDataStore({ pluginRoot, dataDir, env = process.env } = {})
 
   function getConfig() {
     ensureInit();
+    const curSig = getFileSig(paths.configPath);
+    if (curSig && curSig !== configFileSig) {
+      loadConfigFromDisk({ persistMigration: true });
+    }
     return cloneJsonValue(configCache);
   }
 
   function saveConfig(patch) {
     ensureInit();
     const merged = deepMergeConfig(configCache, patch);
-    configCache = deepMergeConfig(DEFAULT_CONFIG, merged);
+    const reconciled = reconcileConfig(merged, {
+      ...(configMigrations ? { migrations: configMigrations } : {}),
+      ...(configSchemaVersion !== undefined ? { targetVersion: configSchemaVersion } : {}),
+    });
+    configCache = reconciled.config;
     writeFileAtomicSync(paths.configPath, `${JSON.stringify(configCache, null, 2)}\n`);
+    configFileSig = getFileSig(paths.configPath);
     return getConfig();
   }
 

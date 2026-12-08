@@ -541,7 +541,7 @@ test('daemon handles update_config, reset_calibration, check_update, and apply_u
 
 test('daemon runs silent auto-update on startup without immediate restart and supports uninstall_plugin', async () => {
   const tmpPlugin = fs.mkdtempSync(path.join(os.tmpdir(), 'paw-pace-m4-uninstall-'));
-  const tmpData = path.join(tmpPlugin, 'data');
+  const tmpData = fs.mkdtempSync(path.join(os.tmpdir(), 'paw-pace-m4-ext-data-'));
   try {
     let restartCalls = 0;
     let uninstallRes = null;
@@ -587,13 +587,14 @@ test('daemon runs silent auto-update on startup without immediate restart and su
     assert.equal(daemon.getState().updateState.silentCompleted, true);
     assert.equal(daemon.getState().updateState.silentCompletedVersion, '0.2.5');
 
-    // 卸载插件应清理数据与插件目录
+    // 卸载插件应同时清理外部持久化目录与插件安装目录
     daemon.handleBridgeMessage({ type: 'uninstall_plugin', payload: {} });
     await new Promise((r) => setTimeout(r, 40));
     assert.ok(uninstallRes && uninstallRes.ok);
     assert.equal(fs.existsSync(tmpData), false);
     assert.equal(fs.existsSync(tmpPlugin), false);
   } finally {
+    fs.rmSync(tmpData, { recursive: true, force: true });
     fs.rmSync(tmpPlugin, { recursive: true, force: true });
   }
 });
