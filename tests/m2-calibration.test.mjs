@@ -44,18 +44,25 @@ test('evaluateQuotaSample enforces all 4 filtering rules and bounds [1, 25]', ()
     'pool_mismatch'
   );
 
-  // 2. reset_5h / reset_week changed
+  // 2. reset_5h / reset_week changed (> 60s tolerance rejected, <= 60s jitter accepted)
+  const smallJitter = evaluateQuotaSample(
+    makePool('gemini', 90, 90, 100_000, 900_000),
+    makePool('gemini', 85, 89, 105_000, 905_000)
+  );
+  assert.equal(smallJitter.valid, true);
+  assert.equal(smallJitter.sample.ratio, 5);
+
   assert.equal(
     evaluateQuotaSample(
-      makePool('gemini', 90, 90, 1000, 9000),
-      makePool('gemini', 85, 89, 5000, 9000)
+      makePool('gemini', 90, 90, 100_000, 900_000),
+      makePool('gemini', 85, 89, 200_000, 900_000)
     ).reason,
     'window_reset_changed'
   );
   assert.equal(
     evaluateQuotaSample(
-      makePool('gemini', 90, 90, 1000, 9000),
-      makePool('gemini', 85, 89, 1000, 15000)
+      makePool('gemini', 90, 90, 100_000, 900_000),
+      makePool('gemini', 85, 89, 100_000, 1_000_000)
     ).reason,
     'window_reset_changed'
   );

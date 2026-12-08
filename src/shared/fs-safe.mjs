@@ -56,19 +56,40 @@ export function writeFileAtomicSync(filePath, content, encoding = 'utf8') {
 }
 
 /**
- * 安全读取 JSON（自动去 BOM）；损坏时可选备份原文件并返回克隆默认值。
+ * 安全读取 JSON（自动去 BOM，Windows 瞬时锁轻量重试）；仅在 JSON 语法损坏时可选备份原文件并返回克隆默认值。
  */
-export function readJsonSafeSync(filePath, fallback, { backupCorrupt = false } = {}) {
+export function readJsonSafeSync(filePath, fallback, { backupCorrupt = false, retries = 4 } = {}) {
   const safeFallback = () => cloneJsonValue(fallback);
+  if (!fs.existsSync(filePath)) {
+    return safeFallback();
+  }
+
+  let rawText = '';
+  const maxAttempts = Math.max(1, Number(retries) || 1);
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      rawText = fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '').trim();
+      break;
+    } catch (err) {
+      if (err && err.code === 'ENOENT') {
+        return safeFallback();
+      }
+      if (!RETRYABLE_FS_CODES.has(err && err.code) || attempt === maxAttempts - 1) {
+        return safeFallback();
+      }
+      const waitUntil = Date.now() + 20 * (attempt + 1);
+      while (Date.now() < waitUntil) {
+        // busy-wait <= 80ms
+      }
+    }
+  }
+
+  if (!rawText) {
+    return safeFallback();
+  }
+
   try {
-    if (!fs.existsSync(filePath)) {
-      return safeFallback();
-    }
-    const raw = fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '').trim();
-    if (!raw) {
-      return safeFallback();
-    }
-    return JSON.parse(raw);
+    return JSON.parse(rawText);
   } catch {
     if (backupCorrupt) {
       try {

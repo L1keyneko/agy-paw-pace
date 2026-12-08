@@ -316,9 +316,12 @@ export function createPawPaceDaemon({
           workDetected = true;
         }
 
+        const prevPoolCal = calDoc.pools && calDoc.pools[nextPool.poolId];
+        const prevRejected = Number(prevPoolCal && prevPoolCal.rejectedCount) || 0;
         const sampleRes = recordQuotaSample(calDoc, prevPool, nextPool, { nowMs });
         calDoc = sampleRes.calibration;
-        if (sampleRes.accepted || sampleRes.poolCalibration?.rejectedCount) {
+        const nextRejected = Number(sampleRes.poolCalibration && sampleRes.poolCalibration.rejectedCount) || 0;
+        if (sampleRes.accepted || nextRejected !== prevRejected) {
           calChanged = true;
         }
       }
@@ -737,7 +740,7 @@ export function createPawPaceDaemon({
       const nextCal = poolId
         ? resetPoolCalibration(store.getCalibration(), poolId)
         : resetAllCalibration();
-      store.saveCalibration(nextCal);
+      store.saveCalibration(nextCal, { force: true });
       if (cdpInjector) {
         cdpInjector.broadcastState(buildPublicState()).catch(() => {});
       }
@@ -950,8 +953,8 @@ export function createPawPaceDaemon({
 
   async function start({ registerSignals = true } = {}) {
     if (running) return getStatus();
-    store.init();
     acquirePidLock();
+    store.init();
     startedAtMs = Date.now();
     running = true;
 

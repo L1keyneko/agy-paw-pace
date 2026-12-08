@@ -102,7 +102,14 @@ export function createDataStore({ pluginRoot, dataDir, env = process.env } = {})
     return cloneJsonValue(calibrationCache);
   }
 
-  function saveCalibration(next) {
+  function hasPersistedCalibrationData(entry) {
+    if (!entry || typeof entry !== 'object') return false;
+    if (Number.isFinite(entry.persistedK) && entry.persistedK > 0) return true;
+    if (Number.isFinite(entry.k) && entry.k > 0) return true;
+    return Array.isArray(entry.samples) && entry.samples.length > 0;
+  }
+
+  function saveCalibration(next, { force = false } = {}) {
     ensureInit();
     const normalized = {
       schemaVersion: 1,
@@ -110,6 +117,22 @@ export function createDataStore({ pluginRoot, dataDir, env = process.env } = {})
         ? cloneJsonValue(next.pools)
         : {},
     };
+    if (!force) {
+      const diskCal = readJsonSafeSync(paths.calibrationPath, null, { backupCorrupt: false });
+      const diskPools =
+        diskCal && typeof diskCal.pools === 'object' && !Array.isArray(diskCal.pools)
+          ? diskCal.pools
+          : null;
+      if (diskPools) {
+        for (const [poolId, diskEntry] of Object.entries(diskPools)) {
+          if (!hasPersistedCalibrationData(diskEntry)) continue;
+          const nextEntry = normalized.pools[poolId];
+          if (!hasPersistedCalibrationData(nextEntry)) {
+            normalized.pools[poolId] = cloneJsonValue(diskEntry);
+          }
+        }
+      }
+    }
     calibrationCache = normalized;
     writeFileAtomicSync(paths.calibrationPath, `${JSON.stringify(calibrationCache, null, 2)}\n`);
     return getCalibration();

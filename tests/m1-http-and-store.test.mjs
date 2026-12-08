@@ -285,3 +285,55 @@ test('sidecar manifest, port env parsing, and aux pane settings HTTP routes', as
     assert.equal(actions[0].type, 'update_config');
   }
 });
+
+test('DataStore.saveCalibration preserves persisted disk k on non-force empty write and clears on force reset', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'paw-pace-cal-guard-'));
+  try {
+    const store1 = createDataStore({ dataDir: tmpDir });
+    store1.init();
+    store1.saveCalibration({
+      schemaVersion: 1,
+      pools: {
+        gemini: {
+          samples: [{ delta5hPct: 4, deltaWeekPct: 1, ratio: 4, tsMs: 1000 }],
+          sumDelta5hPct: 4,
+          sumDeltaWeekPct: 1,
+          k: 4,
+          persistedK: 4,
+          provisionalK: 4,
+          status: 'calibrated',
+          sampleCount: 1,
+          rejectedCount: 0,
+          lastSampleAtMs: 1000,
+          lastRejectReason: '',
+        },
+      },
+    });
+
+    // 模拟另一实例或瞬时读失败后以空校准对象非强制写盘 -> 必须保留磁盘上已有的 persistedK
+    const store2 = createDataStore({ dataDir: tmpDir });
+    store2.saveCalibration({
+      schemaVersion: 1,
+      pools: {
+        gemini: {
+          samples: [],
+          k: null,
+          persistedK: null,
+          status: 'calibrating',
+          sampleCount: 0,
+          rejectedCount: 1,
+        },
+      },
+    });
+    const preserved = store2.getCalibration();
+    assert.equal(preserved.pools.gemini.status, 'calibrated');
+    assert.equal(preserved.pools.gemini.persistedK, 4);
+
+    // 主动重置（force: true）时允许清空
+    store2.saveCalibration({ schemaVersion: 1, pools: {} }, { force: true });
+    const reset = store2.getCalibration();
+    assert.deepEqual(reset.pools, {});
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

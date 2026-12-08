@@ -4,7 +4,7 @@ export const DEFAULT_MIN_WEEK_DELTA_PCT = 0.5;
 export const DEFAULT_FALLBACK_K = 4;
 export const DEFAULT_DELTA_EPSILON_PCT = 1e-6;
 export const DEFAULT_MAX_SAMPLES = 50;
-export const DEFAULT_RESET_TOLERANCE_MS = 1000;
+export const DEFAULT_RESET_TOLERANCE_MS = 60_000;
 
 /**
  * 创建空的单池动态校准记录。
