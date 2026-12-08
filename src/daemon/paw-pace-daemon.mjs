@@ -158,12 +158,35 @@ export function sanitizeConfigPatch(rawPatch) {
   if (rawPatch.pet && typeof rawPatch.pet === 'object') {
     const pet = {};
     if (rawPatch.pet.sizePx !== undefined) {
-      pet.sizePx = Math.round(clampNum(rawPatch.pet.sizePx, 20, 72, 32));
+      const n = Number(rawPatch.pet.sizePx);
+      if (Number.isFinite(n)) {
+        pet.sizePx = n <= 0 ? 0 : Math.round(clampNum(n, 20, 72, 32));
+      }
     }
     if (typeof rawPatch.pet.spritePath === 'string') {
       pet.spritePath = rawPatch.pet.spritePath.trim().slice(0, 512);
     }
     if (Object.keys(pet).length > 0) patch.pet = pet;
+  }
+
+  if (rawPatch.paceMarker && typeof rawPatch.paceMarker === 'object') {
+    const paceMarker = {};
+    if (rawPatch.paceMarker.sizePx !== undefined) {
+      const n = Number(rawPatch.paceMarker.sizePx);
+      if (Number.isFinite(n)) {
+        paceMarker.sizePx = n <= 0 ? 0 : Math.round(clampNum(n, 5, 28, 12));
+      }
+    }
+    if (typeof rawPatch.paceMarker.imagePath === 'string') {
+      paceMarker.imagePath = rawPatch.paceMarker.imagePath.trim().slice(0, 512);
+    }
+    if (
+      typeof rawPatch.paceMarker.color === 'string' &&
+      /^#[0-9a-fA-F]{6}$/.test(rawPatch.paceMarker.color.trim())
+    ) {
+      paceMarker.color = rawPatch.paceMarker.color.trim();
+    }
+    if (Object.keys(paceMarker).length > 0) patch.paceMarker = paceMarker;
   }
 
   if (rawPatch.bubble && typeof rawPatch.bubble === 'object') {

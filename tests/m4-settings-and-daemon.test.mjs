@@ -653,5 +653,34 @@ test('settings-panel collapses dependent rows when timeBar, sleep, or autoUpdate
   assert.equal(updaterRepoRow.hidden, true);
   assert.equal(updaterShortcutRow.hidden, false);
 
+  // 桌宠与配速标记：桌宠尺寸为 0 收起自定义桌宠形象，配速标记尺寸为 0 收起自定义配速标记
+  const petSizeInp = findByAttr(sec, 'data-setting', 'pet-size')[0];
+  const petSpriteRow = findByAttr(sec, 'data-setting', 'pet-sprite-row')[0];
+  const pmSizeInp = findByAttr(sec, 'data-setting', 'pace-marker-size')[0];
+  const pmImgRow = findByAttr(sec, 'data-setting', 'pace-marker-image-row')[0];
+  const pmImgInp = findByAttr(sec, 'data-setting', 'pace-marker-image')[0];
+  assert.ok(petSizeInp && petSpriteRow && pmSizeInp && pmImgRow && pmImgInp);
+  assert.equal(petSpriteRow.hidden, false);
+  assert.equal(pmImgRow.hidden, false);
+
+  sp.sync({
+    version: '0.1.0',
+    config: {
+      pet: { sizePx: 0 },
+      paceMarker: { sizePx: 0, imagePath: 'https://example.com/paw.png' },
+    },
+  }, { theme: 'light' });
+  assert.equal(petSizeInp.value, '18');
+  assert.equal(petSpriteRow.hidden, true);
+  assert.equal(pmSizeInp.value, '4');
+  assert.equal(pmImgRow.hidden, true);
+  assert.equal(pmImgInp.value, 'https://example.com/paw.png');
+
+  // 校验最小尺寸钳位与 0 关闭
+  assert.equal(sanitizeConfigPatch({ pet: { sizePx: 0 } }).pet.sizePx, 0);
+  assert.equal(sanitizeConfigPatch({ pet: { sizePx: 12 } }).pet.sizePx, 20);
+  assert.equal(sanitizeConfigPatch({ paceMarker: { sizePx: 0 } }).paceMarker.sizePx, 0);
+  assert.equal(sanitizeConfigPatch({ paceMarker: { sizePx: 2 } }).paceMarker.sizePx, 5);
+
   sp.teardown();
 });

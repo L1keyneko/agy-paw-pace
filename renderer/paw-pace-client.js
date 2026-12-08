@@ -101,6 +101,8 @@
   let lastPillPaletteKey = '';
   let paceMarkerDominantColor =
     (Engine && Engine.DEFAULT_PACE_MARKER_HEX) || '#F472B6';
+  let loadedPaceMarkerPath = '';
+  let paceMarkerLoadToken = 0;
 
   let hoverExpandTimer = 0;
   let autoHideTimer = 0;
@@ -565,7 +567,13 @@
   tickEl.setAttribute('data-marker', 'pixel-paw');
   tickEl.setAttribute('data-checkin', '0');
   tickEl.setAttribute('data-checkin-hot', '0');
-  tickEl.appendChild(createPixelPawMarker());
+  const defaultPawSvgEl = createPixelPawMarker();
+  const customPawImgEl = document.createElement('img');
+  customPawImgEl.className = 'pp-paw-img';
+  customPawImgEl.alt = '配速标记';
+  customPawImgEl.hidden = true;
+  tickEl.appendChild(defaultPawSvgEl);
+  tickEl.appendChild(customPawImgEl);
 
   const pawPctTipEl = document.createElement('div');
   pawPctTipEl.className = 'pp-paw-pct-tip';
@@ -641,9 +649,14 @@
     return (state && state.config) || {};
   }
 
+  function isPetHidden() {
+    const raw = Number(getConfig().pet && getConfig().pet.sizePx);
+    return Number.isFinite(raw) && raw <= 0;
+  }
+
   function getPetSizePx() {
     const raw = Number(getConfig().pet && getConfig().pet.sizePx);
-    if (!Number.isFinite(raw)) return 32;
+    if (!Number.isFinite(raw) || raw <= 0) return 32;
     return Math.max(20, Math.min(72, Math.round(raw)));
   }
 
@@ -2076,6 +2089,7 @@
     const { pool, pace } = computeCurrentPace(nowMs);
     const checkInQueue = getActiveCheckInQueue();
     const activeCheckIn = checkInQueue[0] || null;
+    syncPaceMarkerUi(cfg, activeCheckIn);
     const effectiveBar = selectedBar;
     const activeBarData = pace ? (effectiveBar === 'weekly' ? pace.weekly : pace.fiveHour) : null;
 
@@ -2516,6 +2530,11 @@
     }
 
     // 更新宠物位置与动画帧
+    const hidePet = isPetHidden() && !activeCheckIn;
+    petHitEl.hidden = hidePet;
+    if (hidePet) {
+      return;
+    }
     petHitEl.setAttribute('data-checkin', activeCheckIn ? '1' : '0');
     petHitEl.setAttribute('data-dragging', dragState ? '1' : '0');
 
@@ -3832,6 +3851,101 @@
         delete G[GLOBAL_KEY];
       }
     } catch {}
+  }
+
+  function normalizeMarkerImageSrc(raw) {
+    const str = String(raw || '').trim();
+    if (!str) return '';
+    if (/^(https?:|data:|blob:|file:)/i.test(str)) return str;
+    if (/^[a-zA-Z]:[\\/]/.test(str)) {
+      return `file:///${str.replace(/\\/g, '/')}`;
+    }
+    if (str.startsWith('/')) {
+      return `file://${str}`;
+    }
+    return str;
+  }
+
+  function applyDefaultPaceMarker() {
+    customPawImgEl.hidden = true;
+    defaultPawSvgEl.hidden = false;
+    tickEl.setAttribute('data-marker', 'pixel-paw');
+    const defColor = (Engine && Engine.DEFAULT_PACE_MARKER_HEX) || '#F472B6';
+    if (paceMarkerDominantColor !== defColor) {
+      paceMarkerDominantColor = defColor;
+      lastPillPaletteKey = '';
+    }
+  }
+
+  function syncPaceMarkerUi(cfg, activeCheckIn) {
+    const pm = (cfg && cfg.paceMarker) || {};
+    const rawSize = Number(pm.sizePx);
+    const sizePx = !Number.isFinite(rawSize)
+      ? 12
+      : rawSize <= 0
+        ? 0
+        : Math.min(28, Math.max(5, Math.round(rawSize)));
+    const shouldHide = sizePx <= 0 && !activeCheckIn;
+    tickEl.hidden = shouldHide;
+    if (shouldHide) {
+      hidePawPacePct();
+    } else {
+      const effectivePx = sizePx > 0 ? sizePx : 12;
+      stageEl.style.setProperty('--pp-marker-size', `${effectivePx}px`);
+    }
+
+    const nextPath = typeof pm.imagePath === 'string' ? pm.imagePath.trim() : '';
+    if (nextPath === loadedPaceMarkerPath) return;
+    loadedPaceMarkerPath = nextPath;
+    const token = ++paceMarkerLoadToken;
+
+    if (!nextPath) {
+      applyDefaultPaceMarker();
+      return;
+    }
+
+    const src = normalizeMarkerImageSrc(nextPath);
+    if (!src || typeof Image !== 'function') {
+      applyDefaultPaceMarker();
+      return;
+    }
+
+    try {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        if (destroyed || token !== paceMarkerLoadToken) return;
+        customPawImgEl.src = src;
+        customPawImgEl.hidden = false;
+        defaultPawSvgEl.hidden = true;
+        tickEl.setAttribute('data-marker', 'custom');
+        try {
+          if (Engine && typeof Engine.extractDominantColorFromPixels === 'function') {
+            const c = document.createElement('canvas');
+            c.width = 24;
+            c.height = 24;
+            const ctx = c.getContext && c.getContext('2d');
+            if (ctx) {
+              ctx.drawImage(img, 0, 0, 24, 24);
+              const data = ctx.getImageData(0, 0, 24, 24).data;
+              const domHex = Engine.extractDominantColorFromPixels(data);
+              if (domHex && domHex !== paceMarkerDominantColor) {
+                paceMarkerDominantColor = domHex;
+                lastPillPaletteKey = '';
+                updateView();
+              }
+            }
+          }
+        } catch {}
+      };
+      img.onerror = () => {
+        if (destroyed || token !== paceMarkerLoadToken) return;
+        applyDefaultPaceMarker();
+      };
+      img.src = src;
+    } catch {
+      applyDefaultPaceMarker();
+    }
   }
 
   function setPaceMarkerColor(color) {

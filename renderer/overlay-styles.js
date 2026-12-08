@@ -773,12 +773,12 @@
   margin-bottom: 6px;
 }
 
-/* 像素猫爪配速进度标记：略微上移并向左旋转 45 度，可悬停展开与点击交互 */
+/* 像素猫爪/自定义配速进度标记：略微上移，可悬停展开与点击交互 */
 .pp-tick-virtual {
   position: absolute;
   top: calc(50% - 3px);
-  width: 11px;
-  height: 10px;
+  width: calc(var(--pp-marker-size, 12px) * 0.92);
+  height: calc(var(--pp-marker-size, 12px) * 0.84);
   transform: translate(-50%, -50%);
   pointer-events: auto;
   cursor: pointer;
@@ -789,6 +789,15 @@
   justify-content: center;
   transition: left 260ms cubic-bezier(0.22, 1, 0.36, 1), top 200ms ease, width 200ms ease, height 200ms ease;
   filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.35));
+}
+
+.pp-tick-virtual[hidden] {
+  display: none !important;
+}
+
+.pp-tick-virtual[data-marker="custom"] {
+  width: var(--pp-marker-size, 12px);
+  height: var(--pp-marker-size, 12px);
 }
 
 .pp-tick-virtual::before {
@@ -822,7 +831,8 @@
   animation: pp-paw-checkin-halo 1.35s ease-in-out infinite;
 }
 
-.pp-tick-virtual[data-checkin="1"] .pp-paw-svg {
+.pp-tick-virtual[data-checkin="1"] .pp-paw-svg,
+.pp-tick-virtual[data-checkin="1"] .pp-paw-img {
   filter: drop-shadow(0 0 4px rgba(255, 154, 162, 0.75));
 }
 
@@ -843,10 +853,20 @@
   filter: drop-shadow(0 0 6px rgba(16, 185, 129, 0.85));
 }
 
+.pp-tick-virtual[data-checkin="1"][data-checkin-hot="1"] .pp-paw-img {
+  transform: scale(1.18);
+  filter: drop-shadow(0 0 6px rgba(16, 185, 129, 0.85));
+}
+
 .pp-stage[data-expanded="1"] .pp-tick-virtual {
   top: calc(50% - 4px);
-  width: 13px;
-  height: 12px;
+  width: calc(var(--pp-marker-size, 12px) * 1.08);
+  height: var(--pp-marker-size, 12px);
+}
+
+.pp-stage[data-expanded="1"] .pp-tick-virtual[data-marker="custom"] {
+  width: calc(var(--pp-marker-size, 12px) * 1.12);
+  height: calc(var(--pp-marker-size, 12px) * 1.12);
 }
 
 .pp-paw-svg {
@@ -856,6 +876,20 @@
   shape-rendering: crispEdges;
 }
 
+.pp-paw-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  pointer-events: none;
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pp-paw-svg[hidden],
+.pp-paw-img[hidden] {
+  display: none !important;
+}
+
 .pp-tick-virtual .pp-paw-svg {
   transform: rotate(-15deg);
   transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -863,6 +897,10 @@
 
 .pp-tick-virtual:active .pp-paw-svg {
   transform: rotate(-15deg) scale(0.86);
+}
+
+.pp-tick-virtual:active .pp-paw-img {
+  transform: scale(0.86);
 }
 
 /* 单击猫爪弹出的配速消耗百分比（Magic UI Text Animate） */
@@ -975,6 +1013,10 @@
 .pp-stage[data-direction="right_aligned"] .pp-bar-meta {
   right: auto;
   left: 0;
+}
+
+.pp-pet-hit[hidden] {
+  display: none !important;
 }
 
 /* 桌宠层级始终高于标题、加班中状态与进度条 */

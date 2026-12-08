@@ -2152,24 +2152,28 @@
         inner.appendChild(group);
       }
 
-      // 3. 宠物
+      // 3. 桌宠与配速标记
       {
-        const { group, card } = makeGroup('宠物');
+        const { group, card } = makeGroup('桌宠与配速标记');
 
         {
-          const r = makeRow('尺寸', '默认 32px，移动滑块调整宠物大小。');
+          const r = makeRow('桌宠尺寸', '默认 32px，移动滑块调整桌宠大小，滑至最左端关闭桌宠显示。');
           const wrap = makeEl('div', 'pp-slider-wrap');
           const range = makeEl('input', 'pp-range');
           range.type = 'range';
-          range.min = '20';
+          range.min = '18';
           range.max = '72';
           range.step = '2';
+          range.value = '32';
+          range.setAttribute('data-setting', 'pet-size');
           const valEl = makeEl('span', 'pp-slider-val', '32px');
           const onSize = () => {
-            const v = Number(range.value);
+            const raw = Math.round(Number(range.value));
+            const effective = raw <= 18 ? 0 : Math.max(20, raw);
             updateSliderVisual(range);
-            valEl.textContent = `${Math.round(v)}px`;
-            sendPatch({ pet: { sizePx: v } });
+            valEl.textContent = effective <= 0 ? '关闭' : `${effective}px`;
+            if (refs.spritePathRow) refs.spritePathRow.hidden = effective <= 0;
+            sendPatch({ pet: { sizePx: effective } });
           };
           range.addEventListener('input', onSize);
           range.addEventListener('change', onSize);
@@ -2184,8 +2188,9 @@
 
         {
           const row = makeEl('div', 'pp-row-col');
+          row.setAttribute('data-setting', 'pet-sprite-row');
           const info = makeEl('div', 'pp-info');
-          info.appendChild(makeEl('div', 'pp-label', '自定义形象'));
+          info.appendChild(makeEl('div', 'pp-label', '自定义桌宠形象'));
           info.appendChild(
             makeEl('div', 'pp-desc', '填写自定义的精灵图本地路径或 URL 链接，留空返回默认设置。')
           );
@@ -2201,7 +2206,66 @@
               inp.blur?.();
             }
           });
+          refs.spritePathRow = row;
           refs.spritePathInp = inp;
+          row.appendChild(info);
+          row.appendChild(inp);
+          card.appendChild(row);
+        }
+
+        {
+          const r = makeRow('配速标记尺寸', '默认 12px，移动滑块调整配速标记大小，滑至最左端关闭配速标记显示。');
+          const wrap = makeEl('div', 'pp-slider-wrap');
+          const range = makeEl('input', 'pp-range');
+          range.type = 'range';
+          range.min = '4';
+          range.max = '28';
+          range.step = '1';
+          range.value = '12';
+          range.setAttribute('data-setting', 'pace-marker-size');
+          const valEl = makeEl('span', 'pp-slider-val', '12px');
+          const onMarkerSize = () => {
+            const raw = Math.round(Number(range.value));
+            const effective = raw <= 4 ? 0 : Math.max(5, raw);
+            updateSliderVisual(range);
+            valEl.textContent = effective <= 0 ? '关闭' : `${effective}px`;
+            if (refs.paceMarkerImageRow) refs.paceMarkerImageRow.hidden = effective <= 0;
+            sendPatch({ paceMarker: { sizePx: effective } });
+          };
+          range.addEventListener('input', onMarkerSize);
+          range.addEventListener('change', onMarkerSize);
+          updateSliderVisual(range);
+          refs.paceMarkerSizeInp = range;
+          refs.paceMarkerSizeVal = valEl;
+          wrap.appendChild(range);
+          wrap.appendChild(valEl);
+          r.ctrl.appendChild(wrap);
+          card.appendChild(r.row);
+        }
+
+        {
+          const row = makeEl('div', 'pp-row-col');
+          row.setAttribute('data-setting', 'pace-marker-image-row');
+          const info = makeEl('div', 'pp-info');
+          info.appendChild(makeEl('div', 'pp-label', '自定义配速标记'));
+          info.appendChild(
+            makeEl('div', 'pp-desc', '填写自定义的配速标记图片本地路径或 URL 链接，留空返回默认像素猫爪。')
+          );
+          const inp = makeEl('input', 'pp-input pp-input-full');
+          inp.type = 'text';
+          inp.placeholder = '留空使用内置像素猫爪（支持本地路径或 URL）';
+          inp.setAttribute('data-setting', 'pace-marker-image');
+          const saveMarkerImg = () => sendPatch({ paceMarker: { imagePath: inp.value.trim() } });
+          inp.addEventListener('blur', saveMarkerImg);
+          inp.addEventListener('change', saveMarkerImg);
+          inp.addEventListener('keydown', (e) => {
+            if (e && e.key === 'Enter') {
+              saveMarkerImg();
+              inp.blur?.();
+            }
+          });
+          refs.paceMarkerImageRow = row;
+          refs.paceMarkerImageInp = inp;
           row.appendChild(info);
           row.appendChild(inp);
           card.appendChild(row);
@@ -2846,13 +2910,36 @@
       refs.resetSparklesToggle.setChecked(cfg.resetSparklesEnabled !== false);
 
       const pet = cfg.pet || {};
-      const petSize = Number.isFinite(Number(pet.sizePx)) ? Number(pet.sizePx) : 32;
+      const rawPetSize = Number(pet.sizePx);
+      const petSize = !Number.isFinite(rawPetSize)
+        ? 32
+        : rawPetSize <= 0
+          ? 0
+          : Math.min(72, Math.max(20, Math.round(rawPetSize)));
       if (!isNodeFocused(refs.petSizeInp)) {
-        refs.petSizeInp.value = String(petSize);
+        refs.petSizeInp.value = String(petSize <= 0 ? 18 : petSize);
         updateSliderVisual(refs.petSizeInp);
       }
-      refs.petSizeVal.textContent = `${Math.round(petSize)}px`;
+      refs.petSizeVal.textContent = petSize <= 0 ? '关闭' : `${petSize}px`;
+      if (refs.spritePathRow) refs.spritePathRow.hidden = petSize <= 0;
       if (!isNodeFocused(refs.spritePathInp)) refs.spritePathInp.value = String(pet.spritePath || '');
+
+      const pm = cfg.paceMarker || {};
+      const rawPmSize = Number(pm.sizePx);
+      const pmSize = !Number.isFinite(rawPmSize)
+        ? 12
+        : rawPmSize <= 0
+          ? 0
+          : Math.min(28, Math.max(5, Math.round(rawPmSize)));
+      if (!isNodeFocused(refs.paceMarkerSizeInp)) {
+        refs.paceMarkerSizeInp.value = String(pmSize <= 0 ? 4 : pmSize);
+        updateSliderVisual(refs.paceMarkerSizeInp);
+      }
+      refs.paceMarkerSizeVal.textContent = pmSize <= 0 ? '关闭' : `${pmSize}px`;
+      if (refs.paceMarkerImageRow) refs.paceMarkerImageRow.hidden = pmSize <= 0;
+      if (!isNodeFocused(refs.paceMarkerImageInp)) {
+        refs.paceMarkerImageInp.value = String(pm.imagePath || '');
+      }
 
       refs.fiveModeSeg.setActive(cfg.fiveHourMode === 'independent' ? 'independent' : 'smart');
 

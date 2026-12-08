@@ -198,6 +198,10 @@ export const DEFAULT_CONFIG = Object.freeze({
     sizePx: 32,
     spritePath: '',
   },
+  paceMarker: {
+    sizePx: 12,
+    imagePath: '',
+  },
   bubble: {
     autoCloseSec: 5,
     lines: DEFAULT_BUBBLE_LINES,
