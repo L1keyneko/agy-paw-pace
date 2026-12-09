@@ -170,6 +170,11 @@ export const DEFAULT_CONFIG = Object.freeze({
     start: '00:00',
     end: '08:00',
   },
+  peakHours: {
+    enabled: false,
+    quotaSharePct: 50,
+    slots: [],
+  },
   overtimeExemptMode: 'from_activation',
   barDirection: 'standard',
   fiveHourMode: 'smart',
@@ -275,6 +280,35 @@ const VALID_FIVE_HOUR_MODES = new Set(['smart', 'independent']);
 const VALID_EXEMPT_MODES = new Set(['from_activation', 'full_night']);
 const VALID_STATUS_PILL_MODES = new Set(['full', 'dot', 'off']);
 const VALID_TIME_BAR_DYNAMIC_MODES = new Set(['off', 'status', 'time']);
+const TIME_HHMM_RE = /^\s*(\d{1,2}):(\d{2})\s*$/;
+
+function isValidTimeHHMM(val) {
+  if (typeof val !== 'string') return false;
+  const m = TIME_HHMM_RE.exec(val);
+  if (!m) return false;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  if (!Number.isInteger(hh) || !Number.isInteger(mm)) return false;
+  if (hh === 24 && mm === 0) return true;
+  return hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59;
+}
+
+export function normalizePeakHoursSlot(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const start = typeof raw.start === 'string' && isValidTimeHHMM(raw.start) ? raw.start.trim() : null;
+  const end = typeof raw.end === 'string' && isValidTimeHHMM(raw.end) ? raw.end.trim() : null;
+  if (!start || !end) return null;
+  const rawDays = Array.isArray(raw.days) ? raw.days : [];
+  const daySet = new Set();
+  for (let i = 0; i < rawDays.length; i++) {
+    const d = Number(rawDays[i]);
+    if (Number.isInteger(d) && d >= 0 && d <= 6) {
+      daySet.add(d);
+    }
+  }
+  const days = Array.from(daySet).sort((a, b) => a - b);
+  return { days, start, end };
+}
 
 /**
  * 集中式配置平滑升级与归并：
@@ -334,6 +368,22 @@ export function reconcileConfig(
   if (!merged.timeBar || !VALID_TIME_BAR_DYNAMIC_MODES.has(merged.timeBar.dynamicColorMode)) {
     merged.timeBar = deepMergeConfig(DEFAULT_CONFIG.timeBar, merged.timeBar);
     merged.timeBar.dynamicColorMode = DEFAULT_CONFIG.timeBar.dynamicColorMode;
+  }
+  if (!isPlainObject(merged.peakHours)) {
+    merged.peakHours = cloneJsonValue(DEFAULT_CONFIG.peakHours);
+  } else {
+    merged.peakHours.enabled = Boolean(merged.peakHours.enabled);
+    const shareNum = Number(merged.peakHours.quotaSharePct);
+    merged.peakHours.quotaSharePct = Number.isFinite(shareNum)
+      ? Math.round(Math.min(100, Math.max(0, shareNum)))
+      : DEFAULT_CONFIG.peakHours.quotaSharePct;
+    const rawSlots = Array.isArray(merged.peakHours.slots) ? merged.peakHours.slots : [];
+    const normalizedSlots = [];
+    for (let i = 0; i < rawSlots.length && normalizedSlots.length < 24; i++) {
+      const slot = normalizePeakHoursSlot(rawSlots[i]);
+      if (slot) normalizedSlots.push(slot);
+    }
+    merged.peakHours.slots = normalizedSlots;
   }
 
   return {

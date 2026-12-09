@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { COLOR_SCHEME_IDS, PLUGIN_NAME, PLUGIN_VERSION } from '../shared/constants.mjs';
+import { COLOR_SCHEME_IDS, PLUGIN_NAME, PLUGIN_VERSION, normalizePeakHoursSlot } from '../shared/constants.mjs';
 import { readJsonSafeSync, redactSecretText, writeFileAtomicSync } from '../shared/fs-safe.mjs';
 import { createDataStore, resolveDefaultDataDir } from '../store/data-store.mjs';
 import { createLanguageServerClient } from '../quota/ls-rpc.mjs';
@@ -100,6 +100,25 @@ export function sanitizeConfigPatch(rawPatch) {
       sleep.end = rawPatch.sleep.end.trim();
     }
     if (Object.keys(sleep).length > 0) patch.sleep = sleep;
+  }
+
+  if (rawPatch.peakHours && typeof rawPatch.peakHours === 'object' && !Array.isArray(rawPatch.peakHours)) {
+    const peakHours = {};
+    if (typeof rawPatch.peakHours.enabled === 'boolean') {
+      peakHours.enabled = rawPatch.peakHours.enabled;
+    }
+    if (rawPatch.peakHours.quotaSharePct !== undefined) {
+      peakHours.quotaSharePct = Math.round(clampNum(rawPatch.peakHours.quotaSharePct, 0, 100, 50));
+    }
+    if (Array.isArray(rawPatch.peakHours.slots)) {
+      const slots = [];
+      for (let i = 0; i < rawPatch.peakHours.slots.length && slots.length < 24; i++) {
+        const slot = normalizePeakHoursSlot(rawPatch.peakHours.slots[i]);
+        if (slot) slots.push(slot);
+      }
+      peakHours.slots = slots;
+    }
+    if (Object.keys(peakHours).length > 0) patch.peakHours = peakHours;
   }
 
   if (rawPatch.theme && typeof rawPatch.theme === 'object') {

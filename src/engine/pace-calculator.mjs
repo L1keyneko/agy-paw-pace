@@ -1,4 +1,4 @@
-import { awakeDuration, getNextWakeTime } from './sleep-schedule.mjs';
+import { awakeDuration, getAwakeBreakdown, getNextWakeTime } from './sleep-schedule.mjs';
 import { DEFAULT_FALLBACK_K } from './calibration.mjs';
 
 export const FIVE_HOUR_MS = 5 * 3_600_000;
@@ -10,6 +10,45 @@ export function clampPct(value) {
   const n = Number(value);
   if (!Number.isFinite(n)) return 0;
   return Math.min(100, Math.max(0, n));
+}
+
+/**
+ * 构造周周期内的加权有效时间度量器：
+ * - 当绝好调时间开启且周内同时存在绝好调时长 (peakMs > 0) 与普通清醒时长 (normalAwakeMs > 0) 时，
+ *   绝好调时段总权重为 quotaSharePct/100，普通清醒时段总权重为 1 - quotaSharePct/100；
+ * - 否则退化为原始均匀清醒时长 awakeDuration。
+ */
+export function buildWeeklyPaceWeighter(tWeekStart, tWeekEnd, sleepOptions = {}) {
+  const peakHours = sleepOptions && sleepOptions.peakHours;
+  if (!peakHours || !peakHours.enabled) {
+    return {
+      isWeighted: false,
+      measure: (a, b) => awakeDuration(a, b, sleepOptions),
+    };
+  }
+
+  const weekBd = getAwakeBreakdown(tWeekStart, tWeekEnd, sleepOptions);
+  if (weekBd.peakMs <= 0 || weekBd.normalAwakeMs <= 0) {
+    return {
+      isWeighted: false,
+      measure: (a, b) => awakeDuration(a, b, sleepOptions),
+    };
+  }
+
+  const share = clampPct(peakHours.quotaSharePct ?? 50) / 100;
+  const peakWeight = share / weekBd.peakMs;
+  const normalWeight = (1 - share) / weekBd.normalAwakeMs;
+
+  return {
+    isWeighted: true,
+    share,
+    peakWeight,
+    normalWeight,
+    measure: (a, b) => {
+      const bd = getAwakeBreakdown(a, b, sleepOptions);
+      return bd.peakMs * peakWeight + bd.normalAwakeMs * normalWeight;
+    },
+  };
 }
 
 /**
@@ -44,6 +83,8 @@ export function calculateWeeklyVirtualPct({
     return { valid: true, virtualPct: 0, totalAwakeMs, elapsedAwakeMs: totalAwakeMs, anchored: false };
   }
 
+  const weighter = buildWeeklyPaceWeighter(tWeekStart, tWeekEnd, sleepOptions);
+
   if (
     weekAnchor &&
     Number(weekAnchor.weekResetMs) === resetMs &&
@@ -55,8 +96,10 @@ export function calculateWeeklyVirtualPct({
     const anchorPct = clampPct(weekAnchor.virtualPct);
     const totalAwakeMs = awakeDuration(weekAnchor.anchorMs, tWeekEnd, sleepOptions);
     const elapsedAwakeMs = awakeDuration(weekAnchor.anchorMs, nowMs, sleepOptions);
+    const totalWeight = weighter.measure(weekAnchor.anchorMs, tWeekEnd);
+    const elapsedWeight = weighter.measure(weekAnchor.anchorMs, nowMs);
     const virtualPct =
-      totalAwakeMs <= 0 ? anchorPct : clampPct(anchorPct * (1 - elapsedAwakeMs / totalAwakeMs));
+      totalWeight <= 0 ? anchorPct : clampPct(anchorPct * (1 - elapsedWeight / totalWeight));
     return {
       valid: true,
       virtualPct,
@@ -68,8 +111,10 @@ export function calculateWeeklyVirtualPct({
 
   const totalAwakeMs = awakeDuration(tWeekStart, tWeekEnd, sleepOptions);
   const elapsedAwakeMs = awakeDuration(tWeekStart, nowMs, sleepOptions);
+  const totalWeight = weighter.measure(tWeekStart, tWeekEnd);
+  const elapsedWeight = weighter.measure(tWeekStart, nowMs);
   const virtualPct =
-    totalAwakeMs <= 0 ? 100 : clampPct(100 * (1 - elapsedAwakeMs / totalAwakeMs));
+    totalWeight <= 0 ? 100 : clampPct(100 * (1 - elapsedWeight / totalWeight));
 
   return {
     valid: true,
@@ -256,25 +301,48 @@ export function calculateFiveHourPace({
     }
   }
 
+  const weighter =
+    weekResetMs > 0
+      ? buildWeeklyPaceWeighter(weekResetMs - WEEK_MS, weekResetMs, sleepOptions)
+      : null;
+
   let startPct = effectiveAnchor.fromOvertime ? clampPct(effectiveAnchor.startVirtualPct) : 100;
   let budgetPct = startPct;
 
   if (mode === 'converted') {
     const rWeek0 = clampPct(effectiveAnchor.rWeek0Pct);
-    const tWeek0 = awakeDuration(tAnchor, weekResetMs, sleepOptions);
+    const totalWeekWeight = weighter
+      ? weighter.measure(tAnchor, weekResetMs)
+      : awakeDuration(tAnchor, weekResetMs, sleepOptions);
+    const windowWeight = weighter ? weighter.measure(tAnchor, t1) : effectiveAwakeMs;
     if (!effectiveAnchor.fromOvertime) {
       startPct = Math.min(100, rWeek0 * effectiveK);
     }
-    const paceBudget = tWeek0 > 0 ? (rWeek0 / tWeek0) * effectiveAwakeMs * effectiveK : startPct;
+    const paceBudget =
+      totalWeekWeight > 0 ? (rWeek0 / totalWeekWeight) * windowWeight * effectiveK : startPct;
     budgetPct = effectiveAnchor.fromOvertime
       ? Math.min(startPct, paceBudget)
       : Math.min(100, rWeek0 * effectiveK, paceBudget);
   }
 
   const frozenAllSleep = effectiveAwakeMs <= 0;
+  let progress = 0;
+  if (!frozenAllSleep) {
+    if (weighter && weighter.isWeighted) {
+      const windowWeight = weighter.measure(tAnchor, t1);
+      const elapsedWeight = weighter.measure(tAnchor, clampedNow);
+      if (windowWeight > 0) {
+        progress = elapsedWeight / windowWeight;
+      } else {
+        progress = mode === 'converted' ? 0 : elapsedAwakeMs / effectiveAwakeMs;
+      }
+    } else {
+      progress = elapsedAwakeMs / effectiveAwakeMs;
+    }
+  }
   const virtualPct = frozenAllSleep
     ? clampPct(startPct)
-    : clampPct(startPct - budgetPct * (elapsedAwakeMs / effectiveAwakeMs));
+    : clampPct(startPct - budgetPct * progress);
 
   return {
     activated: true,

@@ -29,6 +29,7 @@ export function evaluatePoolPace({
 } = {}) {
   const poolId = (pool && pool.poolId) || 'gemini';
   const sleep = config.sleep || { enabled: false };
+  const peakHours = config.peakHours || { enabled: false, quotaSharePct: 50, slots: [] };
   const direction = config.barDirection === 'right_aligned' ? 'right_aligned' : 'standard';
   const fiveHourMode = config.fiveHourMode === 'independent' ? 'independent' : 'smart';
   const lowQuotaThresholdPct = Number.isFinite(Number(config.lowQuotaThresholdPct))
@@ -41,7 +42,7 @@ export function evaluatePoolPace({
 
   const reconciled = reconcileOvertimeState(overtimeState, nowMs, sleep, tzOffsetMinutes);
   const exemptRanges = getActiveExemptRanges(reconciled.state, nowMs);
-  const sleepOptions = { sleep, exemptRanges, tzOffsetMinutes };
+  const sleepOptions = { sleep, exemptRanges, peakHours, tzOffsetMinutes };
 
   const weeklyBucket = pool && pool.weekly ? pool.weekly : null;
   const fiveHourBucket = pool && pool.fiveHour ? pool.fiveHour : null;

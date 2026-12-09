@@ -93,6 +93,7 @@ function getCalendarYmd(ms, tzOffsetMinutes) {
       year: d.getUTCFullYear(),
       month: d.getUTCMonth(),
       day: d.getUTCDate(),
+      dayOfWeek: d.getUTCDay(),
     };
   }
   const d = new Date(ms);
@@ -100,6 +101,7 @@ function getCalendarYmd(ms, tzOffsetMinutes) {
     year: d.getFullYear(),
     month: d.getMonth(),
     day: d.getDate(),
+    dayOfWeek: d.getDay(),
   };
 }
 
@@ -164,12 +166,77 @@ export function getRawSleepSegmentsInRange(tStartMs, tEndMs, sleepConfig, tzOffs
 }
 
 /**
- * 获取 [tStartMs, tEndMs] 内扣除了加班豁免段后的有效睡眠区间（已裁剪至边界）。
+ * 获取 [tStartMs, tEndMs] 内的绝好调时间区间（已裁剪至边界并合并重叠，支持按星期多选与跨午夜）。
+ */
+export function getPeakSegmentsInRange(tStartMs, tEndMs, peakHoursConfig, tzOffsetMinutes) {
+  if (!Number.isFinite(tStartMs) || !Number.isFinite(tEndMs) || tEndMs <= tStartMs) {
+    return [];
+  }
+  if (!peakHoursConfig || !peakHoursConfig.enabled || !Array.isArray(peakHoursConfig.slots)) {
+    return [];
+  }
+  if (peakHoursConfig.slots.length === 0) return [];
+
+  const startYmd = getCalendarYmd(tStartMs, tzOffsetMinutes);
+  const approxDays = Math.ceil((tEndMs - tStartMs) / DAY_MS) + 3;
+  const clipped = [];
+
+  for (let sIdx = 0; sIdx < peakHoursConfig.slots.length; sIdx++) {
+    const slot = peakHoursConfig.slots[sIdx];
+    if (!slot || typeof slot !== 'object') continue;
+    const startMin = parseTimeOfDayMinutes(slot.start, null);
+    const endMin = parseTimeOfDayMinutes(slot.end, null);
+    if (startMin === null || endMin === null || startMin === endMin) continue;
+
+    const rawDays = Array.isArray(slot.days) ? slot.days : [];
+    const daySet = new Set();
+    for (let i = 0; i < rawDays.length; i++) {
+      const d = Number(rawDays[i]);
+      if (Number.isInteger(d) && d >= 0 && d <= 6) daySet.add(d);
+    }
+    if (daySet.size === 0) continue;
+
+    const crossesMidnight = startMin > endMin;
+    for (let d = -1; d <= approxDays; d++) {
+      const dow = (((startYmd.dayOfWeek + d) % 7) + 7) % 7;
+      if (!daySet.has(dow)) continue;
+
+      const dayNum = startYmd.day + d;
+      const segStartMs = makeTimestampFromYmd(
+        startYmd.year,
+        startYmd.month,
+        dayNum,
+        startMin,
+        tzOffsetMinutes
+      );
+      const segEndMs = makeTimestampFromYmd(
+        startYmd.year,
+        startYmd.month,
+        crossesMidnight ? dayNum + 1 : dayNum,
+        endMin,
+        tzOffsetMinutes
+      );
+
+      if (segEndMs <= segStartMs) continue;
+      if (segEndMs > tStartMs && segStartMs < tEndMs) {
+        const s = Math.max(tStartMs, segStartMs);
+        const e = Math.min(tEndMs, segEndMs);
+        if (e > s) clipped.push({ startMs: s, endMs: e });
+      }
+      if (segStartMs >= tEndMs) break;
+    }
+  }
+
+  return mergeIntervals(clipped);
+}
+
+/**
+ * 获取 [tStartMs, tEndMs] 内扣除了加班豁免段与绝好调重叠段后的有效睡眠区间（已裁剪至边界）。
  */
 export function getEffectiveSleepSegmentsInRange(
   tStartMs,
   tEndMs,
-  { sleep, exemptRanges = [], tzOffsetMinutes } = {}
+  { sleep, exemptRanges = [], peakHours = null, tzOffsetMinutes } = {}
 ) {
   if (!Number.isFinite(tStartMs) || !Number.isFinite(tEndMs) || tEndMs <= tStartMs) {
     return [];
@@ -198,15 +265,28 @@ export function getEffectiveSleepSegmentsInRange(
     }
   }
 
+  if (peakHours && peakHours.enabled) {
+    const peakSegments = getPeakSegmentsInRange(tStartMs, tEndMs, peakHours, tzOffsetMinutes);
+    for (let i = 0; i < peakSegments.length; i++) {
+      clippedExempt.push(peakSegments[i]);
+    }
+  }
+
   return subtractIntervals(clippedRaw, clippedExempt);
 }
 
 /**
- * 计算区间 [tStartMs, tEndMs] 内的有效清醒时长（毫秒）。
+ * 计算区间 [tStartMs, tEndMs] 内的清醒时长拆分（总清醒 / 绝好调 / 普通清醒 / 有效睡眠）。
  */
-export function awakeDuration(tStartMs, tEndMs, options = {}) {
+export function getAwakeBreakdown(tStartMs, tEndMs, options = {}) {
   if (!Number.isFinite(tStartMs) || !Number.isFinite(tEndMs) || tEndMs <= tStartMs) {
-    return 0;
+    return {
+      physicalMs: 0,
+      sleepMs: 0,
+      awakeMs: 0,
+      peakMs: 0,
+      normalAwakeMs: 0,
+    };
   }
   const physicalMs = tEndMs - tStartMs;
   const effectiveSleep = getEffectiveSleepSegmentsInRange(tStartMs, tEndMs, options);
@@ -214,7 +294,37 @@ export function awakeDuration(tStartMs, tEndMs, options = {}) {
   for (let i = 0; i < effectiveSleep.length; i++) {
     sleepMs += effectiveSleep[i].endMs - effectiveSleep[i].startMs;
   }
-  return Math.max(0, physicalMs - sleepMs);
+  const awakeMs = Math.max(0, physicalMs - sleepMs);
+
+  let peakMs = 0;
+  if (options && options.peakHours && options.peakHours.enabled) {
+    const peakSegments = getPeakSegmentsInRange(
+      tStartMs,
+      tEndMs,
+      options.peakHours,
+      options.tzOffsetMinutes
+    );
+    for (let i = 0; i < peakSegments.length; i++) {
+      peakMs += peakSegments[i].endMs - peakSegments[i].startMs;
+    }
+  }
+  const clampedPeakMs = Math.min(awakeMs, Math.max(0, peakMs));
+  const normalAwakeMs = Math.max(0, awakeMs - clampedPeakMs);
+
+  return {
+    physicalMs,
+    sleepMs,
+    awakeMs,
+    peakMs: clampedPeakMs,
+    normalAwakeMs,
+  };
+}
+
+/**
+ * 计算区间 [tStartMs, tEndMs] 内的有效清醒时长（毫秒）。
+ */
+export function awakeDuration(tStartMs, tEndMs, options = {}) {
+  return getAwakeBreakdown(tStartMs, tEndMs, options).awakeMs;
 }
 
 /**

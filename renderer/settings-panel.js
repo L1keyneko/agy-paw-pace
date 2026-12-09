@@ -687,7 +687,9 @@
 
 .pp-row[hidden],
 .pp-row-col[hidden],
-.pp-time-row[hidden] {
+.pp-time-row[hidden],
+.pp-peak-slots[hidden],
+.pp-peak-add-btn[hidden] {
   display: none !important;
 }
 
@@ -1163,6 +1165,134 @@
   font-size: 13px;
   color: var(--pp-muted);
   user-select: none;
+}
+
+/* 绝好调时间设置 */
+.pp-peak-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.pp-peak-slot-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--pp-input-bg);
+  border: 1px solid var(--pp-divider);
+  box-sizing: border-box;
+}
+
+.pp-peak-days {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+
+.pp-peak-day-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--pp-muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  box-sizing: border-box;
+}
+
+.pp-peak-day-btn:hover {
+  background: var(--pp-input-hover);
+  color: var(--pp-text);
+}
+
+.pp-peak-day-btn[data-active="1"] {
+  background: var(--pp-blue);
+  border-color: var(--pp-blue);
+  color: #FFFFFF;
+  font-weight: 600;
+}
+
+.pp-peak-time-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pp-peak-slot-row .pp-time-inp {
+  width: 108px;
+  background: var(--pp-card);
+}
+
+.pp-peak-del-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--pp-muted);
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  box-sizing: border-box;
+}
+
+.pp-peak-del-btn:hover {
+  background: var(--pp-danger-soft);
+  border-color: var(--pp-danger-border);
+  color: var(--pp-danger);
+}
+
+.pp-peak-add-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 34px;
+  border-radius: 9px;
+  border: 1px dashed var(--pp-divider);
+  background: transparent;
+  color: var(--pp-muted);
+  font-family: inherit;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  box-sizing: border-box;
+}
+
+.pp-peak-add-btn:hover:not(:disabled) {
+  background: var(--pp-input-bg);
+  border-color: var(--pp-blue);
+  color: var(--pp-blue);
+}
+
+.pp-peak-add-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 /* 按钮体系 */
@@ -2431,6 +2561,199 @@
         inner.appendChild(group);
       }
 
+      // 5.5 绝好调时间
+      {
+        const PEAK_DAY_LABELS = ['天', '一', '二', '三', '四', '五', '六'];
+        const { group, card } = makeGroup('绝好调时间');
+        group.setAttribute('data-setting-group', 'peak-hours');
+        refs.peakDependentRows = [];
+        refs.peakSlotsState = [];
+        refs.peakSlotsSig = '';
+        refs.peakTimeInputs = [];
+
+        const clonePeakSlots = (list) =>
+          (Array.isArray(list) ? list : []).map((s) => ({
+            days: Array.isArray(s.days) ? s.days.slice() : [],
+            start: String(s.start || '09:00'),
+            end: String(s.end || '18:00'),
+          }));
+
+        const slotsWrap = makeEl('div', 'pp-peak-slots');
+        slotsWrap.setAttribute('data-setting', 'peak-slots-wrap');
+        slotsWrap.hidden = true;
+        refs.peakSlotsWrap = slotsWrap;
+
+        const addBtn = makeEl('button', 'pp-peak-add-btn', '+');
+        addBtn.type = 'button';
+        addBtn.setAttribute('data-setting', 'peak-add-slot');
+        addBtn.setAttribute('aria-label', '添加绝好调时间');
+        refs.peakAddSlotBtn = addBtn;
+
+        const commitPeakSlots = (nextSlots, { rerender = true } = {}) => {
+          const cloned = clonePeakSlots(nextSlots);
+          refs.peakSlotsState = cloned;
+          refs.peakSlotsSig = JSON.stringify(cloned);
+          if (rerender) renderPeakSlots();
+          sendPatch({ peakHours: { slots: cloned } });
+        };
+
+        const renderPeakSlots = () => {
+          while (slotsWrap.firstChild) {
+            slotsWrap.removeChild(slotsWrap.firstChild);
+          }
+          refs.peakTimeInputs = [];
+          const slots = refs.peakSlotsState;
+          for (let idx = 0; idx < slots.length; idx++) {
+            const slot = slots[idx];
+            const slotRow = makeEl('div', 'pp-peak-slot-row');
+            slotRow.setAttribute('data-setting', 'peak-slot-row');
+            slotRow.setAttribute('data-slot-index', String(idx));
+
+            const daysWrap = makeEl('div', 'pp-peak-days');
+            const activeSet = new Set(Array.isArray(slot.days) ? slot.days : []);
+            for (let d = 0; d < PEAK_DAY_LABELS.length; d++) {
+              const dayBtn = makeEl('button', 'pp-peak-day-btn', PEAK_DAY_LABELS[d]);
+              dayBtn.type = 'button';
+              dayBtn.setAttribute('data-setting', 'peak-slot-day');
+              dayBtn.setAttribute('data-day', String(d));
+              const isAct = activeSet.has(d);
+              dayBtn.setAttribute('data-active', isAct ? '1' : '0');
+              dayBtn.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+              dayBtn.addEventListener('click', () => {
+                const next = clonePeakSlots(refs.peakSlotsState);
+                if (!next[idx]) return;
+                const set = new Set(next[idx].days);
+                if (set.has(d)) set.delete(d);
+                else set.add(d);
+                next[idx].days = Array.from(set).sort((a, b) => a - b);
+                const nowAct = set.has(d);
+                dayBtn.setAttribute('data-active', nowAct ? '1' : '0');
+                dayBtn.setAttribute('aria-pressed', nowAct ? 'true' : 'false');
+                commitPeakSlots(next, { rerender: false });
+              });
+              daysWrap.appendChild(dayBtn);
+            }
+
+            const timeGroup = makeEl('div', 'pp-peak-time-group');
+            const startInp = makeEl('input', 'pp-input pp-time-inp');
+            startInp.type = 'time';
+            startInp.value = slot.start || '09:00';
+            startInp.setAttribute('data-setting', 'peak-slot-start');
+            startInp.addEventListener('change', () => {
+              const next = clonePeakSlots(refs.peakSlotsState);
+              if (!next[idx]) return;
+              next[idx].start = startInp.value || '09:00';
+              commitPeakSlots(next, { rerender: false });
+            });
+
+            const endInp = makeEl('input', 'pp-input pp-time-inp');
+            endInp.type = 'time';
+            endInp.value = slot.end || '18:00';
+            endInp.setAttribute('data-setting', 'peak-slot-end');
+            endInp.addEventListener('change', () => {
+              const next = clonePeakSlots(refs.peakSlotsState);
+              if (!next[idx]) return;
+              next[idx].end = endInp.value || '18:00';
+              commitPeakSlots(next, { rerender: false });
+            });
+
+            refs.peakTimeInputs.push(startInp, endInp);
+
+            const delBtn = makeEl('button', 'pp-peak-del-btn', '×');
+            delBtn.type = 'button';
+            delBtn.setAttribute('data-setting', 'peak-slot-remove');
+            delBtn.setAttribute('aria-label', '删除此绝好调时间段');
+            delBtn.addEventListener('click', () => {
+              const next = clonePeakSlots(refs.peakSlotsState);
+              next.splice(idx, 1);
+              commitPeakSlots(next, { rerender: true });
+            });
+
+            timeGroup.appendChild(startInp);
+            timeGroup.appendChild(makeEl('span', 'pp-time-sep', '~'));
+            timeGroup.appendChild(endInp);
+            timeGroup.appendChild(delBtn);
+
+            slotRow.appendChild(daysWrap);
+            slotRow.appendChild(timeGroup);
+            slotsWrap.appendChild(slotRow);
+          }
+
+          addBtn.disabled = slots.length >= 24;
+          slotsWrap.appendChild(addBtn);
+        };
+
+        addBtn.addEventListener('click', () => {
+          if (refs.peakSlotsState.length >= 24) return;
+          const next = clonePeakSlots(refs.peakSlotsState);
+          next.push({ days: [1, 2, 3, 4, 5], start: '09:00', end: '18:00' });
+          commitPeakSlots(next, { rerender: true });
+        });
+
+        refs.renderPeakSlots = renderPeakSlots;
+        renderPeakSlots();
+
+        {
+          const row = makeEl('div', 'pp-row-col');
+          const top = makeEl('div', 'pp-row-top');
+          const info = makeEl('div', 'pp-info');
+          info.appendChild(makeEl('div', 'pp-label', '绝好调时间'));
+          info.appendChild(
+            makeEl(
+              'div',
+              'pp-desc',
+              '设置每天的绝好调工作时间，配速算法将给这段时间分配可自定义的更多额度。'
+            )
+          );
+          refs.peakToggle = makeToggle((val) => {
+            if (refs.peakSlotsWrap) refs.peakSlotsWrap.hidden = !val;
+            for (let i = 0; i < refs.peakDependentRows.length; i++) {
+              refs.peakDependentRows[i].hidden = !val;
+            }
+            sendPatch({ peakHours: { enabled: val } });
+          });
+          refs.peakToggle.el.setAttribute('data-setting', 'peak-hours-toggle');
+          top.appendChild(info);
+          top.appendChild(refs.peakToggle.el);
+
+          row.appendChild(top);
+          row.appendChild(slotsWrap);
+          card.appendChild(row);
+        }
+
+        {
+          const r = makeRow('额度分配', '给绝好调时间分配的额度总量。');
+          r.row.setAttribute('data-setting', 'peak-quota-share-row');
+          const wrap = makeEl('div', 'pp-slider-wrap');
+          const range = makeEl('input', 'pp-range');
+          range.type = 'range';
+          range.min = '0';
+          range.max = '100';
+          range.step = '1';
+          range.value = '50';
+          range.setAttribute('data-setting', 'peak-quota-share');
+          const valEl = makeEl('span', 'pp-slider-val', '50%');
+          const onPeakShare = () => {
+            const v = Math.round(Number(range.value));
+            updateSliderVisual(range);
+            valEl.textContent = `${v}%`;
+            sendPatch({ peakHours: { quotaSharePct: v } });
+          };
+          range.addEventListener('input', onPeakShare);
+          range.addEventListener('change', onPeakShare);
+          updateSliderVisual(range);
+          refs.peakQuotaShareInp = range;
+          refs.peakQuotaShareVal = valEl;
+          wrap.appendChild(range);
+          wrap.appendChild(valEl);
+          r.ctrl.appendChild(wrap);
+          card.appendChild(r.row);
+          refs.peakDependentRows.push(r.row);
+        }
+
+        inner.appendChild(group);
+      }
+
       // 6. 版本更新
       {
         const { group, card } = makeGroup('版本更新');
@@ -2968,6 +3291,36 @@
           latestState.overtimeState.overtime.active
       );
       refs.endOtBtn.disabled = !otActive;
+
+      const peak = cfg.peakHours || {};
+      const peakEnabled = Boolean(peak.enabled);
+      refs.peakToggle.setChecked(peakEnabled);
+      if (refs.peakSlotsWrap) refs.peakSlotsWrap.hidden = !peakEnabled;
+      for (let i = 0; i < refs.peakDependentRows.length; i++) {
+        refs.peakDependentRows[i].hidden = !peakEnabled;
+      }
+      const nextPeakSlots = Array.isArray(peak.slots)
+        ? peak.slots.map((s) => ({
+            days: Array.isArray(s.days) ? s.days.slice() : [],
+            start: String(s.start || '09:00'),
+            end: String(s.end || '18:00'),
+          }))
+        : [];
+      const nextPeakSig = JSON.stringify(nextPeakSlots);
+      const anyPeakInputFocused = (refs.peakTimeInputs || []).some((inp) => isNodeFocused(inp));
+      if (nextPeakSig !== refs.peakSlotsSig && !anyPeakInputFocused) {
+        refs.peakSlotsState = nextPeakSlots;
+        refs.peakSlotsSig = nextPeakSig;
+        if (typeof refs.renderPeakSlots === 'function') refs.renderPeakSlots();
+      }
+      const peakShare = Number.isFinite(Number(peak.quotaSharePct))
+        ? Math.round(Math.min(100, Math.max(0, Number(peak.quotaSharePct))))
+        : 50;
+      if (!isNodeFocused(refs.peakQuotaShareInp)) {
+        refs.peakQuotaShareInp.value = String(peakShare);
+        updateSliderVisual(refs.peakQuotaShareInp);
+      }
+      refs.peakQuotaShareVal.textContent = `${peakShare}%`;
 
       const upd = cfg.updater || {};
       const autoUpdateEnabled = upd.autoCheckOnStartup !== false;
