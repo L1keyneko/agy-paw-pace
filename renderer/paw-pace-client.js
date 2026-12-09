@@ -92,10 +92,16 @@
   );
 
   let hostAnchorEl = null;
+  let observedAnchorEl = null;
   let anchorBoxWidth = 420;
   let anchorBoxHeight = 60;
+  let lastAnchorLeft = null;
+  let lastAnchorTop = null;
   let barInsetPx = DEFAULT_BAR_INSET_PX;
   let lastAnchorFound = null;
+  let hostPointerTracking = false;
+  let hostDragRafId = 0;
+  let postPointerSyncTimer = 0;
   let lastModelSignature = '';
   let lastTheme = 'dark';
   let lastPillPaletteKey = '';
@@ -2959,6 +2965,13 @@
 
   function onDocumentPointerMove(evt) {
     if (destroyed || !evt) return;
+    if (hostPointerTracking) {
+      if (typeof evt.buttons === 'number' && evt.buttons === 0) {
+        stopHostPointerTracking();
+      } else {
+        scheduleGeometrySync();
+      }
+    }
     if (slingshotState) {
       handleSlingshotPointerMove(evt);
     }
@@ -3430,16 +3443,61 @@
     }, 230);
   });
 
+  function stepHostDragSync() {
+    hostDragRafId = 0;
+    if (destroyed || !hostPointerTracking) return;
+    syncAnchorGeometry();
+    if (typeof G.requestAnimationFrame === 'function') {
+      hostDragRafId = G.requestAnimationFrame(stepHostDragSync);
+    }
+  }
+
+  function startHostPointerTracking() {
+    if (destroyed) return;
+    hostPointerTracking = true;
+    clearTimeout(postPointerSyncTimer);
+    postPointerSyncTimer = 0;
+    if (!hostDragRafId && typeof G.requestAnimationFrame === 'function') {
+      hostDragRafId = G.requestAnimationFrame(stepHostDragSync);
+    }
+  }
+
+  function stopHostPointerTracking() {
+    const wasTracking = hostPointerTracking;
+    hostPointerTracking = false;
+    if (hostDragRafId) {
+      try {
+        if (typeof G.cancelAnimationFrame === 'function') G.cancelAnimationFrame(hostDragRafId);
+        else clearTimeout(hostDragRafId);
+      } catch {}
+      hostDragRafId = 0;
+    }
+    if (wasTracking && !destroyed) {
+      scheduleGeometrySync();
+      clearTimeout(postPointerSyncTimer);
+      postPointerSyncTimer = setTimeout(() => {
+        postPointerSyncTimer = 0;
+        if (!destroyed) syncAnchorGeometry();
+      }, 140);
+    }
+  }
+
   function onDocumentPointerDown(evt) {
-    if (!activeBubble.open) return;
+    let insideSelf = false;
     try {
       const path = typeof evt.composedPath === 'function' ? evt.composedPath() : [];
-      if (path.includes(rootEl)) return;
+      insideSelf = path.includes(rootEl);
     } catch {}
-    hideBubble();
+    if (!insideSelf) {
+      startHostPointerTracking();
+      if (activeBubble.open) {
+        hideBubble();
+      }
+    }
   }
 
   function onDocumentPointerUp() {
+    stopHostPointerTracking();
     if (slingshotState) {
       finishSlingshot();
     }
@@ -3460,6 +3518,7 @@
 
   function onWindowBlur() {
     windowFocused = false;
+    stopHostPointerTracking();
     hideBubble();
     onVisibilityOrFocusChange();
   }
@@ -3497,6 +3556,7 @@
     if (now - lastFrameAtMs >= 160) {
       lastFrameAtMs = now;
       spriteFrameIdx = (spriteFrameIdx + 1) % 4;
+      syncAnchorGeometry();
       updateView(Date.now());
     } else if (hasHighFreqAnim) {
       updateView(Date.now());
@@ -3524,17 +3584,197 @@
     }
   }
 
+  function observeAnchorHierarchy(el) {
+    if (!resizeObserver) return;
+    if (observedAnchorEl === el && el) return;
+    observedAnchorEl = el || null;
+    try {
+      resizeObserver.disconnect();
+      if (document.body) {
+        resizeObserver.observe(document.body);
+      }
+      let cur = el;
+      let depth = 0;
+      while (cur && cur !== document.body && cur !== document.documentElement && depth < 16) {
+        resizeObserver.observe(cur);
+        cur = cur.parentElement || cur.parentNode;
+        depth += 1;
+      }
+    } catch {}
+  }
+
+  function isElementInsideNode(parent, child) {
+    if (!parent || !child) return false;
+    if (parent === child) return true;
+    try {
+      if (typeof parent.contains === 'function') {
+        return parent.contains(child);
+      }
+    } catch {}
+    let cur = child.parentElement || child.parentNode;
+    let guard = 0;
+    while (cur && guard < 40) {
+      if (cur === parent) return true;
+      cur = cur.parentElement || cur.parentNode;
+      guard += 1;
+    }
+    return false;
+  }
+
+  function isAnchorVisibleAndUnoccluded(el, rect) {
+    if (!el || !rect) return false;
+    if (el.isConnected === false) return false;
+    if (rect.width <= 40 || rect.height <= 20) return false;
+
+    const vw = Number(G.innerWidth) || 0;
+    const vh = Number(G.innerHeight) || 0;
+    let visLeft = rect.left;
+    let visRight = typeof rect.right === 'number' ? rect.right : rect.left + rect.width;
+    let visTop = rect.top;
+    let visBottom = typeof rect.bottom === 'number' ? rect.bottom : rect.top + rect.height;
+
+    if (vw > 0 && vh > 0) {
+      visLeft = Math.max(visLeft, 0);
+      visRight = Math.min(visRight, vw);
+      visTop = Math.max(visTop, 0);
+      visBottom = Math.min(visBottom, vh);
+      if (visRight - visLeft <= 40 || visBottom - visTop <= 20) {
+        return false;
+      }
+    }
+
+    const hasComputedStyle = typeof G.getComputedStyle === 'function';
+    let cur = el;
+    let depth = 0;
+    while (cur && cur !== document.documentElement && depth < 40) {
+      if (cur.hidden === true) return false;
+      if (typeof cur.getAttribute === 'function') {
+        if (cur.getAttribute('aria-hidden') === 'true') return false;
+        if (cur.getAttribute('inert') !== null) return false;
+      }
+      if (hasComputedStyle) {
+        try {
+          const cs = G.getComputedStyle(cur);
+          if (cs) {
+            if (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse') {
+              return false;
+            }
+            const op = Number.parseFloat(cs.opacity);
+            if (Number.isFinite(op) && op <= 0.01) {
+              return false;
+            }
+            if (cur !== el && typeof cur.getBoundingClientRect === 'function') {
+              const ovX = cs.overflowX || cs.overflow || '';
+              const ovY = cs.overflowY || cs.overflow || '';
+              const clipsX = ovX === 'hidden' || ovX === 'clip';
+              const clipsY = ovY === 'hidden' || ovY === 'clip';
+              if (clipsX || clipsY) {
+                const cRect = cur.getBoundingClientRect();
+                if (cRect && (cRect.width > 0 || cRect.height > 0 || clipsX || clipsY)) {
+                  const cRight = typeof cRect.right === 'number' ? cRect.right : cRect.left + cRect.width;
+                  const cBottom = typeof cRect.bottom === 'number' ? cRect.bottom : cRect.top + cRect.height;
+                  if (clipsX) {
+                    visLeft = Math.max(visLeft, cRect.left);
+                    visRight = Math.min(visRight, cRight);
+                  }
+                  if (clipsY) {
+                    visTop = Math.max(visTop, cRect.top);
+                    visBottom = Math.min(visBottom, cBottom);
+                  }
+                  if (visRight - visLeft <= 40 || visBottom - visTop <= 20) {
+                    return false;
+                  }
+                }
+              }
+            }
+          }
+        } catch {}
+      }
+      cur = cur.parentElement || cur.parentNode;
+      depth += 1;
+    }
+
+    const canHitTest =
+      vw > 0 &&
+      vh > 0 &&
+      (typeof document.elementsFromPoint === 'function' || typeof document.elementFromPoint === 'function');
+    if (canHitTest) {
+      const visW = visRight - visLeft;
+      const sampleY = Math.min(vh - 1, Math.max(0, visTop + (visBottom - visTop) * 0.5));
+      const sampleXs = [
+        Math.min(vw - 1, Math.max(0, visLeft + visW * 0.2)),
+        Math.min(vw - 1, Math.max(0, visLeft + visW * 0.5)),
+        Math.min(vw - 1, Math.max(0, visLeft + visW * 0.8)),
+      ];
+      let testedCount = 0;
+      let occludedCount = 0;
+
+      for (let i = 0; i < sampleXs.length; i++) {
+        let stack = [];
+        try {
+          if (typeof document.elementsFromPoint === 'function') {
+            stack = document.elementsFromPoint(sampleXs[i], sampleY) || [];
+          } else {
+            const single = document.elementFromPoint(sampleXs[i], sampleY);
+            if (single) stack = [single];
+          }
+        } catch {
+          stack = [];
+        }
+
+        let topEl = null;
+        for (let j = 0; j < stack.length; j++) {
+          const hit = stack[j];
+          if (!hit || hit === document.documentElement || hit === document.body) continue;
+          if (isElementInsideNode(rootEl, hit)) continue;
+          const tag = String(hit.tagName || '').toUpperCase();
+          const isEmbeddedFrame = tag === 'IFRAME' || tag === 'WEBVIEW';
+          if (!isEmbeddedFrame && hasComputedStyle) {
+            try {
+              const hcs = G.getComputedStyle(hit);
+              if (hcs) {
+                if (hcs.pointerEvents === 'none' || hcs.visibility === 'hidden') continue;
+                const hop = Number.parseFloat(hcs.opacity);
+                if (Number.isFinite(hop) && hop <= 0.01) continue;
+              }
+            } catch {}
+          }
+          topEl = hit;
+          break;
+        }
+
+        if (!topEl) continue;
+        testedCount += 1;
+        if (isElementInsideNode(el, topEl) || isElementInsideNode(topEl, el)) {
+          return true;
+        }
+        occludedCount += 1;
+      }
+
+      if (testedCount > 0 && occludedCount === testedCount) {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
   function findInputAnchor() {
+    let fallbackDomEl = null;
     for (let i = 0; i < SELECTORS.length; i++) {
       try {
         const el = document.querySelector(SELECTORS[i]);
         if (el && el.getBoundingClientRect) {
+          if (!fallbackDomEl) fallbackDomEl = el;
           const rect = el.getBoundingClientRect();
-          if (rect.width > 40 && rect.height > 20) {
+          if (isAnchorVisibleAndUnoccluded(el, rect)) {
             return { el, selector: SELECTORS[i], rect };
           }
         }
       } catch {}
+    }
+    if (fallbackDomEl) {
+      observeAnchorHierarchy(fallbackDomEl);
     }
     return null;
   }
@@ -3545,7 +3785,11 @@
     const found = findInputAnchor();
     if (!found) {
       hostAnchorEl = null;
+      lastAnchorLeft = null;
+      lastAnchorTop = null;
       rootEl.style.display = 'none';
+      if (activeBubble.open) hideBubble();
+      if (pawPctState.open) hidePawPacePct();
       if (lastAnchorFound !== false) {
         lastAnchorFound = false;
         sendBridge('anchor_status', { found: false });
@@ -3553,24 +3797,37 @@
       return;
     }
 
-    if (hostAnchorEl !== found.el) {
+    const anchorChanged = hostAnchorEl !== found.el;
+    if (anchorChanged) {
       hostAnchorEl = found.el;
-      if (resizeObserver) {
-        try {
-          resizeObserver.disconnect();
-          resizeObserver.observe(hostAnchorEl);
-        } catch {}
-      }
+      observeAnchorHierarchy(hostAnchorEl);
     }
 
-    anchorBoxWidth = Math.max(180, Math.round(found.rect.width));
-    anchorBoxHeight = Math.max(20, Math.round(found.rect.height));
-    barInsetPx = readAnchorBarInset(hostAnchorEl);
+    const nextWidth = Math.max(180, Math.round(found.rect.width));
+    const nextHeight = Math.max(20, Math.round(found.rect.height));
+    const nextLeft = Math.round(found.rect.left);
+    const nextTop = Math.round(found.rect.top);
+    const nextInset = readAnchorBarInset(hostAnchorEl);
+    const geometryChanged =
+      anchorChanged ||
+      lastAnchorFound !== true ||
+      nextWidth !== anchorBoxWidth ||
+      nextHeight !== anchorBoxHeight ||
+      nextLeft !== lastAnchorLeft ||
+      nextTop !== lastAnchorTop ||
+      nextInset !== barInsetPx;
+
+    anchorBoxWidth = nextWidth;
+    anchorBoxHeight = nextHeight;
+    lastAnchorLeft = nextLeft;
+    lastAnchorTop = nextTop;
+    barInsetPx = nextInset;
+
     if (getConfig().enabled !== false) {
       rootEl.style.display = 'block';
     }
-    rootEl.style.left = `${Math.round(found.rect.left)}px`;
-    rootEl.style.top = `${Math.round(found.rect.top)}px`;
+    rootEl.style.left = `${nextLeft}px`;
+    rootEl.style.top = `${nextTop}px`;
     rootEl.style.width = `${anchorBoxWidth}px`;
 
     if (lastAnchorFound !== true) {
@@ -3579,10 +3836,12 @@
         found: true,
         selector: found.selector,
         width: anchorBoxWidth,
-        top: Math.round(found.rect.top),
+        top: nextTop,
       });
     }
-    updateView();
+    if (geometryChanged) {
+      updateView();
+    }
   }
 
   function scheduleGeometrySync() {
@@ -3660,23 +3919,39 @@
       resizeObserver = new ResizeObserver(() => scheduleGeometrySync());
     }
     if (typeof MutationObserver === 'function') {
-      mutationObserver = new MutationObserver(() => {
+      mutationObserver = new MutationObserver((records) => {
+        let hasExternalChange = !Array.isArray(records) || records.length === 0;
+        let hasChildListChange = !Array.isArray(records) || records.length === 0;
+        if (Array.isArray(records)) {
+          for (let i = 0; i < records.length; i++) {
+            const rec = records[i];
+            if (!rec || isElementInsideNode(rootEl, rec.target)) continue;
+            hasExternalChange = true;
+            if (rec.type === 'childList') hasChildListChange = true;
+          }
+        }
+        if (!hasExternalChange) return;
         scheduleGeometrySync();
-        scheduleModelAndTurnCheck();
-        if (settingsPanel) {
-          lastTheme = detectHostTheme();
-          settingsPanel.sync(state, { theme: lastTheme });
+        if (hasChildListChange) {
+          scheduleModelAndTurnCheck();
+          if (settingsPanel) {
+            lastTheme = detectHostTheme();
+            settingsPanel.sync(state, { theme: lastTheme });
+          }
         }
       });
       mutationObserver.observe(document.body, {
         childList: true,
         subtree: true,
+        attributes: true,
+        attributeFilter: ['style', 'class', 'hidden', 'aria-hidden', 'inert', 'data-state'],
         characterData: false,
       });
     }
 
     G.addEventListener('resize', scheduleGeometrySync, { passive: true });
     G.addEventListener('scroll', scheduleGeometrySync, { passive: true, capture: true });
+    document.addEventListener('transitionend', scheduleGeometrySync, { passive: true, capture: true });
     G.addEventListener('blur', onWindowBlur);
     G.addEventListener('focus', onWindowFocus);
     document.addEventListener('visibilitychange', onVisibilityOrFocusChange);
@@ -3801,6 +4076,10 @@
     clearTimeout(shakeTimer);
     clearTimeout(statusPillAnimTimer);
     statusPillAnimTimer = 0;
+    clearTimeout(postPointerSyncTimer);
+    postPointerSyncTimer = 0;
+    stopHostPointerTracking();
+    observedAnchorEl = null;
     for (const tid of titleCleanupTimers) {
       clearTimeout(tid);
     }
@@ -3830,6 +4109,7 @@
     try {
       G.removeEventListener('resize', scheduleGeometrySync);
       G.removeEventListener('scroll', scheduleGeometrySync, true);
+      document.removeEventListener('transitionend', scheduleGeometrySync, true);
       G.removeEventListener('blur', onWindowBlur);
       G.removeEventListener('focus', onWindowFocus);
       document.removeEventListener('visibilitychange', onVisibilityOrFocusChange);

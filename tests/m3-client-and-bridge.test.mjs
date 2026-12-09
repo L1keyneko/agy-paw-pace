@@ -1008,3 +1008,123 @@ test('bundled client triggers extended interactive and status bubbles with pawCo
     try { api.teardown(); } catch {}
   }
 });
+
+test('bundled client hides when occluded by maximized pane and tracks sidebar drag in real time', async () => {
+  const { win, document, body } = createFakeDomEnvironment();
+  const bundled = bundleRendererSource();
+  const inputBox = document.querySelector('[data-testid="agent-input-box"]');
+
+  // 包一层父容器用于验证祖先 ResizeObserver 监听
+  const chatPane = document.createElement('DIV');
+  chatPane.className = 'chat-pane';
+  body.removeChild(inputBox);
+  chatPane.appendChild(inputBox);
+  body.appendChild(chatPane);
+
+  const maximizedPane = document.createElement('DIV');
+  maximizedPane.className = 'maximized-aux-pane';
+  body.appendChild(maximizedPane);
+
+  let occludedByMaximized = false;
+  win.innerWidth = 1280;
+  win.innerHeight = 800;
+  win.getComputedStyle = () => ({
+    display: 'block',
+    visibility: 'visible',
+    opacity: '1',
+    overflow: 'visible',
+    overflowX: 'visible',
+    overflowY: 'visible',
+    pointerEvents: 'auto',
+    borderRadius: '12px',
+  });
+  document.elementsFromPoint = () => (occludedByMaximized ? [maximizedPane, body] : [inputBox, chatPane, body]);
+
+  const observedTargets = [];
+  let resizeCallback = null;
+  win.ResizeObserver = class FakeResizeObserver {
+    constructor(cb) {
+      resizeCallback = cb;
+    }
+    observe(target) {
+      observedTargets.push(target);
+    }
+    disconnect() {
+      observedTargets.length = 0;
+    }
+  };
+
+  const nowMs = Date.now();
+  win.__AGY_PAW_PACE_BOOTSTRAP__ = {
+    version: '0.1.5',
+    bundleHash: bundled.bundleHash,
+    initialState: {
+      version: '0.1.5',
+      activePoolId: 'gemini',
+      config: {
+        enabled: true,
+        defaultBar: '5h',
+        sleep: { enabled: false, start: '00:00', end: '08:00' },
+        theme: { colorScheme: 'follow_theme', followHostTheme: false, opacity: 1 },
+      },
+      calibration: { pools: { gemini: { status: 'calibrated', k: 4, samples: [] } } },
+      quota: {
+        fetchedAtMs: nowMs,
+        poolsById: {
+          gemini: {
+            poolId: 'gemini',
+            fiveHour: { remainingPct: 75, resetMs: nowMs + 3_600_000, unactivated: false },
+            weekly: { remainingPct: 80, resetMs: nowMs + 4 * 86_400_000 },
+          },
+        },
+      },
+      overtimeState: { overtime: null, exemptHistory: [], strike: null },
+      checkInQueue: [],
+    },
+  };
+
+  vm.runInNewContext(bundled.source, win);
+  const api = win.__AGY_PAW_PACE__;
+  const rootEl = document.getElementById('agy-paw-pace-root');
+
+  try {
+    assert.equal(rootEl.style.display, 'block');
+    assert.equal(rootEl.style.left, '100px');
+    // 1) ResizeObserver 应同时监听输入框与其父容器祖先链
+    assert.ok(observedTargets.includes(inputBox));
+    assert.ok(observedTargets.includes(chatPane));
+
+    // 2) 拖动右侧边栏（pointerdown 后未松开 pointerup），输入框 width 不变但 left 持续左移
+    document.dispatchEvent({ type: 'pointerdown', button: 0, composedPath: () => [body] });
+    inputBox._rect = { left: 60, top: 400, width: 520, height: 60 };
+    document.dispatchEvent({ type: 'pointermove', buttons: 1, clientX: 700, clientY: 300 });
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(rootEl.style.left, '60px', '拖动侧边栏尚未松开光标时跑道条应实时跟随');
+
+    // 再通过祖先容器 ResizeObserver 触发位置变更
+    inputBox._rect = { left: 32, top: 400, width: 520, height: 60 };
+    if (resizeCallback) resizeCallback([]);
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(rootEl.style.left, '32px', '祖先容器尺寸变化时跑道条应立即同步位置');
+    document.dispatchEvent({ type: 'pointerup', button: 0 });
+
+    // 3) Maximize Pane 遮挡输入框时，隐藏插件所有显示（含气泡）
+    api.showBubble('测试气泡');
+    assert.equal(api.getDiagnostics().bubbleOpen, true);
+    occludedByMaximized = true;
+    if (resizeCallback) resizeCallback([]);
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(rootEl.style.display, 'none', 'Maximize Pane 遮挡对话区时应隐藏跑道条');
+    assert.equal(api.getDiagnostics().anchorFound, false);
+    assert.equal(api.getDiagnostics().bubbleOpen, false);
+
+    // 4) 取消 Maximize 恢复对话区后，重新显示
+    occludedByMaximized = false;
+    if (resizeCallback) resizeCallback([]);
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(rootEl.style.display, 'block', '恢复对话区后应重新显示跑道条');
+    assert.equal(api.getDiagnostics().anchorFound, true);
+  } finally {
+    try { api.teardown(); } catch {}
+  }
+});
