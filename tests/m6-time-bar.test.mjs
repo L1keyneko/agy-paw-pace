@@ -1,11 +1,12 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { COLOR_SCHEMES, DEFAULT_CONFIG } from '../src/shared/constants.mjs';
 import { makeVibrantColor } from '../src/engine/md3-pill-palette.mjs';
-import { sanitizeConfigPatch } from '../src/daemon/paw-pace-daemon.mjs';
+import { createPawPaceDaemon, sanitizeConfigPatch } from '../src/daemon/paw-pace-daemon.mjs';
 import { bundleRendererSource } from '../src/cdp/bundle.mjs';
 
 test('COLOR_SCHEMES fourth color and DEFAULT_CONFIG.timeBar match specification', () => {
@@ -379,6 +380,7 @@ test('bundled client renders bottom time bar with formatting, double-click switc
   assert.equal(getTimeTitleText(), '每周刷新 · 2d12h');
   assert.equal(quotaBarRowEl.getAttribute('data-bar-type'), '5h');
   assert.equal(bridgeMessages.filter((m) => m.type === 'bar_switched').length, prevSwitchMsgCount);
+  assert.ok(bridgeMessages.some((m) => m.type === 'time_bar_switched' && m.payload.barType === 'weekly'));
 
   // Re-enabling sync aligns time bar back with quota bar (5h)
   client.updateState({
@@ -691,4 +693,87 @@ test('settings-panel renders 4th scheme swatch and 时间跑道 group with disab
   assert.equal(alertInp.disabled, true);
 
   sp.teardown();
+});
+
+test('daemon persists selectedBar and selectedTimeBar to dataDir and restores them across restart', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'paw-pace-bar-persist-'));
+  const fakeLsClient = {
+    isConfigured: () => false,
+    fetchQuotaSummary: async () => {
+      throw new Error('offline');
+    },
+  };
+
+  try {
+    const daemon1 = createPawPaceDaemon({
+      pluginRoot: path.resolve('.'),
+      dataDir,
+      enableCdp: false,
+      enableHttp: false,
+      lsClient: fakeLsClient,
+    });
+    await daemon1.start({ registerSignals: false });
+
+    // Disable syncWithQuotaBar, set quota bar to weekly and time bar to 5h
+    daemon1.handleBridgeMessage({
+      type: 'update_config',
+      payload: { patch: { timeBar: { syncWithQuotaBar: false } } },
+    });
+    daemon1.handleBridgeMessage({
+      type: 'bar_switched',
+      payload: { barType: 'weekly' },
+    });
+    daemon1.handleBridgeMessage({
+      type: 'time_bar_switched',
+      payload: { barType: '5h' },
+    });
+
+    const st1 = daemon1.getState();
+    assert.equal(st1.selectedBar, 'weekly');
+    assert.equal(st1.selectedTimeBar, '5h');
+    await daemon1.stop();
+
+    // Restart a new daemon against the same persisted dataDir
+    const daemon2 = createPawPaceDaemon({
+      pluginRoot: path.resolve('.'),
+      dataDir,
+      enableCdp: false,
+      enableHttp: false,
+      lsClient: fakeLsClient,
+    });
+    await daemon2.start({ registerSignals: false });
+    const st2 = daemon2.getState();
+    assert.equal(st2.selectedBar, 'weekly');
+    assert.equal(st2.selectedTimeBar, '5h');
+
+    // Verify client initializes with persisted selectedBar/selectedTimeBar without resetting timeBar to weekly
+    const { sandbox, body, findByClass } = createClientDomEnv();
+    sandbox.__agyPawPaceBridge = () => {};
+    sandbox.__AGY_PAW_PACE_BOOTSTRAP__ = { initialState: st2 };
+    const bundle = bundleRendererSource({
+      pluginRoot: path.resolve('.'),
+      bundleHash: 'persist-restore-test',
+    });
+    vm.runInNewContext(bundle.source, sandbox);
+    const client = sandbox.__AGY_PAW_PACE__;
+    try {
+      const diag = client.getDiagnostics();
+      assert.equal(diag.selectedBar, 'weekly');
+      assert.equal(diag.selectedTimeBar, '5h');
+      const timeBarRowEl = findByClass(body, 'pp-time-bar-row')[0];
+      assert.equal(timeBarRowEl.getAttribute('data-bar-type'), '5h');
+
+      // Also verify updateState syncs persisted selections when state arrives asynchronously
+      client.updateState({ ...st2, selectedBar: '5h', selectedTimeBar: 'weekly' });
+      assert.equal(client.getDiagnostics().selectedBar, '5h');
+      assert.equal(client.getDiagnostics().selectedTimeBar, 'weekly');
+      assert.equal(timeBarRowEl.getAttribute('data-bar-type'), 'weekly');
+    } finally {
+      client.teardown();
+    }
+
+    await daemon2.stop();
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
 });

@@ -78,8 +78,14 @@
 
   let destroyed = false;
   let state = boot.initialState || null;
-  let selectedBar = (state && state.config && state.config.defaultBar) || '5h';
-  let selectedTimeBar = selectedBar;
+  let selectedBar =
+    (state && (state.selectedBar === 'weekly' || state.selectedBar === '5h')
+      ? state.selectedBar
+      : state && state.config && state.config.defaultBar) || '5h';
+  let selectedTimeBar =
+    state && (state.selectedTimeBar === 'weekly' || state.selectedTimeBar === '5h')
+      ? state.selectedTimeBar
+      : selectedBar;
   let expanded = false;
   let hoverInside = false;
   let hoverCancelledUntilLeave = false;
@@ -3086,6 +3092,7 @@
       switchBar(selectedBar === '5h' ? 'weekly' : '5h');
     } else {
       selectedTimeBar = selectedTimeBar === '5h' ? 'weekly' : '5h';
+      sendBridge('time_bar_switched', { barType: selectedTimeBar });
       updateView();
     }
   });
@@ -3983,6 +3990,12 @@
   function updateState(nextState) {
     if (destroyed) return false;
     state = nextState;
+    if (nextState && (nextState.selectedBar === '5h' || nextState.selectedBar === 'weekly')) {
+      selectedBar = nextState.selectedBar;
+    }
+    if (nextState && (nextState.selectedTimeBar === '5h' || nextState.selectedTimeBar === 'weekly')) {
+      selectedTimeBar = nextState.selectedTimeBar;
+    }
     if (nextState && nextState.overtimeState) {
       // 后端权威状态同步，清空临时本地覆盖
       localOvertimeOverride = null;
@@ -4034,6 +4047,7 @@
       hasState: Boolean(state),
       expanded,
       selectedBar,
+      selectedTimeBar,
       paused,
       theme: lastTheme,
       petState: petHitEl.getAttribute('data-pet-state') || 'idle',

@@ -273,7 +273,24 @@ export function createPawPaceDaemon({
   let hadOfflineGap = false;
   let strikeNoticeId = '';
   let selectedBar = '5h';
+  let selectedTimeBar = '5h';
   let updateState = null;
+
+  function hydratePersistedBarSelections() {
+    const cfg = store.getConfig();
+    const st = store.getState();
+    const cfgBar = cfg && cfg.defaultBar === 'weekly' ? 'weekly' : '5h';
+    selectedBar = st && (st.selectedBar === '5h' || st.selectedBar === 'weekly') ? st.selectedBar : cfgBar;
+    const syncWithQuota = !cfg || !cfg.timeBar || cfg.timeBar.syncWithQuotaBar !== false;
+    if (syncWithQuota) {
+      selectedTimeBar = selectedBar;
+    } else {
+      selectedTimeBar =
+        st && (st.selectedTimeBar === '5h' || st.selectedTimeBar === 'weekly')
+          ? st.selectedTimeBar
+          : selectedBar;
+    }
+  }
   let shortcutStatus = null;
 
   function processSnapshotUpdate(snapshot, prevSnapshot) {
@@ -488,6 +505,7 @@ export function createPawPaceDaemon({
         : []
       ).map((item) => ({ ...item })),
       selectedBar,
+      selectedTimeBar,
       deployMode: updater.detectDeployMode(store.getPaths().pluginRoot),
       updateState,
       shortcutStatus,
@@ -548,7 +566,24 @@ export function createPawPaceDaemon({
     if (msg.type === 'bar_switched') {
       if (msg.payload && (msg.payload.barType === '5h' || msg.payload.barType === 'weekly')) {
         selectedBar = msg.payload.barType;
+        const cfg = store.getConfig();
+        const syncWithQuota = !cfg || !cfg.timeBar || cfg.timeBar.syncWithQuotaBar !== false;
+        if (syncWithQuota) {
+          selectedTimeBar = selectedBar;
+        }
         store.saveConfig({ defaultBar: selectedBar });
+        store.saveState({ selectedBar, selectedTimeBar });
+        if (cdpInjector) {
+          cdpInjector.broadcastState(buildPublicState()).catch(() => {});
+        }
+      }
+      return;
+    }
+
+    if (msg.type === 'time_bar_switched') {
+      if (msg.payload && (msg.payload.barType === '5h' || msg.payload.barType === 'weekly')) {
+        selectedTimeBar = msg.payload.barType;
+        store.saveState({ selectedTimeBar });
         if (cdpInjector) {
           cdpInjector.broadcastState(buildPublicState()).catch(() => {});
         }
@@ -1080,12 +1115,12 @@ export function createPawPaceDaemon({
       await collector.refresh({ forceRefresh: false, reason: 'startup' }).catch(() => {});
     }
 
+    hydratePersistedBarSelections();
+    const startupCfg = store.getConfig();
+
     if (cdpInjector) {
       cdpInjector.start();
     }
-
-    const startupCfg = store.getConfig();
-    selectedBar = startupCfg.defaultBar === 'weekly' ? 'weekly' : '5h';
     if (startupCfg.updater && startupCfg.updater.autoCheckOnStartup && startupCfg.updater.repo) {
       autoCheckTimer = setTimeout(() => {
         if (running) runAutoSilentUpdate().catch(() => {});

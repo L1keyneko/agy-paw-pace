@@ -27,6 +27,8 @@ const DEFAULT_CALIBRATION = Object.freeze({
 const DEFAULT_STATE = Object.freeze({
   schemaVersion: 1,
   activePoolId: 'gemini',
+  selectedBar: null,
+  selectedTimeBar: null,
   lastResetByPool: {},
   lastWeeklyByPool: {},
   pendingExtraResetNotices: [],
