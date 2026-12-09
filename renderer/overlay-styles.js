@@ -712,12 +712,12 @@
 .pp-time-detail-header {
   position: absolute;
   left: 0;
-  top: 10px;
+  bottom: calc(100%);
   display: inline-flex;
   align-items: center;
   gap: 5px;
   opacity: 0;
-  transform: translateY(-3px);
+  transform: translateY(4px);
   pointer-events: none;
   transition: opacity 200ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
   z-index: 4;
