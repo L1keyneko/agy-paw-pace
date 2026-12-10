@@ -7,7 +7,7 @@ import { PLUGIN_VERSION } from '../shared/constants.mjs';
 import { redactSecretText } from '../shared/fs-safe.mjs';
 import { DEFAULT_LOCALE, t } from '../shared/i18n.mjs';
 
-export const CODE_FILES = Object.freeze(['plugin.json', 'package.json', 'README.md']);
+export const CODE_FILES = Object.freeze(['plugin.json', 'package.json', 'README.md', 'README.en.md']);
 export const CODE_DIRS = Object.freeze(['assets', 'sidecars', 'src', 'renderer']);
 const EXCLUDED_REL_PREFIXES = Object.freeze(['assets/screenshots/']);
 

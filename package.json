@@ -25,6 +25,7 @@
   "files": [
     "plugin.json",
     "README.md",
+    "README.en.md",
     "LICENSE",
     "assets/",
     "!assets/screenshots/",
