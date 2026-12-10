@@ -1084,8 +1084,9 @@
   bottom: calc(100% + 9px);
   transform: translateY(6px) scale(0.94);
   transform-origin: calc(100% - 30px) 100%;
-  min-width: 96px;
-  max-width: 264px;
+  width: max-content;
+  min-width: 120px;
+  max-width: 320px;
   padding: 6px 12px;
   background: transparent;
   color: var(--pp-bubble-text);
