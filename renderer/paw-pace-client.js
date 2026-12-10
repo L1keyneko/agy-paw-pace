@@ -155,7 +155,7 @@
   let prevHadActiveCheckIn = false;
   let initialQuotaPoolSeen = false;
   let welcomePendingByPool = Object.create(null);
-  let welcomeBubbleShownByPool = Object.create(null);
+  let welcomeBubbleShown = false;
   let continueAfterCheckInByPool = Object.create(null);
   let lastStrikeNoticeId = '';
   let lastPawConfettiBubbleAtMs = 0;
@@ -2481,18 +2481,18 @@
       }
     }
 
-    // 首次开窗且 5h 未激活时的欢迎气泡
+    // 首次开窗且宠物锚点可见时弹出欢迎气泡
     if (
-      isFiveHourStandby &&
-      activePoolId &&
-      welcomePendingByPool[activePoolId] &&
-      !continueAfterCheckInByPool[activePoolId] &&
-      !welcomeBubbleShownByPool[activePoolId] &&
+      !welcomeBubbleShown &&
+      Boolean(state) &&
+      Boolean(hostAnchorEl) &&
+      rootEl.style.display !== 'none' &&
+      !document.hidden &&
       !activeCheckIn &&
       !strikeActive &&
       !activeBubble.open
     ) {
-      welcomeBubbleShownByPool[activePoolId] = true;
+      welcomeBubbleShown = true;
       renderBubbleByCategory('welcomeBack', { pool, pace, activeBar: effectiveBar, tone: 'normal' });
     }
 

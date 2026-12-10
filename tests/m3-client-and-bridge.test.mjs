@@ -881,6 +881,10 @@ test('bundled client triggers extended interactive and status bubbles with pawCo
   const pawTickEl = findByClass(rootEl, 'pp-tick-virtual')[0];
 
   try {
+    // 0) welcomeBack：首次开窗且锚点可见时自动弹出欢迎气泡（即便 5h 已激活）
+    assert.equal(api.getDiagnostics().bubbleOpen, true);
+    assert.ok(['你回来啦~', '我在等你呢！'].includes(api.getDiagnostics().bubbleText));
+
     // 1) pawConfetti：5s 内只触发一次，不被第二次连击覆盖
     pawTickEl.dispatchEvent({ type: 'click' });
     pawTickEl.dispatchEvent({ type: 'click' });
