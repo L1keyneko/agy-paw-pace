@@ -1,20 +1,27 @@
+import { DEFAULT_LOCALE, normalizeLocale, t } from '../shared/i18n.mjs';
+
 /**
  * 生成 Antigravity 侧边栏（Aux Pane）中展示的独立设置页面 HTML。
  * 复用了 renderer/settings-panel.js 的 Shadow DOM 设置界面。
  */
 export function renderSettingsPageHtml({
   authToken = '',
-  title = 'Paw Pace 设置',
+  locale = DEFAULT_LOCALE,
+  title = '',
 } = {}) {
+  const safeLocale = normalizeLocale(locale);
+  const resolvedTitle = String(title || t('settings.pageTitle', null, safeLocale));
   const safeTokenJson = JSON.stringify(String(authToken || '')).replace(/<\//g, '<\\/');
-  const safeTitle = String(title || 'Paw Pace 设置')
+  const safeLocaleJson = JSON.stringify(safeLocale).replace(/<\//g, '<\\/');
+  const safeLoadFailedJson = JSON.stringify(t('settingsPage.loadFailed', null, safeLocale)).replace(/<\//g, '<\\/');
+  const safeTitle = resolvedTitle
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 
   return `<!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="${safeLocale}">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -73,14 +80,42 @@ export function renderSettingsPageHtml({
     (function () {
       'use strict';
       const AUTH_TOKEN = ${safeTokenJson};
+      let currentLocale = ${safeLocaleJson};
+      const LOAD_FAILED_MSG = ${safeLoadFailedJson};
       const rootEl = document.getElementById('pp-root');
       const bannerEl = document.getElementById('pp-banner');
       const mods = window.__AGY_PAW_PACE_MODS__ || {};
+      const I18n = window.__AGY_PAW_PACE_I18N__ || mods.i18n || null;
       const settingsMod = mods.settingsPanel;
+
+      function tr(key, vars) {
+        if (I18n && typeof I18n.t === 'function') {
+          return I18n.t(key, vars || null, currentLocale);
+        }
+        return key;
+      }
+
+      function syncDocumentLocale(state) {
+        const nextLoc =
+          state && state.config && state.config.locale
+            ? (I18n && typeof I18n.normalizeLocale === 'function'
+                ? I18n.normalizeLocale(state.config.locale)
+                : String(state.config.locale))
+            : currentLocale;
+        if (nextLoc && nextLoc !== currentLocale) {
+          currentLocale = nextLoc;
+        }
+        if (document && document.documentElement) {
+          document.documentElement.lang = currentLocale;
+        }
+        if (document) {
+          document.title = tr('settings.pageTitle');
+        }
+      }
 
       if (!settingsMod || typeof settingsMod.createSettingsPanel !== 'function') {
         bannerEl.style.display = 'block';
-        bannerEl.textContent = '设置模块加载失败，请重试或重启 Paw Pace Sidecar。';
+        bannerEl.textContent = LOAD_FAILED_MSG;
         return;
       }
 
@@ -117,19 +152,20 @@ export function renderSettingsPageHtml({
           });
           const data = await resp.json().catch(() => ({}));
           if (!resp.ok || !data.ok) {
-            setBanner((data && data.error) || '保存设置失败，请稍后重试');
+            setBanner((data && data.error) || tr('settingsPage.saveFailed'));
             return;
           }
           setBanner('');
           const nextState = data.result && data.result.state ? data.result.state : data.state;
           if (nextState) {
             latestState = nextState;
+            syncDocumentLocale(latestState);
             panel.sync(latestState, { theme: detectTheme() });
           } else {
             await fetchState();
           }
         } catch {
-          setBanner('无法连接到 Paw Pace 后台服务，正在等待重连…');
+          setBanner(tr('settingsPage.disconnected'));
         }
       }
 
@@ -143,14 +179,15 @@ export function renderSettingsPageHtml({
           const resp = await fetch('/api/state', { cache: 'no-store' });
           const data = await resp.json().catch(() => ({}));
           if (!resp.ok || !data.ok || !data.state) {
-            setBanner('获取状态失败，正在重试…');
+            setBanner(tr('settingsPage.fetchFailed'));
             return;
           }
           setBanner('');
           latestState = data.state;
+          syncDocumentLocale(latestState);
           panel.sync(latestState, { theme: detectTheme() });
         } catch {
-          setBanner('无法连接到 Paw Pace 后台服务，正在等待重连…');
+          setBanner(tr('settingsPage.disconnected'));
         }
       }
 

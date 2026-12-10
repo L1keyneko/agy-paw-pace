@@ -5,6 +5,8 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { COLOR_SCHEME_IDS, PLUGIN_NAME, PLUGIN_VERSION, normalizePeakHoursSlot } from '../shared/constants.mjs';
 import { readJsonSafeSync, redactSecretText, writeFileAtomicSync } from '../shared/fs-safe.mjs';
+import { DEFAULT_LOCALE, normalizeLocale, t } from '../shared/i18n.mjs';
+import { bundleI18nSource } from '../cdp/bundle.mjs';
 import { createDataStore, resolveDefaultDataDir } from '../store/data-store.mjs';
 import { createLanguageServerClient } from '../quota/ls-rpc.mjs';
 import { detectModelPoolFromText } from '../quota/parser.mjs';
@@ -49,6 +51,9 @@ export function sanitizeConfigPatch(rawPatch) {
   if (!rawPatch || typeof rawPatch !== 'object' || Array.isArray(rawPatch)) return {};
   const patch = {};
 
+  if (typeof rawPatch.locale === 'string' && rawPatch.locale.trim()) {
+    patch.locale = normalizeLocale(rawPatch.locale);
+  }
   if (typeof rawPatch.enabled === 'boolean') patch.enabled = rawPatch.enabled;
   if (rawPatch.defaultBar === '5h' || rawPatch.defaultBar === 'weekly') {
     patch.defaultBar = rawPatch.defaultBar;
@@ -850,10 +855,12 @@ export function createPawPaceDaemon({
     if (cdpInjector) {
       await cdpInjector.broadcastState(buildPublicState()).catch(() => {});
     }
+    const locale = normalizeLocale(cfg.locale || DEFAULT_LOCALE);
     const res = await updater.checkForUpdates({
       pluginRoot: store.getPaths().pluginRoot,
       currentVersion: PLUGIN_VERSION,
       repo: cfg.updater && cfg.updater.repo,
+      locale,
     });
     updateState = { ...res, checking: false, applying: false };
     if (cdpInjector) {
@@ -868,10 +875,12 @@ export function createPawPaceDaemon({
     if (cdpInjector) {
       await cdpInjector.broadcastState(buildPublicState()).catch(() => {});
     }
+    const locale = normalizeLocale(cfg.locale || DEFAULT_LOCALE);
     const res = await updater.applyUpdate({
       pluginRoot: store.getPaths().pluginRoot,
       currentVersion: PLUGIN_VERSION,
       repo: cfg.updater && cfg.updater.repo,
+      locale,
       checkResult: updateState && updateState.ok ? updateState : null,
     });
     if (!res.ok) {
@@ -890,10 +899,10 @@ export function createPawPaceDaemon({
       silentCompleted: Boolean(silent),
       silentCompletedVersion: silent ? (res.toVersion || PLUGIN_VERSION) : '',
       lastAppliedMessage: silent
-        ? `已在后台静默更新至 ${res.toVersion || PLUGIN_VERSION}，下次打开时生效`
+        ? t('daemon.update.silentApplied', { ver: res.toVersion || PLUGIN_VERSION }, locale)
         : res.changedScope === 'renderer_only'
-          ? `已热更新前端脚本 (${res.toVersion || PLUGIN_VERSION})`
-          : `已更新至 ${res.toVersion || PLUGIN_VERSION}，正在重启 Sidecar...`,
+          ? t('daemon.update.hotReloaded', { ver: res.toVersion || PLUGIN_VERSION }, locale)
+          : t('daemon.update.restarting', { ver: res.toVersion || PLUGIN_VERSION }, locale),
       checkedAtMs: Date.now(),
     };
     if (cdpInjector) {
@@ -1074,10 +1083,15 @@ export function createPawPaceDaemon({
           cdp: cdpInjector ? cdpInjector.getStatus() : { running: false, attachedCount: 0 },
         }),
         getState: () => buildPublicState(),
-        getSettingsHtml: () => renderSettingsPageHtml({ authToken, title: 'Paw Pace 设置' }),
+        getSettingsHtml: () => {
+          const cfg = store.getConfig();
+          const locale = normalizeLocale(cfg && cfg.locale);
+          return renderSettingsPageHtml({ authToken, locale });
+        },
         getSettingsPanelScript: () => {
-          const scriptPath = path.join(store.getPaths().pluginRoot, 'renderer', 'settings-panel.js');
-          return fs.readFileSync(scriptPath, 'utf8');
+          const pluginRoot = store.getPaths().pluginRoot;
+          const scriptPath = path.join(pluginRoot, 'renderer', 'settings-panel.js');
+          return `${bundleI18nSource(pluginRoot)}\n\n${fs.readFileSync(scriptPath, 'utf8')}`;
         },
         onAction: async (body) => {
           const type = String((body && body.type) || '').trim();

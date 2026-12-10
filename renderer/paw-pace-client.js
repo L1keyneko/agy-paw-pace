@@ -67,6 +67,7 @@
 
   const Engine = G.__AGY_PAW_PACE_ENGINE__ || null;
   const Mods = G.__AGY_PAW_PACE_MODS__ || {};
+  const I18n = G.__AGY_PAW_PACE_I18N__ || Mods.i18n || null;
   const BubbleEngine = Mods.bubbleEngine || null;
   const PetSprite = Mods.petSprite || null;
   const OverlayStyles = Mods.overlayStyles || null;
@@ -207,12 +208,40 @@
       })
     : null;
 
+  function getLocale() {
+    const raw = state && state.config && state.config.locale;
+    if (I18n && typeof I18n.normalizeLocale === 'function') {
+      return I18n.normalizeLocale(raw);
+    }
+    return typeof raw === 'string' && raw.trim() ? raw.trim() : 'zh-CN';
+  }
+
+  function tr(key, vars, fallback) {
+    if (I18n && typeof I18n.t === 'function') {
+      return I18n.t(key, vars || null, getLocale());
+    }
+    return fallback !== undefined ? fallback : key;
+  }
+
+  function estimateTextWidthPx(text, cjkPx, asciiPx) {
+    const s = String(text || '');
+    let width = 0;
+    for (let i = 0; i < s.length; i++) {
+      width += s.charCodeAt(i) > 0x7f ? cjkPx : asciiPx;
+    }
+    return width;
+  }
+
   function getBarTitleText(barType) {
-    return barType === 'weekly' ? '周额度' : '5h额度';
+    return barType === 'weekly'
+      ? tr('client.barTitle.weekly', null, '周额度')
+      : tr('client.barTitle.5h', null, '5h额度');
   }
 
   function getTimeBarTitleText(barType) {
-    return barType === 'weekly' ? '每周刷新' : '5h窗口刷新';
+    return barType === 'weekly'
+      ? tr('client.timeBarTitle.weekly', null, '每周刷新')
+      : tr('client.timeBarTitle.5h', null, '5h窗口刷新');
   }
 
   function formatTimeBarRemaining(remainingMs, hasValidReset) {
@@ -454,7 +483,7 @@
   petHitEl.className = 'pp-pet-hit';
   petHitEl.setAttribute('role', 'button');
   petHitEl.setAttribute('tabindex', '0');
-  petHitEl.setAttribute('aria-label', 'Paw Pace 像素宠物');
+  petHitEl.setAttribute('aria-label', tr('client.aria.pet', null, 'Paw Pace 像素宠物'));
   petHitEl.setAttribute('data-overlap-zone', 'none');
   petHitEl.setAttribute('data-longpress', '0');
   petHitEl.setAttribute('data-slingshot', '0');
@@ -575,14 +604,14 @@
   tickEl.className = 'pp-tick-virtual';
   tickEl.setAttribute('role', 'button');
   tickEl.setAttribute('tabindex', '0');
-  tickEl.setAttribute('aria-label', '配速进度猫爪标记');
+  tickEl.setAttribute('aria-label', tr('client.aria.pawMarker', null, '配速进度猫爪标记'));
   tickEl.setAttribute('data-marker', 'pixel-paw');
   tickEl.setAttribute('data-checkin', '0');
   tickEl.setAttribute('data-checkin-hot', '0');
   const defaultPawSvgEl = createPixelPawMarker();
   const customPawImgEl = document.createElement('img');
   customPawImgEl.className = 'pp-paw-img';
-  customPawImgEl.alt = '配速标记';
+  customPawImgEl.alt = tr('client.alt.pawMarker', null, '配速标记');
   customPawImgEl.hidden = true;
   tickEl.appendChild(defaultPawSvgEl);
   tickEl.appendChild(customPawImgEl);
@@ -1305,8 +1334,8 @@
       const titleText = getBarTitleText(renderedTitleBar);
       const statusWidth = statusPillEl.hidden
         ? 0
-        : Math.max(40, String(statusPillEl.textContent || '').length * 9.5 + 14);
-      const estHeaderSpan = Math.max(96, titleText.length * 14) + (statusWidth ? statusWidth + 8 : 0) + 10;
+        : Math.max(40, estimateTextWidthPx(statusPillEl.textContent, 9.5, 6.2) + 14);
+      const estHeaderSpan = Math.max(96, estimateTextWidthPx(titleText, 14, 8.5)) + (statusWidth ? statusWidth + 8 : 0) + 10;
 
       if (isRightAligned) {
         const trackRight = (Number(m.leftOffset) || 0) + m.width;
@@ -1609,8 +1638,9 @@
   function renderBubbleByCategory(category, { pool, pace, activeBar, tone = 'normal', overrideVars = null } = {}) {
     if (!BubbleEngine || !linePicker) return;
     const cfg = getConfig();
+    const locale = getLocale();
     const linesMap = cfg.bubble && cfg.bubble.lines ? cfg.bubble.lines : null;
-    const tpl = linePicker.pick(category, linesMap);
+    const tpl = linePicker.pick(category, linesMap, locale);
     const vars =
       overrideVars ||
       BubbleEngine.buildTemplateVars({
@@ -1618,6 +1648,7 @@
         pace,
         activeBar,
         nowMs: Date.now(),
+        locale,
       });
     const rendered = BubbleEngine.renderBubbleTemplate(tpl, vars);
     showBubble(rendered, { tone });
@@ -2303,38 +2334,42 @@
       lastStatusPillState = { visible: true, tone, text };
     };
 
+    petHitEl.setAttribute('aria-label', tr('client.aria.pet', null, 'Paw Pace 像素宠物'));
+    tickEl.setAttribute('aria-label', tr('client.aria.pawMarker', null, '配速进度猫爪标记'));
+    customPawImgEl.alt = tr('client.alt.pawMarker', null, '配速标记');
+
     if (statusPillMode === 'off') {
       hideStatusPill();
     } else if (activeCheckIn) {
-      applyStatusPill('checkin', '等待打卡…');
+      applyStatusPill('checkin', tr('client.pill.checkin', null, '等待打卡…'));
     } else if (strikeActive) {
-      applyStatusPill('strike', '现在是睡觉时间！');
+      applyStatusPill('strike', tr('client.pill.strike', null, '现在是睡觉时间！'));
     } else if (pace && pace.overtimeActive) {
-      applyStatusPill('overtime', '正在加班！');
+      applyStatusPill('overtime', tr('client.pill.overtime', null, '正在加班！'));
       isOvertimeBadge = true;
     } else if (isCriticalByThreshold) {
-      applyStatusPill('critical', '没、没有余量了 > <');
+      applyStatusPill('critical', tr('client.pill.critical', null, '没、没有余量了 > <'));
     } else if (statusPillMode === 'compact') {
       hideStatusPill();
     } else if (pace && pace.isCalibrating) {
-      applyStatusPill('warn', '配速分析中…');
+      applyStatusPill('warn', tr('client.pill.warn', null, '配速分析中…'));
     } else if (activeStatus && activeStatus.activated && Math.abs(activeDiffPct) <= onPaceTolerancePct) {
-      applyStatusPill('on_pace', '节奏正好！');
+      applyStatusPill('on_pace', tr('client.pill.on_pace', null, '节奏正好！'));
     } else if (activeStatus && activeStatus.activated && activeDiffPct < -onPaceTolerancePct) {
-      applyStatusPill('overspend', '消耗有些快…');
+      applyStatusPill('overspend', tr('client.pill.overspend', null, '消耗有些快…'));
     } else if (activeStatus && activeStatus.activated && activeDiffPct > onPaceTolerancePct) {
-      applyStatusPill('surplus', '还有余裕呢！');
+      applyStatusPill('surplus', tr('client.pill.surplus', null, '还有余裕呢！'));
     } else if (isNoResetTime) {
-      applyStatusPill('unlimited', '无、无限额度？');
+      applyStatusPill('unlimited', tr('client.pill.unlimited', null, '无、无限额度？'));
     } else if (
       isFiveHourStandby &&
       activePoolId &&
       welcomePendingByPool[activePoolId] &&
       !continueAfterCheckInByPool[activePoolId]
     ) {
-      applyStatusPill('welcome', '你回来啦~');
+      applyStatusPill('welcome', tr('client.pill.welcome', null, '你回来啦~'));
     } else if (isFiveHourStandby) {
-      applyStatusPill('continue', '那么继续吧！');
+      applyStatusPill('continue', tr('client.pill.continue', null, '那么继续吧！'));
     } else {
       hideStatusPill();
     }
@@ -2391,7 +2426,7 @@
       updState.latestVersion !== lastUpdateNoticeVersion
     ) {
       lastUpdateNoticeVersion = updState.latestVersion;
-      showBubble('有新的更新了喵！', {
+      showBubble(tr('client.bubble.updateAvailable', null, '有新的更新了喵！'), {
         tone: 'normal',
       });
     }
@@ -2402,7 +2437,7 @@
       updState.silentCompletedVersion !== lastSilentUpdateDoneVersion
     ) {
       lastSilentUpdateDoneVersion = updState.silentCompletedVersion;
-      showBubble('更新在后台悄悄完成了喵！', {
+      showBubble(tr('client.bubble.updateSilentDone', null, '更新在后台悄悄完成了喵！'), {
         tone: 'normal',
       });
     }
@@ -2410,10 +2445,14 @@
     const bareNotice = state && state.bareLaunchNotice;
     if (bareNotice && bareNotice.shouldPrompt && !bareLaunchNoticed) {
       bareLaunchNoticed = true;
-      showBubble(bareNotice.message || '检测到 Antigravity 裸启动，可在设置中修复快捷方式后重启恢复。', {
-        tone: 'checkin',
-        autoCloseSec: 10,
-      });
+      showBubble(
+        bareNotice.message ||
+          tr('client.bubble.bareLaunchFallback', null, '检测到 Antigravity 裸启动，可在设置中修复快捷方式后重启恢复。'),
+        {
+          tone: 'checkin',
+          autoCloseSec: 10,
+        }
+      );
     }
 
     // 采集异常气泡提示
@@ -2710,8 +2749,15 @@
           renderBubbleByCategory('overtimeUnlocked', { pool, pace, activeBar: selectedBar, tone: 'overtime' });
         } else {
           triggerShake();
-          const lines = (cfg.bubble && cfg.bubble.lines && cfg.bubble.lines.strikeClicks) || ['诶？', '不睡了吗？', '要工作吗？'];
-          const line = lines[Math.min(lines.length - 1, Math.max(0, res.promptIndex))] || '诶？';
+          const localizedLines =
+            I18n && typeof I18n.getBubbleLines === 'function'
+              ? I18n.getBubbleLines(getLocale(), cfg.bubble && cfg.bubble.lines)
+              : null;
+          const lines =
+            (cfg.bubble && cfg.bubble.lines && Array.isArray(cfg.bubble.lines.strikeClicks) && cfg.bubble.lines.strikeClicks.length > 0
+              ? cfg.bubble.lines.strikeClicks
+              : localizedLines && localizedLines.strikeClicks) || ['诶？', '不睡了吗？', '要工作吗？'];
+          const line = lines[Math.min(lines.length - 1, Math.max(0, res.promptIndex))] || lines[0] || '诶？';
           showBubble(line, { tone: 'strike' });
         }
         updateView(nowMs);
@@ -2895,7 +2941,8 @@
     const cd = state && state.cooldown;
     if (cd && cd.inCooldown && cd.remainingMs > 0) {
       triggerShake();
-      showBubble(`刷新冷却中，${Math.ceil(cd.remainingMs / 1000)}s 后再试喔~`, {
+      const sec = Math.ceil(cd.remainingMs / 1000);
+      showBubble(tr('client.bubble.refreshCooldown', { sec }, `刷新冷却中，${sec}s 后再试喔~`), {
         tone: 'normal',
         autoCloseSec: 3,
       });
@@ -2904,7 +2951,7 @@
 
     requestRefresh(true);
     triggerShake();
-    showBubble('正在刷新额度~', { tone: 'normal', autoCloseSec: 2.5 });
+    showBubble(tr('client.bubble.refreshing', null, '正在刷新额度~'), { tone: 'normal', autoCloseSec: 2.5 });
   }
 
   // 展开态最小外接长方形保持区域判定（包含桌宠、进度条与标题）

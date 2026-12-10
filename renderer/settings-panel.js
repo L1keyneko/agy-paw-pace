@@ -35,6 +35,7 @@
     {
       value: 'follow_theme',
       label: '跟随主题',
+      labelKey: 'colorScheme.follow_theme',
       swatches: [
         'var(--pp-follow-track, #3B82F6)',
         'color-mix(in srgb, var(--pp-follow-track, #3B82F6) 74%, #FFFFFF)',
@@ -42,17 +43,22 @@
         'var(--pp-follow-track, #3B82F6)',
       ],
     },
-    { value: 'cat_eyes', label: '猫猫瞳色', swatches: ['#5E72E4', '#FF629F', '#FEDB3D', '#C7C2E9'] },
-    { value: 'neon_sunset', label: 'Neon Sunset', swatches: ['#FF0055', '#8800FF', '#FF5500', '#FFDD00'] },
-    { value: 'fire_and_ice', label: 'Fire&Ice', swatches: ['#F0F8FF', '#00BFFF', '#FF4500', '#00BFFF'] },
-    { value: 'aurora', label: 'Aurora', swatches: ['#2B32B2', '#1488CC', '#7CFFC4', '#0B1026'] },
-    { value: 'quiet_morning', label: 'Quiet Morning', swatches: ['#5A5A6E', '#A4A4BF', '#828296', '#EAEAEF'] },
+    { value: 'cat_eyes', label: '猫猫瞳色', labelKey: 'colorScheme.cat_eyes', swatches: ['#5E72E4', '#FF629F', '#FEDB3D', '#C7C2E9'] },
+    { value: 'neon_sunset', label: 'Neon Sunset', labelKey: 'colorScheme.neon_sunset', swatches: ['#FF0055', '#8800FF', '#FF5500', '#FFDD00'] },
+    { value: 'fire_and_ice', label: 'Fire&Ice', labelKey: 'colorScheme.fire_and_ice', swatches: ['#F0F8FF', '#00BFFF', '#FF4500', '#00BFFF'] },
+    { value: 'aurora', label: 'Aurora', labelKey: 'colorScheme.aurora', swatches: ['#2B32B2', '#1488CC', '#7CFFC4', '#0B1026'] },
+    { value: 'quiet_morning', label: 'Quiet Morning', labelKey: 'colorScheme.quiet_morning', swatches: ['#5A5A6E', '#A4A4BF', '#828296', '#EAEAEF'] },
   ]);
 
   const SPEED_OPTIONS = Object.freeze([
-    { value: '0.5', label: '快速' },
-    { value: '1', label: '正常' },
-    { value: '1.5', label: '慢速' },
+    { value: '0.5', label: '快速', labelKey: 'settings.speed.fast' },
+    { value: '1', label: '正常', labelKey: 'settings.speed.normal' },
+    { value: '1.5', label: '慢速', labelKey: 'settings.speed.slow' },
+  ]);
+
+  const DEFAULT_LOCALE_OPTIONS = Object.freeze([
+    { value: 'zh-CN', label: '简体中文' },
+    { value: 'en', label: 'English' },
   ]);
 
   const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 136 136" width="38" height="38" aria-hidden="true"><g shape-rendering="crispEdges"><path fill="#C7D3FF" d="M70 6h12v4h-12zM66 10h4v4h-4zM78 10h4v4h-4zM58 18h4v4h-4zM78 18h4v4h-4zM50 22h8v4h-8zM82 22h8v4h-8zM46 26h4v4h-4zM58 26h24v4h-24zM90 26h4v4h-4zM42 30h8v4h-8zM90 30h8v4h-8zM42 34h8v4h-8zM90 34h4v4h-4zM42 38h4v4h-4zM54 38h4v4h-4zM82 38h4v4h-4zM66 42h4v4h-4zM62 46h4v4h-4zM70 46h4v4h-4zM66 50h4v4h-4zM114 86h4v4h-4z"/><path fill="#95A0F8" d="M70 10h4v4h-4zM42 14h8v4h-8zM66 14h8v4h-8zM90 14h8v4h-8zM38 18h8v4h-8zM50 18h4v4h-4zM86 18h4v4h-4zM94 18h8v4h-8zM38 22h4v4h-4zM98 22h4v4h-4zM34 26h8v4h-8zM98 26h8v4h-8zM34 30h8v4h-8zM58 30h24v4h-24zM98 30h8v4h-8zM34 34h8v4h-8zM50 34h40v4h-40zM102 34h4v4h-4zM34 38h8v4h-8zM46 38h8v4h-8zM58 38h8v4h-8zM74 38h8v4h-8zM86 38h4v4h-4zM106 38h4v4h-4zM34 42h8v4h-8zM46 42h12v4h-12zM62 42h4v4h-4zM70 42h4v4h-4zM78 42h8v4h-8zM90 42h4v4h-4zM34 46h8v4h-8zM46 46h8v4h-8zM66 46h4v4h-4zM74 46h4v4h-4zM86 46h4v4h-4zM94 46h4v4h-4zM34 50h8v4h-8zM46 50h8v4h-8zM86 50h8v4h-8zM98 50h4v4h-4zM34 54h4v4h-4zM42 54h4v4h-4zM94 54h4v4h-4zM34 58h4v4h-4zM42 58h4v4h-4zM94 58h4v4h-4zM34 62h8v4h-8zM98 62h4v4h-4zM34 66h8v4h-8zM98 66h8v4h-8zM38 70h4v4h-4zM94 70h4v4h-4zM38 74h4v4h-4zM94 74h4v4h-4zM110 90h4v4h-4zM110 94h8v4h-8zM110 98h4v4h-4z"/><path fill="#F9BACB" d="M46 18h4v4h-4zM90 18h4v4h-4zM42 22h4v4h-4zM94 22h4v4h-4z"/><path fill="#EFF3FF" d="M62 18h16v4h-16zM58 22h24v4h-24zM50 26h8v4h-8zM82 26h8v4h-8zM50 30h8v4h-8zM82 30h8v4h-8zM66 38h8v4h-8z"/><path fill="#FACC15" d="M118 18h4v4h-4z"/><path fill="#7CEEFF" d="M18 22h4v4h-4zM14 26h4v4h-4zM22 26h4v4h-4zM18 30h4v4h-4zM98 34h4v4h-4zM94 38h4v4h-4zM98 46h4v4h-4z"/><path fill="#FFF7FB" d="M46 22h4v4h-4zM90 22h4v4h-4zM42 26h4v4h-4zM94 26h4v4h-4z"/><path fill="#FFFFFF" d="M18 26h4v4h-4zM98 38h4v4h-4zM54 54h4v4h-4zM82 54h4v4h-4z"/><path fill="#7379DF" d="M30 34h4v4h-4zM106 34h4v4h-4zM30 38h4v4h-4zM110 38h4v4h-4zM30 42h4v4h-4zM42 42h4v4h-4zM106 42h8v4h-8zM30 46h4v4h-4zM42 46h4v4h-4zM90 46h4v4h-4zM106 46h4v4h-4zM30 50h4v4h-4zM42 50h4v4h-4zM94 50h4v4h-4zM102 50h4v4h-4zM30 54h4v4h-4zM38 54h4v4h-4zM46 54h4v4h-4zM90 54h4v4h-4zM98 54h8v4h-8zM30 58h4v4h-4zM38 58h4v4h-4zM46 58h4v4h-4zM90 58h4v4h-4zM98 58h8v4h-8zM30 62h4v4h-4zM42 62h8v4h-8zM90 62h8v4h-8zM102 62h4v4h-4zM30 66h4v4h-4zM42 66h8v4h-8zM90 66h8v4h-8zM30 70h4v4h-4zM42 70h4v4h-4zM90 70h4v4h-4zM102 70h4v4h-4zM42 74h4v4h-4zM90 74h4v4h-4zM42 78h4v4h-4zM94 78h4v4h-4zM106 98h4v4h-4zM106 102h4v4h-4zM106 106h4v4h-4z"/><path fill="#F5C973" d="M94 34h4v4h-4zM90 38h4v4h-4zM94 42h4v4h-4zM102 42h4v4h-4z"/><path fill="#A78BFA" d="M102 38h4v4h-4zM98 42h4v4h-4z"/><path fill="#5C5294" d="M26 42h4v4h-4zM26 46h4v4h-4zM110 46h4v4h-4zM26 50h4v4h-4zM106 50h4v4h-4zM26 54h4v4h-4zM106 54h4v4h-4zM26 58h4v4h-4zM106 58h4v4h-4zM26 62h4v4h-4zM106 62h4v4h-4zM26 66h4v4h-4zM106 66h4v4h-4zM26 70h4v4h-4zM46 70h4v4h-4zM86 70h4v4h-4zM106 70h4v4h-4zM26 74h4v4h-4zM46 74h4v4h-4zM86 74h4v4h-4zM106 74h4v4h-4zM26 78h4v4h-4zM50 98h4v4h-4zM90 98h4v4h-4zM102 98h4v4h-4zM114 98h4v4h-4zM46 102h4v4h-4zM94 102h8v4h-8zM110 102h4v4h-4zM46 106h4v4h-4zM94 106h4v4h-4zM110 106h4v4h-4zM46 110h4v4h-4zM94 110h4v4h-4zM106 110h4v4h-4zM50 122h4v4h-4zM86 122h4v4h-4z"/><path fill="#F3C8BF" d="M58 42h4v4h-4zM74 42h4v4h-4zM86 42h4v4h-4zM54 46h4v4h-4zM82 46h4v4h-4zM66 70h4v4h-4zM46 90h4v4h-4zM90 90h4v4h-4zM46 94h4v4h-4zM90 94h4v4h-4zM54 114h4v4h-4zM82 114h4v4h-4z"/><path fill="#F99CB6" d="M58 46h4v4h-4zM78 46h4v4h-4zM54 66h4v4h-4zM82 66h4v4h-4z"/><path fill="#5455B0" d="M102 46h4v4h-4zM50 54h4v4h-4zM86 54h4v4h-4zM50 58h4v4h-4zM86 58h4v4h-4zM50 62h4v4h-4zM86 62h4v4h-4zM50 66h4v4h-4zM86 66h4v4h-4zM102 102h4v4h-4zM102 106h4v4h-4zM102 110h4v4h-4z"/><path fill="#322757" d="M54 50h12v4h-12zM74 50h12v4h-12zM50 126h4v4h-4zM86 126h4v4h-4z"/><path fill="#FFF0E8" d="M70 50h4v4h-4zM66 54h8v4h-8zM66 58h8v4h-8zM66 62h8v4h-8zM58 66h24v4h-24zM70 70h4v4h-4zM50 90h4v4h-4zM86 90h4v4h-4zM50 94h4v4h-4zM86 94h4v4h-4zM58 114h4v4h-4zM78 114h4v4h-4z"/><path fill="#7B25A8" d="M58 54h4v4h-4z"/><path fill="#DC4DF0" d="M62 54h4v4h-4zM58 58h8v4h-8zM62 62h4v4h-4z"/><path fill="#F5A613" d="M74 54h4v4h-4zM74 58h8v4h-8zM74 62h4v4h-4z"/><path fill="#B85D0E" d="M78 54h4v4h-4z"/><path fill="#F3F4FF" d="M54 58h4v4h-4zM82 58h4v4h-4zM54 62h4v4h-4zM82 62h4v4h-4zM54 74h4v4h-4zM82 74h4v4h-4zM50 78h8v4h-8zM82 78h8v4h-8zM50 82h8v4h-8zM82 82h8v4h-8zM58 86h4v4h-4zM78 86h4v4h-4zM58 118h4v4h-4zM78 118h4v4h-4z"/><path fill="#F7BEFC" d="M58 62h4v4h-4z"/><path fill="#FDE456" d="M78 62h4v4h-4z"/><path fill="#CA7EE6" d="M34 70h4v4h-4zM98 70h4v4h-4zM34 74h4v4h-4zM98 74h4v4h-4zM38 78h4v4h-4zM98 78h4v4h-4zM42 82h4v4h-4zM94 82h4v4h-4z"/><path fill="#3B3678" d="M50 70h4v4h-4zM62 70h4v4h-4zM74 70h4v4h-4zM50 74h4v4h-4zM58 74h4v4h-4zM78 74h4v4h-4zM66 78h8v4h-8zM66 82h4v4h-4zM46 86h4v4h-4zM90 86h4v4h-4zM58 90h8v4h-8zM74 90h8v4h-8zM66 94h4v4h-4zM66 98h4v4h-4zM82 98h4v4h-4zM62 102h4v4h-4zM78 102h4v4h-4zM54 106h4v4h-4zM66 106h4v4h-4zM78 106h4v4h-4zM54 110h4v4h-4zM66 110h4v4h-4zM78 110h4v4h-4zM54 122h4v4h-4zM82 122h4v4h-4z"/><path fill="#5851A8" d="M54 70h8v4h-8zM78 70h8v4h-8zM62 74h4v4h-4zM74 74h4v4h-4zM62 78h4v4h-4zM74 78h4v4h-4zM62 82h4v4h-4zM70 82h8v4h-8zM50 86h4v4h-4zM66 86h8v4h-8zM86 86h4v4h-4zM66 90h4v4h-4zM58 94h4v4h-4zM70 94h4v4h-4zM78 94h4v4h-4zM58 98h4v4h-4zM74 98h4v4h-4zM54 102h4v4h-4zM70 102h4v4h-4zM82 102h4v4h-4zM58 106h4v4h-4zM70 106h4v4h-4zM82 106h4v4h-4zM70 110h4v4h-4zM82 110h4v4h-4zM58 122h4v4h-4zM78 122h4v4h-4z"/><path fill="#F0AEF9" d="M30 74h4v4h-4zM102 74h4v4h-4zM30 78h8v4h-8zM102 78h8v4h-8zM34 82h8v4h-8zM98 82h8v4h-8zM38 86h4v4h-4zM98 86h4v4h-4zM114 90h4v4h-4z"/><path fill="#7E76D1" d="M66 74h8v4h-8zM70 90h4v4h-4zM62 94h4v4h-4zM74 94h4v4h-4zM62 98h4v4h-4zM78 98h4v4h-4zM58 102h4v4h-4zM74 102h4v4h-4zM86 102h4v4h-4zM74 106h4v4h-4zM86 106h4v4h-4z"/><path fill="#DBD8F5" d="M46 78h4v4h-4zM58 78h4v4h-4zM78 78h4v4h-4zM90 78h4v4h-4zM46 82h4v4h-4zM58 82h4v4h-4zM78 82h4v4h-4zM90 82h4v4h-4zM54 86h4v4h-4zM62 86h4v4h-4zM74 86h4v4h-4zM82 86h4v4h-4zM54 118h4v4h-4zM82 118h4v4h-4z"/><path fill="#8A83CC" d="M110 78h4v4h-4zM30 82h4v4h-4zM106 82h4v4h-4zM34 86h4v4h-4zM42 86h4v4h-4zM94 86h4v4h-4zM102 86h4v4h-4zM110 86h4v4h-4zM118 86h4v4h-4zM106 90h4v4h-4zM118 90h4v4h-4zM106 94h4v4h-4zM118 94h4v4h-4z"/><path fill="#2B265C" d="M54 90h4v4h-4zM82 90h4v4h-4zM54 94h4v4h-4zM82 94h4v4h-4zM54 98h4v4h-4zM70 98h4v4h-4zM86 98h4v4h-4zM50 102h4v4h-4zM66 102h4v4h-4zM90 102h4v4h-4zM50 106h4v4h-4zM62 106h4v4h-4zM90 106h4v4h-4zM98 106h4v4h-4zM50 110h4v4h-4zM62 110h4v4h-4zM86 110h4v4h-4zM98 110h4v4h-4zM54 126h8v4h-8zM78 126h8v4h-8z"/></g></svg>`;
@@ -1596,9 +1602,73 @@
     let deleteModalOpen = false;
     let latestState = null;
     let latestTheme = 'dark';
+    let latestLocale = 'zh-CN';
     const openDropdownClosers = new Set();
+    const i18nUpdaters = [];
 
     const refs = Object.create(null);
+
+    function getI18n() {
+      return G.__AGY_PAW_PACE_I18N__ || (G.__AGY_PAW_PACE_MODS__ && G.__AGY_PAW_PACE_MODS__.i18n) || null;
+    }
+
+    function resolveLocale(raw) {
+      const i18n = getI18n();
+      if (i18n && typeof i18n.normalizeLocale === 'function') {
+        return i18n.normalizeLocale(raw);
+      }
+      return typeof raw === 'string' && raw.trim() ? raw.trim() : 'zh-CN';
+    }
+
+    function tr(key, vars = null, fallback = undefined) {
+      const i18n = getI18n();
+      if (i18n && typeof i18n.t === 'function') {
+        return i18n.t(key, vars, latestLocale);
+      }
+      return fallback !== undefined ? fallback : key;
+    }
+
+    function getPeakDayLabelsForCurrentLocale() {
+      const i18n = getI18n();
+      if (i18n && typeof i18n.getPeakDayLabels === 'function') {
+        return i18n.getPeakDayLabels(latestLocale);
+      }
+      return latestLocale === 'zh-CN' ? ['天', '一', '二', '三', '四', '五', '六'] : ['7', '1', '2', '3', '4', '5', '6'];
+    }
+
+    function bindI18nText(el, key, fallback) {
+      const update = () => {
+        el.textContent = tr(key, null, fallback);
+      };
+      update();
+      i18nUpdaters.push(update);
+      return el;
+    }
+
+    function bindI18nAttr(el, attrName, key, fallback) {
+      const update = () => {
+        const val = tr(key, null, fallback);
+        if (attrName === 'placeholder' || attrName === 'title') {
+          el[attrName] = val;
+        } else {
+          el.setAttribute(attrName, val);
+        }
+      };
+      update();
+      i18nUpdaters.push(update);
+      return el;
+    }
+
+    function applyLocale() {
+      for (let i = 0; i < i18nUpdaters.length; i++) {
+        try {
+          i18nUpdaters[i]();
+        } catch {}
+      }
+      if (typeof refs.renderPeakSlots === 'function') {
+        refs.renderPeakSlots();
+      }
+    }
 
     function emit(type, payload) {
       if (typeof sendBridge === 'function') {
@@ -1625,9 +1695,10 @@
       return el;
     }
 
-    function makeGroup(title, { danger = false } = {}) {
+    function makeGroup(titleKey, { danger = false, fallback = '' } = {}) {
       const group = makeEl('div', 'pp-group');
-      const h3 = makeEl('h3', 'pp-group-title', title);
+      const h3 = makeEl('h3', 'pp-group-title', '');
+      bindI18nText(h3, titleKey, fallback || titleKey);
       if (danger) h3.setAttribute('data-danger', '1');
       const card = makeEl('div', 'pp-card');
       if (danger) card.setAttribute('data-danger', '1');
@@ -1636,11 +1707,17 @@
       return { group, card };
     }
 
-    function makeRow(title, desc) {
+    function makeRow(titleKey, descKey, { titleFallback = '', descFallback = '' } = {}) {
       const row = makeEl('div', 'pp-row');
       const info = makeEl('div', 'pp-info');
-      info.appendChild(makeEl('div', 'pp-label', title));
-      if (desc) info.appendChild(makeEl('div', 'pp-desc', desc));
+      const labelEl = makeEl('div', 'pp-label', '');
+      bindI18nText(labelEl, titleKey, titleFallback || titleKey);
+      info.appendChild(labelEl);
+      if (descKey) {
+        const descEl = makeEl('div', 'pp-desc', '');
+        bindI18nText(descEl, descKey, descFallback || descKey);
+        info.appendChild(descEl);
+      }
       const ctrl = makeEl('div', 'pp-ctrl');
       row.appendChild(info);
       row.appendChild(ctrl);
@@ -1671,6 +1748,9 @@
       for (let i = 0; i < options.length; i++) {
         const opt = options[i];
         const btn = makeEl('button', 'pp-seg-btn', opt.label);
+        if (opt.labelKey) {
+          bindI18nText(btn, opt.labelKey, opt.label);
+        }
         btn.type = 'button';
         btn.setAttribute('data-val', String(opt.value));
         btn.addEventListener('click', () => onSelect(opt.value));
@@ -1752,6 +1832,9 @@
       };
       openDropdownClosers.add(close);
 
+      const getOptionLabel = (item) =>
+        item.labelKey ? tr(item.labelKey, null, item.label) : item.label;
+
       const setValue = (val) => {
         currentVal = String(val);
         let matchedItem = null;
@@ -1762,7 +1845,7 @@
           if (sel) matchedItem = item;
         }
         if (matchedItem) {
-          labelSpan.textContent = matchedItem.label;
+          labelSpan.textContent = getOptionLabel(matchedItem);
           triggerSwatches.textContent = '';
           if (Array.isArray(matchedItem.swatches) && matchedItem.swatches.length > 0) {
             for (const color of matchedItem.swatches) {
@@ -1777,6 +1860,14 @@
         }
       };
 
+      const refreshLabels = () => {
+        for (const item of optBtns) {
+          const text = getOptionLabel(item);
+          if (item.textSpan) item.textSpan.textContent = text;
+        }
+        setValue(currentVal);
+      };
+
       for (const opt of options) {
         const valStr = String(opt.value);
         const btn = makeEl('button', 'pp-dd-opt');
@@ -1785,7 +1876,8 @@
         btn.setAttribute('data-val', valStr);
         btn.setAttribute('data-selected', '0');
         const main = makeEl('span', 'pp-dd-opt-main');
-        main.appendChild(makeEl('span', '', opt.label));
+        const textSpan = makeEl('span', '', opt.labelKey ? tr(opt.labelKey, null, opt.label) : opt.label);
+        main.appendChild(textSpan);
         const swatchGroup = makeSwatchGroup(opt.swatches);
         if (swatchGroup) main.appendChild(swatchGroup);
         btn.appendChild(main);
@@ -1799,8 +1891,17 @@
           onChange(valStr);
         });
         menu.appendChild(btn);
-        optBtns.push({ val: valStr, label: opt.label, swatches: opt.swatches || null, btn });
+        optBtns.push({
+          val: valStr,
+          label: opt.label,
+          labelKey: opt.labelKey || '',
+          swatches: opt.swatches || null,
+          btn,
+          textSpan,
+        });
       }
+
+      i18nUpdaters.push(refreshLabels);
 
       trigger.addEventListener('click', (e) => {
         e.stopPropagation?.();
@@ -1829,16 +1930,19 @@
       };
     }
 
-    function makeHoldButton({ label, extraClass = '', holdMs = HOLD_DURATION_MS, onTrigger }) {
+    function makeHoldButton({ label, labelKey = '', extraClass = '', holdMs = HOLD_DURATION_MS, onTrigger }) {
       const btn = makeEl('button', `pp-btn pp-hold-btn ${extraClass}`.trim());
       btn.type = 'button';
-      btn.title = '长按确认触发';
+      bindI18nAttr(btn, 'title', 'settings.holdBtn.title', '长按确认触发');
       btn.style.setProperty('--pp-hold-ms', `${holdMs}ms`);
       btn.setAttribute('data-holding', '0');
       btn.setAttribute('data-activated', '0');
 
       const fill = makeEl('span', 'pp-hold-fill');
       const textSpan = makeEl('span', 'pp-hold-label', label);
+      if (labelKey) {
+        bindI18nText(textSpan, labelKey, label);
+      }
       btn.appendChild(fill);
       btn.appendChild(textSpan);
 
@@ -1961,17 +2065,19 @@
 
       const heroMeta = makeEl('div', 'pp-hero-meta');
       const titleRow = makeEl('div', 'pp-hero-title-row');
-      titleRow.appendChild(makeEl('h2', 'pp-hero-title', 'Paw Pace · 猫猫配速'));
+      const heroTitleEl = makeEl('h2', 'pp-hero-title', '');
+      bindI18nText(heroTitleEl, 'settings.hero.title', 'Paw Pace · 猫猫配速');
+      titleRow.appendChild(heroTitleEl);
       refs.verBadge = makeEl('span', 'pp-ver-badge', 'v0.1.0');
       titleRow.appendChild(refs.verBadge);
       heroMeta.appendChild(titleRow);
-      heroMeta.appendChild(
-        makeEl(
-          'p',
-          'pp-hero-desc',
-          '面向 Google Antigravity 2.0 的零侵入式 额度配速进度条 插件，和极其猫一起轻松把握工作节奏~'
-        )
+      const heroDescEl = makeEl('p', 'pp-hero-desc', '');
+      bindI18nText(
+        heroDescEl,
+        'settings.hero.desc',
+        '面向 Google Antigravity 2.0 的零侵入式 额度配速进度条 插件，和极其猫一起轻松把握工作节奏~'
       );
+      heroMeta.appendChild(heroDescEl);
       heroLeft.appendChild(logoBox);
       heroLeft.appendChild(heroMeta);
 
@@ -1982,10 +2088,46 @@
 
       // 1. 外观
       {
-        const { group, card } = makeGroup('外观');
+        const { group, card } = makeGroup('settings.group.appearance', { fallback: '外观' });
 
         {
-          const r = makeRow('配色方案', '更改跑道的主题颜色配置。');
+          const r = makeRow('settings.language.label', 'settings.language.desc', {
+            titleFallback: '语言',
+            descFallback: '切换插件界面与猫猫气泡的显示语言。',
+          });
+          r.row.setAttribute('data-setting', 'locale-row');
+          const i18nMod = getI18n();
+          const localeOptions =
+            i18nMod && Array.isArray(i18nMod.LOCALE_OPTIONS) && i18nMod.LOCALE_OPTIONS.length > 0
+              ? i18nMod.LOCALE_OPTIONS
+              : DEFAULT_LOCALE_OPTIONS;
+          refs.localeDd = makeDropdown(localeOptions, (v) => {
+            const nextLoc = resolveLocale(v);
+            if (nextLoc !== latestLocale) {
+              latestLocale = nextLoc;
+              if (latestState && latestState.config) {
+                latestState = {
+                  ...latestState,
+                  config: { ...latestState.config, locale: nextLoc },
+                };
+              }
+              applyLocale();
+              if (latestState) {
+                sync(latestState, { theme: latestTheme });
+              }
+            }
+            sendPatch({ locale: nextLoc });
+          });
+          refs.localeDd.wrap.setAttribute('data-setting', 'locale');
+          r.ctrl.appendChild(refs.localeDd.wrap);
+          card.appendChild(r.row);
+        }
+
+        {
+          const r = makeRow('settings.colorScheme.label', 'settings.colorScheme.desc', {
+            titleFallback: '配色方案',
+            descFallback: '更改跑道的主题颜色配置。',
+          });
           refs.colorSchemeDd = makeDropdown(COLOR_SCHEME_OPTIONS, (v) =>
             sendPatch({ theme: { colorScheme: v } })
           );
@@ -1994,12 +2136,15 @@
         }
 
         {
-          const r = makeRow('状态显示', '在详情展开时显示当前的状态标签，简洁会显示部分关键状态标签。');
+          const r = makeRow('settings.statusPill.label', 'settings.statusPill.desc', {
+            titleFallback: '状态显示',
+            descFallback: '在详情展开时显示当前的状态标签，简洁会显示部分关键状态标签。',
+          });
           refs.statusPillModeSeg = makeSeg(
             [
-              { value: 'off', label: '关闭' },
-              { value: 'compact', label: '简洁' },
-              { value: 'full', label: '完整' },
+              { value: 'off', label: '关闭', labelKey: 'settings.statusPill.off' },
+              { value: 'compact', label: '简洁', labelKey: 'settings.statusPill.compact' },
+              { value: 'full', label: '完整', labelKey: 'settings.statusPill.full' },
             ],
             (v) => sendPatch({ statusPillMode: v })
           );
@@ -2008,7 +2153,10 @@
         }
 
         {
-          const r = makeRow('跑道不透明度', '调整跑道的透明度。');
+          const r = makeRow('settings.compactOpacity.label', 'settings.compactOpacity.desc', {
+            titleFallback: '跑道不透明度',
+            descFallback: '调整跑道的透明度。',
+          });
           const wrap = makeEl('div', 'pp-slider-wrap');
           const range = makeEl('input', 'pp-range');
           range.type = 'range';
@@ -2035,11 +2183,14 @@
         }
 
         {
-          const r = makeRow('跑道方向', '决定猫猫从右往左跑，还是从左往右跑。');
+          const r = makeRow('settings.barDirection.label', 'settings.barDirection.desc', {
+            titleFallback: '跑道方向',
+            descFallback: '决定猫猫从右往左跑，还是从左往右跑。',
+          });
           refs.dirSeg = makeSeg(
             [
-              { value: 'standard', label: '标准余量' },
-              { value: 'right_aligned', label: '反向余量' },
+              { value: 'standard', label: '标准余量', labelKey: 'settings.barDirection.standard' },
+              { value: 'right_aligned', label: '反向余量', labelKey: 'settings.barDirection.rightAligned' },
             ],
             (v) => sendPatch({ barDirection: v })
           );
@@ -2048,7 +2199,10 @@
         }
 
         {
-          const r = makeRow('限额告警阈值', '实际可用余量低于告警阈值时触发跑道红条和台词。');
+          const r = makeRow('settings.lowQuota.label', 'settings.lowQuota.desc', {
+            titleFallback: '限额告警阈值',
+            descFallback: '实际可用余量低于告警阈值时触发跑道红条和台词。',
+          });
           const wrap = makeEl('div', 'pp-slider-wrap');
           const range = makeEl('input', 'pp-range');
           range.type = 'range';
@@ -2074,7 +2228,10 @@
         }
 
         {
-          const r = makeRow('省电模式', '开启省电模式后，在窗口失焦或隐藏时冻结宠物与进度条动效。');
+          const r = makeRow('settings.powerSave.label', 'settings.powerSave.desc', {
+            titleFallback: '省电模式',
+            descFallback: '开启省电模式后，在窗口失焦或隐藏时冻结宠物与进度条动效。',
+          });
           refs.powerSaveToggle = makeToggle((val) => sendPatch({ powerSaveMode: val }));
           r.ctrl.appendChild(refs.powerSaveToggle.el);
           card.appendChild(r.row);
@@ -2085,11 +2242,14 @@
 
       // 1.5 时间跑道
       {
-        const { group, card } = makeGroup('时间跑道');
+        const { group, card } = makeGroup('settings.group.timeBar', { fallback: '时间跑道' });
         refs.timeBarDependentRows = [];
 
         {
-          const r = makeRow('显示时间跑道', '在底部显示窗口剩余时间的进度条。');
+          const r = makeRow('settings.timeBarEnabled.label', 'settings.timeBarEnabled.desc', {
+            titleFallback: '显示时间跑道',
+            descFallback: '在底部显示窗口剩余时间的进度条。',
+          });
           refs.timeBarEnabledToggle = makeToggle((val) => {
             for (let i = 0; i < refs.timeBarDependentRows.length; i++) {
               refs.timeBarDependentRows[i].hidden = !val;
@@ -2103,7 +2263,10 @@
         }
 
         {
-          const r = makeRow('跑道联动', '时间跑道和额度跑道关联，同步切换 5h / 周显示。');
+          const r = makeRow('settings.timeBarSync.label', 'settings.timeBarSync.desc', {
+            titleFallback: '跑道联动',
+            descFallback: '时间跑道和额度跑道关联，同步切换 5h / 周显示。',
+          });
           refs.timeBarSyncToggle = makeToggle((val) => sendPatch({ timeBar: { syncWithQuotaBar: val } }));
           refs.timeBarSyncToggle.el.setAttribute('data-setting', 'time-bar-sync-quota');
           r.ctrl.appendChild(refs.timeBarSyncToggle.el);
@@ -2112,11 +2275,14 @@
         }
 
         {
-          const r = makeRow('时间跑道颜色', '单独调整时间跑道的配色，关闭后将跟随整体配色方案。');
+          const r = makeRow('settings.timeBarColor.label', 'settings.timeBarColor.desc', {
+            titleFallback: '时间跑道颜色',
+            descFallback: '单独调整时间跑道的配色，关闭后将跟随整体配色方案。',
+          });
           const swatchWrap = makeEl('label', 'pp-color-swatch');
           swatchWrap.setAttribute('data-setting', 'time-bar-color-swatch');
           swatchWrap.setAttribute('data-disabled', '1');
-          swatchWrap.title = '选择时间跑道颜色';
+          bindI18nAttr(swatchWrap, 'title', 'settings.timeBarColor.pickTitle', '选择时间跑道颜色');
           const colorInp = makeEl('input', 'pp-color-native');
           colorInp.type = 'color';
           colorInp.value = '#C7C2E9';
@@ -2145,7 +2311,10 @@
         }
 
         {
-          const r = makeRow('时间跑道不透明度', '单独设置时间跑道的透明度，0% 时跟随跑道透明度设置。');
+          const r = makeRow('settings.timeBarOpacity.label', 'settings.timeBarOpacity.desc', {
+            titleFallback: '时间跑道不透明度',
+            descFallback: '单独设置时间跑道的透明度，0% 时跟随跑道透明度设置。',
+          });
           const wrap = makeEl('div', 'pp-slider-wrap');
           const range = makeEl('input', 'pp-range');
           range.type = 'range';
@@ -2173,12 +2342,15 @@
         }
 
         {
-          const r = makeRow('动态颜色', '打开后将根据剩余刷新时间或状态显示不同的颜色。');
+          const r = makeRow('settings.timeBarDynamic.label', 'settings.timeBarDynamic.desc', {
+            titleFallback: '动态颜色',
+            descFallback: '打开后将根据剩余刷新时间或状态显示不同的颜色。',
+          });
           refs.timeBarDynamicSeg = makeSeg(
             [
-              { value: 'off', label: '关闭' },
-              { value: 'status', label: '状态动态' },
-              { value: 'time', label: '时间动态' },
+              { value: 'off', label: '关闭', labelKey: 'settings.timeBarDynamic.off' },
+              { value: 'status', label: '状态动态', labelKey: 'settings.timeBarDynamic.status' },
+              { value: 'time', label: '时间动态', labelKey: 'settings.timeBarDynamic.time' },
             ],
             (v) => sendPatch({ timeBar: { dynamicColorMode: v } })
           );
@@ -2189,7 +2361,10 @@
         }
 
         {
-          const r = makeRow('时间告警', '剩余刷新时间低于告警阈值时触发特殊跑道颜色提醒，0% 关闭告警。');
+          const r = makeRow('settings.timeBarAlert.label', 'settings.timeBarAlert.desc', {
+            titleFallback: '时间告警',
+            descFallback: '剩余刷新时间低于告警阈值时触发特殊跑道颜色提醒，0% 关闭告警。',
+          });
           const wrap = makeEl('div', 'pp-slider-wrap');
           const range = makeEl('input', 'pp-range');
           range.type = 'range';
@@ -2221,10 +2396,13 @@
 
       // 2. 交互
       {
-        const { group, card } = makeGroup('交互');
+        const { group, card } = makeGroup('settings.group.interaction', { fallback: '交互' });
 
         {
-          const r = makeRow('气泡自动关闭时长', '默认 5s，悬停气泡期间暂停倒计时（0 表示不自动关闭，再次点击关闭）。');
+          const r = makeRow('settings.bubbleAutoClose.label', 'settings.bubbleAutoClose.desc', {
+            titleFallback: '气泡自动关闭时长',
+            descFallback: '默认 5s，悬停气泡期间暂停倒计时（0 表示不自动关闭，再次点击关闭）。',
+          });
           const box = makeEl('div', 'pp-num-box');
           const inp = makeEl('input', '');
           inp.type = 'number';
@@ -2250,7 +2428,10 @@
         }
 
         {
-          const r = makeRow('展开详情悬停速度', '光标悬停时展开详情，在这里设置触发偏好。');
+          const r = makeRow('settings.hoverExpand.label', 'settings.hoverExpand.desc', {
+            titleFallback: '展开详情悬停速度',
+            descFallback: '光标悬停时展开详情，在这里设置触发偏好。',
+          });
           refs.hoverExpandDd = makeDropdown(SPEED_OPTIONS, (v) =>
             sendPatch({ hoverExpandSec: Number(v) })
           );
@@ -2259,10 +2440,10 @@
         }
 
         {
-          const r = makeRow(
-            '展开详情隐藏速度',
-            '详情展开后自动隐藏回简洁状态的速度，从光标移开后开始计时，在这里设置触发偏好。'
-          );
+          const r = makeRow('settings.autoHide.label', 'settings.autoHide.desc', {
+            titleFallback: '展开详情隐藏速度',
+            descFallback: '详情展开后自动隐藏回简洁状态的速度，从光标移开后开始计时，在这里设置触发偏好。',
+          });
           refs.autoHideDd = makeDropdown(SPEED_OPTIONS, (v) =>
             sendPatch({ autoHideSec: Number(v) })
           );
@@ -2271,7 +2452,10 @@
         }
 
         {
-          const r = makeRow('跑道提醒动效', '重置发生时跑道出现星光动效。');
+          const r = makeRow('settings.resetSparkles.label', 'settings.resetSparkles.desc', {
+            titleFallback: '跑道提醒动效',
+            descFallback: '重置发生时跑道出现星光动效。',
+          });
           refs.resetSparklesToggle = makeToggle((checked) =>
             sendPatch({ resetSparklesEnabled: checked })
           );
@@ -2284,10 +2468,13 @@
 
       // 3. 桌宠与配速标记
       {
-        const { group, card } = makeGroup('桌宠与配速标记');
+        const { group, card } = makeGroup('settings.group.petAndMarker', { fallback: '桌宠与配速标记' });
 
         {
-          const r = makeRow('桌宠尺寸', '默认 32px，移动滑块调整桌宠大小，滑至最左端关闭桌宠显示。');
+          const r = makeRow('settings.petSize.label', 'settings.petSize.desc', {
+            titleFallback: '桌宠尺寸',
+            descFallback: '默认 32px，移动滑块调整桌宠大小，滑至最左端关闭桌宠显示。',
+          });
           const wrap = makeEl('div', 'pp-slider-wrap');
           const range = makeEl('input', 'pp-range');
           range.type = 'range';
@@ -2301,7 +2488,7 @@
             const raw = Math.round(Number(range.value));
             const effective = raw <= 18 ? 0 : Math.max(20, raw);
             updateSliderVisual(range);
-            valEl.textContent = effective <= 0 ? '关闭' : `${effective}px`;
+            valEl.textContent = effective <= 0 ? tr('settings.common.off', null, '关闭') : `${effective}px`;
             if (refs.spritePathRow) refs.spritePathRow.hidden = effective <= 0;
             sendPatch({ pet: { sizePx: effective } });
           };
@@ -2320,13 +2507,17 @@
           const row = makeEl('div', 'pp-row-col');
           row.setAttribute('data-setting', 'pet-sprite-row');
           const info = makeEl('div', 'pp-info');
-          info.appendChild(makeEl('div', 'pp-label', '自定义桌宠形象'));
+          info.appendChild(bindI18nText(makeEl('div', 'pp-label', ''), 'settings.petSprite.label', '自定义桌宠形象'));
           info.appendChild(
-            makeEl('div', 'pp-desc', '填写自定义的精灵图本地路径或 URL 链接，留空返回默认设置。')
+            bindI18nText(
+              makeEl('div', 'pp-desc', ''),
+              'settings.petSprite.desc',
+              '填写自定义的精灵图本地路径或 URL 链接，留空返回默认设置。'
+            )
           );
           const inp = makeEl('input', 'pp-input pp-input-full');
           inp.type = 'text';
-          inp.placeholder = '留空使用内置像素猫娘（支持本地路径或 URL）';
+          bindI18nAttr(inp, 'placeholder', 'settings.petSprite.placeholder', '留空使用内置像素猫娘（支持本地路径或 URL）');
           const saveSprite = () => sendPatch({ pet: { spritePath: inp.value.trim() } });
           inp.addEventListener('blur', saveSprite);
           inp.addEventListener('change', saveSprite);
@@ -2344,7 +2535,10 @@
         }
 
         {
-          const r = makeRow('配速标记尺寸', '默认 12px，移动滑块调整配速标记大小，滑至最左端关闭配速标记显示。');
+          const r = makeRow('settings.markerSize.label', 'settings.markerSize.desc', {
+            titleFallback: '配速标记尺寸',
+            descFallback: '默认 12px，移动滑块调整配速标记大小，滑至最左端关闭配速标记显示。',
+          });
           const wrap = makeEl('div', 'pp-slider-wrap');
           const range = makeEl('input', 'pp-range');
           range.type = 'range';
@@ -2358,7 +2552,7 @@
             const raw = Math.round(Number(range.value));
             const effective = raw <= 4 ? 0 : Math.max(5, raw);
             updateSliderVisual(range);
-            valEl.textContent = effective <= 0 ? '关闭' : `${effective}px`;
+            valEl.textContent = effective <= 0 ? tr('settings.common.off', null, '关闭') : `${effective}px`;
             if (refs.paceMarkerImageRow) refs.paceMarkerImageRow.hidden = effective <= 0;
             sendPatch({ paceMarker: { sizePx: effective } });
           };
@@ -2377,13 +2571,17 @@
           const row = makeEl('div', 'pp-row-col');
           row.setAttribute('data-setting', 'pace-marker-image-row');
           const info = makeEl('div', 'pp-info');
-          info.appendChild(makeEl('div', 'pp-label', '自定义配速标记'));
+          info.appendChild(bindI18nText(makeEl('div', 'pp-label', ''), 'settings.markerImage.label', '自定义配速标记'));
           info.appendChild(
-            makeEl('div', 'pp-desc', '填写自定义的配速标记图片本地路径或 URL 链接，留空返回默认像素猫爪。')
+            bindI18nText(
+              makeEl('div', 'pp-desc', ''),
+              'settings.markerImage.desc',
+              '填写自定义的配速标记图片本地路径或 URL 链接，留空返回默认像素猫爪。'
+            )
           );
           const inp = makeEl('input', 'pp-input pp-input-full');
           inp.type = 'text';
-          inp.placeholder = '留空使用内置像素猫爪（支持本地路径或 URL）';
+          bindI18nAttr(inp, 'placeholder', 'settings.markerImage.placeholder', '留空使用内置像素猫爪（支持本地路径或 URL）');
           inp.setAttribute('data-setting', 'pace-marker-image');
           const saveMarkerImg = () => sendPatch({ paceMarker: { imagePath: inp.value.trim() } });
           inp.addEventListener('blur', saveMarkerImg);
@@ -2406,17 +2604,18 @@
 
       // 4. 配速算法
       {
-        const { group, card } = makeGroup('配速算法');
+        const { group, card } = makeGroup('settings.group.algorithm', { fallback: '配速算法' });
 
         {
-          const r = makeRow(
-            '5 小时跑道换算模式',
-            '5 小时限额与周限额的动态换算方法，使 5 小时跑道的配速标记以周限额余量（或最大余量）为准；选择独立模式后，无论剩余的 5 小时配额能否用尽周限额，都只以 5 小时限额总量来进行配速。'
-          );
+          const r = makeRow('settings.fiveHourMode.label', 'settings.fiveHourMode.desc', {
+            titleFallback: '5 小时跑道换算模式',
+            descFallback:
+              '5 小时限额与周限额的动态换算方法，使 5 小时跑道的配速标记以周限额余量（或最大余量）为准；选择独立模式后，无论剩余的 5 小时配额能否用尽周限额，都只以 5 小时限额总量来进行配速。',
+          });
           refs.fiveModeSeg = makeSeg(
             [
-              { value: 'smart', label: '智能换算' },
-              { value: 'independent', label: '独立模式' },
+              { value: 'smart', label: '智能换算', labelKey: 'settings.fiveHourMode.smart' },
+              { value: 'independent', label: '独立模式', labelKey: 'settings.fiveHourMode.independent' },
             ],
             (v) => sendPatch({ fiveHourMode: v })
           );
@@ -2427,11 +2626,11 @@
         {
           const row = makeEl('div', 'pp-row-col');
           const info = makeEl('div', 'pp-info');
-          info.appendChild(makeEl('div', 'pp-label', '动态配速算法'));
+          info.appendChild(bindI18nText(makeEl('div', 'pp-label', ''), 'settings.calibration.label', '动态配速算法'));
           info.appendChild(
-            makeEl(
-              'div',
-              'pp-desc',
+            bindI18nText(
+              makeEl('div', 'pp-desc', ''),
+              'settings.calibration.desc',
               '观测各配额池的 5 小时限额与周限额的换算比例，样本收集需要至少 0.5% 周限额，样本不足时将使用默认比例换算。'
             )
           );
@@ -2443,10 +2642,10 @@
             const c = makeEl('div', 'pp-cal-card');
             const head = makeEl('div', 'pp-cal-head');
             const nameEl = makeEl('span', 'pp-cal-name', poolTitle);
-            const subEl = makeEl('span', 'pp-cal-sub', '已收集样本 0, 0.00%');
+            const subEl = makeEl('span', 'pp-cal-sub', tr('settings.calibration.samples', { samples: 0, sumWk: '0.00' }, '已收集样本 0, 0.00%'));
             head.appendChild(nameEl);
             head.appendChild(subEl);
-            const pillEl = makeEl('div', 'pp-cal-pill', '样本收集中…你是不是没有在工作！');
+            const pillEl = makeEl('div', 'pp-cal-pill', tr('settings.calibration.collecting', null, '样本收集中…你是不是没有在工作！'));
             pillEl.setAttribute('data-empty', '1');
             c.appendChild(head);
             c.appendChild(pillEl);
@@ -2461,6 +2660,7 @@
           const actions = makeEl('div', 'pp-cal-actions');
           const resetHold = makeHoldButton({
             label: '重置',
+            labelKey: 'settings.calibration.reset',
             extraClass: 'pp-btn-danger-outline pp-cal-reset-btn',
             onTrigger: () => emit('reset_calibration', { poolId: '' }),
           });
@@ -2480,18 +2680,18 @@
 
       // 5. 睡眠
       {
-        const { group, card } = makeGroup('睡眠');
+        const { group, card } = makeGroup('settings.group.sleep', { fallback: '睡眠' });
         refs.sleepDependentRows = [];
 
         {
           const row = makeEl('div', 'pp-row-col');
           const top = makeEl('div', 'pp-row-top');
           const info = makeEl('div', 'pp-info');
-          info.appendChild(makeEl('div', 'pp-label', '每日睡眠时间'));
+          info.appendChild(bindI18nText(makeEl('div', 'pp-label', ''), 'settings.sleepTime.label', '每日睡眠时间'));
           info.appendChild(
-            makeEl(
-              'div',
-              'pp-desc',
+            bindI18nText(
+              makeEl('div', 'pp-desc', ''),
+              'settings.sleepTime.desc',
               '睡眠时间将不作为配速参考依据，可以设置跨零点时间，关闭后会一起关闭睡眠算法和加班模式。'
             )
           );
@@ -2526,15 +2726,16 @@
         }
 
         {
-          const r = makeRow(
-            '加班模式算法',
-            '加班开始后的扣除睡眠时间方法，用以计算配速：现在开加选项不会扣除加班前进入的睡眠时间；加一整晚选项则会将本轮睡眠时间全部扣除。'
-          );
+          const r = makeRow('settings.overtimeMode.label', 'settings.overtimeMode.desc', {
+            titleFallback: '加班模式算法',
+            descFallback:
+              '加班开始后的扣除睡眠时间方法，用以计算配速：现在开加选项不会扣除加班前进入的睡眠时间；加一整晚选项则会将本轮睡眠时间全部扣除。',
+          });
           r.row.setAttribute('data-setting', 'sleep-overtime-mode-row');
           refs.exemptSeg = makeSeg(
             [
-              { value: 'from_activation', label: '现在开加' },
-              { value: 'full_night', label: '加一整晚' },
+              { value: 'from_activation', label: '现在开加', labelKey: 'settings.overtimeMode.fromActivation' },
+              { value: 'full_night', label: '加一整晚', labelKey: 'settings.overtimeMode.fullNight' },
             ],
             (v) => sendPatch({ overtimeExemptMode: v })
           );
@@ -2544,10 +2745,14 @@
         }
 
         {
-          const r = makeRow('结束加班', '手动结束加班，然后开始睡觉！将会返还本轮剩余的睡眠时间。');
+          const r = makeRow('settings.endOvertime.label', 'settings.endOvertime.desc', {
+            titleFallback: '结束加班',
+            descFallback: '手动结束加班，然后开始睡觉！将会返还本轮剩余的睡眠时间。',
+          });
           r.row.setAttribute('data-setting', 'sleep-end-overtime-row');
           const endOtHold = makeHoldButton({
             label: '下班！',
+            labelKey: 'settings.endOvertime.btn',
             extraClass: 'pp-btn-danger-outline pp-overtime-btn',
             onTrigger: () => emit('end_overtime', { ts: Date.now() }),
           });
@@ -2563,8 +2768,7 @@
 
       // 5.5 绝好调时间
       {
-        const PEAK_DAY_LABELS = ['天', '一', '二', '三', '四', '五', '六'];
-        const { group, card } = makeGroup('绝好调时间');
+        const { group, card } = makeGroup('settings.group.peakHours', { fallback: '绝好调时间' });
         group.setAttribute('data-setting-group', 'peak-hours');
         refs.peakDependentRows = [];
         refs.peakSlotsState = [];
@@ -2586,7 +2790,7 @@
         const addBtn = makeEl('button', 'pp-peak-add-btn', '+');
         addBtn.type = 'button';
         addBtn.setAttribute('data-setting', 'peak-add-slot');
-        addBtn.setAttribute('aria-label', '添加绝好调时间');
+        bindI18nAttr(addBtn, 'aria-label', 'settings.peakHours.addAria', '添加绝好调时间');
         refs.peakAddSlotBtn = addBtn;
 
         const commitPeakSlots = (nextSlots, { rerender = true } = {}) => {
@@ -2602,6 +2806,7 @@
             slotsWrap.removeChild(slotsWrap.firstChild);
           }
           refs.peakTimeInputs = [];
+          const peakDayLabels = getPeakDayLabelsForCurrentLocale();
           const slots = refs.peakSlotsState;
           for (let idx = 0; idx < slots.length; idx++) {
             const slot = slots[idx];
@@ -2611,8 +2816,8 @@
 
             const daysWrap = makeEl('div', 'pp-peak-days');
             const activeSet = new Set(Array.isArray(slot.days) ? slot.days : []);
-            for (let d = 0; d < PEAK_DAY_LABELS.length; d++) {
-              const dayBtn = makeEl('button', 'pp-peak-day-btn', PEAK_DAY_LABELS[d]);
+            for (let d = 0; d < peakDayLabels.length; d++) {
+              const dayBtn = makeEl('button', 'pp-peak-day-btn', peakDayLabels[d]);
               dayBtn.type = 'button';
               dayBtn.setAttribute('data-setting', 'peak-slot-day');
               dayBtn.setAttribute('data-day', String(d));
@@ -2662,7 +2867,7 @@
             const delBtn = makeEl('button', 'pp-peak-del-btn', '×');
             delBtn.type = 'button';
             delBtn.setAttribute('data-setting', 'peak-slot-remove');
-            delBtn.setAttribute('aria-label', '删除此绝好调时间段');
+            delBtn.setAttribute('aria-label', tr('settings.peakHours.deleteAria', null, '删除此绝好调时间段'));
             delBtn.addEventListener('click', () => {
               const next = clonePeakSlots(refs.peakSlotsState);
               next.splice(idx, 1);
@@ -2697,11 +2902,11 @@
           const row = makeEl('div', 'pp-row-col');
           const top = makeEl('div', 'pp-row-top');
           const info = makeEl('div', 'pp-info');
-          info.appendChild(makeEl('div', 'pp-label', '绝好调时间'));
+          info.appendChild(bindI18nText(makeEl('div', 'pp-label', ''), 'settings.peakHours.label', '绝好调时间'));
           info.appendChild(
-            makeEl(
-              'div',
-              'pp-desc',
+            bindI18nText(
+              makeEl('div', 'pp-desc', ''),
+              'settings.peakHours.desc',
               '设置每天的绝好调工作时间，配速算法将给这段时间分配可自定义的更多额度。'
             )
           );
@@ -2722,7 +2927,10 @@
         }
 
         {
-          const r = makeRow('额度分配', '给绝好调时间分配的额度总量。');
+          const r = makeRow('settings.peakHours.quotaShare.label', 'settings.peakHours.quotaShare.desc', {
+            titleFallback: '额度分配',
+            descFallback: '给绝好调时间分配的额度总量。',
+          });
           r.row.setAttribute('data-setting', 'peak-quota-share-row');
           const wrap = makeEl('div', 'pp-slider-wrap');
           const range = makeEl('input', 'pp-range');
@@ -2756,10 +2964,13 @@
 
       // 6. 版本更新
       {
-        const { group, card } = makeGroup('版本更新');
+        const { group, card } = makeGroup('settings.group.updater', { fallback: '版本更新' });
 
         {
-          const r = makeRow('自动更新', '在启动时进行更新静默检查，当前版本 <v0.1.0>。');
+          const r = makeRow('settings.autoUpdate.label', 'settings.autoUpdate.desc', {
+            titleFallback: '自动更新',
+            descFallback: '在启动时进行更新静默检查，当前版本 <v0.1.0>。',
+          });
           refs.autoUpdateDescEl = r.info.querySelector('.pp-desc') || r.info.lastChild;
           refs.autoCheckToggle = makeToggle((val) => {
             if (refs.repoRow) refs.repoRow.hidden = !val;
@@ -2770,11 +2981,14 @@
         }
 
         {
-          const r = makeRow('GitHub 仓库配置', '更新源设置，自动更新时会拉取 Release 发布包。');
+          const r = makeRow('settings.repo.label', 'settings.repo.desc', {
+            titleFallback: 'GitHub 仓库配置',
+            descFallback: '更新源设置，自动更新时会拉取 Release 发布包。',
+          });
           r.row.setAttribute('data-setting', 'updater-repo-row');
           const repoInp = makeEl('input', 'pp-input pp-input-repo');
           repoInp.type = 'text';
-          repoInp.placeholder = '例如：L1keyneko/agy-paw-pace';
+          bindI18nAttr(repoInp, 'placeholder', 'settings.repo.placeholder', '例如：L1keyneko/agy-paw-pace');
           const saveRepo = () => sendPatch({ updater: { repo: repoInp.value.trim() } });
           repoInp.addEventListener('blur', saveRepo);
           repoInp.addEventListener('change', saveRepo);
@@ -2791,17 +3005,18 @@
         }
 
         {
-          const r = makeRow(
-            '快捷方式 CDP 参数守护',
-            '维护桌面、开始菜单、任务栏中快捷方式的参数，含参启动才能正常使用自定义插件。'
-          );
+          const r = makeRow('settings.shortcut.label', 'settings.shortcut.desc', {
+            titleFallback: '快捷方式 CDP 参数守护',
+            descFallback: '维护桌面、开始菜单、任务栏中快捷方式的参数，含参启动才能正常使用自定义插件。',
+          });
           r.row.setAttribute('data-setting', 'updater-shortcut-row');
           const scHint = makeEl('div', 'pp-status-hint', '');
           scHint.hidden = true;
           r.info.appendChild(scHint);
           refs.shortcutHintEl = scHint;
 
-          const fixBtn = makeEl('button', 'pp-btn', '修复快捷方式');
+          const fixBtn = makeEl('button', 'pp-btn', '');
+          bindI18nText(fixBtn, 'settings.shortcut.btn', '修复快捷方式');
           fixBtn.type = 'button';
           fixBtn.addEventListener('click', () => emit('guard_shortcuts', { dryRun: false }));
           r.ctrl.appendChild(fixBtn);
@@ -2813,12 +3028,13 @@
 
       // 7. 危险区域
       {
-        const { group, card } = makeGroup('危险区域', { danger: true });
-        const r = makeRow(
-          '删除插件',
-          '删除本插件和用户设置……有问题的话请在 issue 中填写下反馈喵！谢谢使用喵！'
-        );
-        const delBtn = makeEl('button', 'pp-btn pp-btn-danger-solid', '删除插件');
+        const { group, card } = makeGroup('settings.group.danger', { danger: true, fallback: '危险区域' });
+        const r = makeRow('settings.delete.label', 'settings.delete.desc', {
+          titleFallback: '删除插件',
+          descFallback: '删除本插件和用户设置……有问题的话请在 issue 中填写下反馈喵！谢谢使用喵！',
+        });
+        const delBtn = makeEl('button', 'pp-btn pp-btn-danger-solid', '');
+        bindI18nText(delBtn, 'settings.delete.btn', '删除插件');
         delBtn.type = 'button';
         delBtn.addEventListener('click', () => setDeleteModalOpen(true));
         r.ctrl.appendChild(delBtn);
@@ -2835,19 +3051,21 @@
       const modal = makeEl('div', 'pp-modal');
       modal.setAttribute('role', 'alertdialog');
       modal.setAttribute('aria-modal', 'true');
-      modal.appendChild(makeEl('h3', 'pp-modal-title', '删除插件'));
+      modal.appendChild(bindI18nText(makeEl('h3', 'pp-modal-title', ''), 'settings.delete.modalTitle', '删除插件'));
       modal.appendChild(
-        makeEl(
-          'p',
-          'pp-modal-body',
+        bindI18nText(
+          makeEl('p', 'pp-modal-body', ''),
+          'settings.delete.modalBody',
           '确定要删除插件 Paw Pace 吗？这将同时删除此插件的目录和自定义内容。'
         )
       );
       const modalActions = makeEl('div', 'pp-modal-actions');
-      const cancelBtn = makeEl('button', 'pp-btn', '取消');
+      const cancelBtn = makeEl('button', 'pp-btn', '');
+      bindI18nText(cancelBtn, 'settings.delete.cancel', '取消');
       cancelBtn.type = 'button';
       cancelBtn.addEventListener('click', () => setDeleteModalOpen(false));
-      const confirmBtn = makeEl('button', 'pp-btn pp-btn-danger-solid', '删除插件');
+      const confirmBtn = makeEl('button', 'pp-btn pp-btn-danger-solid', '');
+      bindI18nText(confirmBtn, 'settings.delete.confirm', '删除插件');
       confirmBtn.type = 'button';
       confirmBtn.addEventListener('click', () => {
         setDeleteModalOpen(false);
@@ -3094,12 +3312,24 @@
       const p = poolData || {};
       const samples = Number(p.sampleCount || 0);
       const sumWk = Number(p.sumDeltaWeekPct || 0).toFixed(2);
-      cardRef.subEl.textContent = `已收集样本 ${samples}, ${sumWk}%`;
+      cardRef.subEl.textContent = tr(
+        'settings.calibration.samples',
+        { samples, sumWk },
+        `已收集样本 ${samples}, ${sumWk}%`
+      );
       if (p.status === 'calibrated' && Number.isFinite(p.k) && p.k > 0) {
-        cardRef.pillEl.textContent = `1% 周限额 = ${p.k.toFixed(2)}% 5 小时限额`;
+        cardRef.pillEl.textContent = tr(
+          'settings.calibration.ratio',
+          { k: p.k.toFixed(2) },
+          `1% 周限额 = ${p.k.toFixed(2)}% 5 小时限额`
+        );
         cardRef.pillEl.setAttribute('data-empty', '0');
       } else {
-        cardRef.pillEl.textContent = '样本收集中…你是不是没有在工作！';
+        cardRef.pillEl.textContent = tr(
+          'settings.calibration.collecting',
+          null,
+          '样本收集中…你是不是没有在工作！'
+        );
         cardRef.pillEl.setAttribute('data-empty', '1');
       }
     }
@@ -3127,6 +3357,13 @@
       pageEl.style.setProperty('--pp-follow-track', latestTheme === 'light' ? '#2563EB' : '#3B82F6');
 
       const cfg = (latestState && latestState.config) || {};
+      const nextLocale = resolveLocale(cfg.locale);
+      if (nextLocale !== latestLocale) {
+        latestLocale = nextLocale;
+        applyLocale();
+      }
+      if (refs.localeDd) refs.localeDd.setValue(latestLocale);
+
       const ver = (latestState && latestState.version) || '0.1.0';
       const displayVer = String(ver).startsWith('v') ? String(ver) : `v${ver}`;
       refs.verBadge.textContent = displayVer;
@@ -3243,7 +3480,7 @@
         refs.petSizeInp.value = String(petSize <= 0 ? 18 : petSize);
         updateSliderVisual(refs.petSizeInp);
       }
-      refs.petSizeVal.textContent = petSize <= 0 ? '关闭' : `${petSize}px`;
+      refs.petSizeVal.textContent = petSize <= 0 ? tr('settings.common.off', null, '关闭') : `${petSize}px`;
       if (refs.spritePathRow) refs.spritePathRow.hidden = petSize <= 0;
       if (!isNodeFocused(refs.spritePathInp)) refs.spritePathInp.value = String(pet.spritePath || '');
 
@@ -3258,7 +3495,7 @@
         refs.paceMarkerSizeInp.value = String(pmSize <= 0 ? 4 : pmSize);
         updateSliderVisual(refs.paceMarkerSizeInp);
       }
-      refs.paceMarkerSizeVal.textContent = pmSize <= 0 ? '关闭' : `${pmSize}px`;
+      refs.paceMarkerSizeVal.textContent = pmSize <= 0 ? tr('settings.common.off', null, '关闭') : `${pmSize}px`;
       if (refs.paceMarkerImageRow) refs.paceMarkerImageRow.hidden = pmSize <= 0;
       if (!isNodeFocused(refs.paceMarkerImageInp)) {
         refs.paceMarkerImageInp.value = String(pm.imagePath || '');
@@ -3324,7 +3561,11 @@
 
       const upd = cfg.updater || {};
       const autoUpdateEnabled = upd.autoCheckOnStartup !== false;
-      refs.autoUpdateDescEl.textContent = `在启动时进行更新静默检查，当前版本 ${displayVer}。`;
+      refs.autoUpdateDescEl.textContent = tr(
+        'settings.autoUpdate.desc',
+        { ver: displayVer },
+        `在启动时进行更新静默检查，当前版本 ${displayVer}。`
+      );
       refs.autoCheckToggle.setChecked(autoUpdateEnabled);
       if (refs.repoRow) refs.repoRow.hidden = !autoUpdateEnabled;
       if (!isNodeFocused(refs.repoInp)) refs.repoInp.value = String(upd.repo || '');
@@ -3334,7 +3575,11 @@
         const patchedCount = Array.isArray(sc.patched) ? sc.patched.length : 0;
         const okCount = Array.isArray(sc.alreadyOk) ? sc.alreadyOk.length : 0;
         refs.shortcutHintEl.hidden = false;
-        refs.shortcutHintEl.textContent = `已扫描 ${sc.scanned || 0} 个快捷方式，已含参数 ${okCount}，本次修补 ${patchedCount}`;
+        refs.shortcutHintEl.textContent = tr(
+          'settings.shortcut.hint',
+          { scanned: sc.scanned || 0, ok: okCount, patched: patchedCount },
+          `已扫描 ${sc.scanned || 0} 个快捷方式，已含参数 ${okCount}，本次修补 ${patchedCount}`
+        );
       }
 
       return true;

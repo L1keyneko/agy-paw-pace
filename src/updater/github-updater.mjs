@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { PLUGIN_VERSION } from '../shared/constants.mjs';
 import { redactSecretText } from '../shared/fs-safe.mjs';
+import { DEFAULT_LOCALE, t } from '../shared/i18n.mjs';
 
 export const CODE_FILES = Object.freeze(['plugin.json', 'package.json', 'README.md']);
 export const CODE_DIRS = Object.freeze(['assets', 'sidecars', 'src', 'renderer']);
@@ -309,6 +310,7 @@ export async function checkForUpdates({
   currentVersion = PLUGIN_VERSION,
   repo = '',
   mode = 'auto',
+  locale = DEFAULT_LOCALE,
   fetchImpl = globalThis.fetch,
   execFileImpl = execFile,
 } = {}) {
@@ -368,7 +370,7 @@ export async function checkForUpdates({
       mode: 'release',
       currentVersion,
       hasUpdate: false,
-      error: '尚未配置有效的 GitHub 仓库地址（owner/repo）',
+      error: t('updater.err.invalidRepo', null, locale),
       checkedAtMs: Date.now(),
     };
   }
@@ -388,7 +390,7 @@ export async function checkForUpdates({
         mode: 'release',
         currentVersion,
         hasUpdate: false,
-        error: `GitHub API 返回 HTTP ${res ? res.status : 'unknown'}`,
+        error: t('updater.err.httpStatus', { status: res ? res.status : 'unknown' }, locale),
         checkedAtMs: Date.now(),
       };
     }
@@ -441,6 +443,7 @@ export async function applyUpdate({
   currentVersion = PLUGIN_VERSION,
   repo = '',
   mode = 'auto',
+  locale = DEFAULT_LOCALE,
   checkResult = null,
   expectedSha256 = '',
   fetchImpl = globalThis.fetch,
@@ -461,7 +464,7 @@ export async function applyUpdate({
       return {
         ok: false,
         mode: 'git',
-        error: '工作区存在未提交改动，已阻止 git pull 以保护本地更改',
+        error: t('updater.err.dirtyWorktree', null, locale),
       };
     }
 
@@ -504,40 +507,40 @@ export async function applyUpdate({
   const latest =
     checkResult && checkResult.ok
       ? checkResult
-      : await checkForUpdates({ pluginRoot: resolvedRoot, currentVersion, repo, mode: 'release', fetchImpl });
+      : await checkForUpdates({ pluginRoot: resolvedRoot, currentVersion, repo, mode: 'release', locale, fetchImpl });
 
   if (!latest.ok) {
-    return { ok: false, mode: 'release', error: latest.error || '更新检查失败' };
+    return { ok: false, mode: 'release', error: latest.error || t('updater.err.checkFailed', null, locale) };
   }
   if (!latest.zipAsset || !latest.zipAsset.url) {
-    return { ok: false, mode: 'release', error: '最新 Release 未附带 .zip 发布包' };
+    return { ok: false, mode: 'release', error: t('updater.err.noZipAsset', null, locale) };
   }
   if (!isAllowedGitHubDownloadUrl(latest.zipAsset.url)) {
-    return { ok: false, mode: 'release', error: '发布包下载域名不在 GitHub HTTPS 白名单中' };
+    return { ok: false, mode: 'release', error: t('updater.err.untrustedDownloadHost', null, locale) };
   }
 
   let shaHex = String(expectedSha256 || '').trim().toLowerCase();
   if (!shaHex) {
     if (!latest.shaAsset || !latest.shaAsset.url || !isAllowedGitHubDownloadUrl(latest.shaAsset.url)) {
-      return { ok: false, mode: 'release', error: '缺少受信任的 SHA-256 校验文件，已拒绝安装' };
+      return { ok: false, mode: 'release', error: t('updater.err.missingShaFile', null, locale) };
     }
     const shaRes = await fetchImpl(latest.shaAsset.url, { signal: AbortSignal.timeout(8000) });
     if (!shaRes || !shaRes.ok) {
-      return { ok: false, mode: 'release', error: '无法下载 SHA-256 校验文件' };
+      return { ok: false, mode: 'release', error: t('updater.err.shaDownloadFailed', null, locale) };
     }
     shaHex = parseSha256Text(await shaRes.text(), latest.zipAsset.name);
   }
   if (!/^[a-f0-9]{64}$/.test(shaHex)) {
-    return { ok: false, mode: 'release', error: '未能解析有效的 64 位 SHA-256 校验值' };
+    return { ok: false, mode: 'release', error: t('updater.err.invalidShaValue', null, locale) };
   }
 
   const zipRes = await fetchImpl(latest.zipAsset.url, { signal: AbortSignal.timeout(20_000) });
   if (!zipRes || !zipRes.ok) {
-    return { ok: false, mode: 'release', error: '下载 Release 发布包失败' };
+    return { ok: false, mode: 'release', error: t('updater.err.zipDownloadFailed', null, locale) };
   }
   const zipBuf = Buffer.from(await zipRes.arrayBuffer());
   if (!verifySha256Buffer(zipBuf, shaHex)) {
-    return { ok: false, mode: 'release', error: '发布包 SHA-256 校验失败，文件可能已损坏或被篡改' };
+    return { ok: false, mode: 'release', error: t('updater.err.shaMismatch', null, locale) };
   }
 
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'paw-pace-upd-'));

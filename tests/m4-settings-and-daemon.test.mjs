@@ -222,8 +222,8 @@ test('settings-panel mounts alongside obsidian-prism, handles custom dropdowns, 
 
   // 自定义下拉框交互：点击触发器展开，再点击「快速」选项
   const ddTriggers = buttons.filter((b) => b.getAttribute('role') === 'combobox');
-  assert.equal(ddTriggers.length, 3);
-  ddTriggers[1].dispatchEvent({ type: 'click' });
+  assert.equal(ddTriggers.length, 4);
+  ddTriggers[2].dispatchEvent({ type: 'click' });
   const fastOpts = buttons.filter((b) => b.getAttribute('role') === 'option' && b.getAttribute('data-val') === '0.5');
   assert.ok(fastOpts.length >= 1);
   fastOpts[0].dispatchEvent({ type: 'click' });

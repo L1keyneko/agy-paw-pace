@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { readJsonSafeSync, redactSecretText, writeFileAtomicSync } from '../shared/fs-safe.mjs';
+import { DEFAULT_LOCALE, t } from '../shared/i18n.mjs';
 
 export const CDP_OPT_IN_SWITCH = '--remote-debugging-port=0';
 export const PATCHED_SHORTCUTS_FILENAME = 'patched-shortcuts.json';
@@ -462,7 +463,7 @@ export async function restorePatchedShortcuts({
 export function createBareLaunchGuard() {
   let promptedKey = '';
 
-  function evaluate({ discoveredPort, hostRunning = false, hostPid = 0 } = {}) {
+  function evaluate({ discoveredPort, hostRunning = false, hostPid = 0, locale = DEFAULT_LOCALE } = {}) {
     if (discoveredPort) {
       promptedKey = '';
       return { bareLaunch: false, shouldPrompt: false };
@@ -478,7 +479,7 @@ export function createBareLaunchGuard() {
     return {
       bareLaunch: true,
       shouldPrompt: true,
-      message: '检测到 Antigravity 未携带 --remote-debugging-port=0 启动，请先修复快捷方式并在合适时机重启窗口恢复悬浮条。',
+      message: t('shortcut.bareLaunchNotice', null, locale),
     };
   }
 

@@ -114,6 +114,26 @@ export function bundleEngineSource(pluginRoot = resolveDefaultPluginRoot()) {
 }
 
 /**
+ * 打包 src/shared/i18n.mjs 为自包含 IIFE，挂到 globalThis.__AGY_PAW_PACE_I18N__ 与 __AGY_PAW_PACE_MODS__.i18n。
+ */
+export function bundleI18nSource(pluginRoot = resolveDefaultPluginRoot()) {
+  const i18nPath = path.join(path.resolve(pluginRoot), 'src', 'shared', 'i18n.mjs');
+  const raw = fs.readFileSync(i18nPath, 'utf8');
+  const modVarByFile = { 'i18n.mjs': '__mod_i18n' };
+  const block = transformEngineModule(raw, 'i18n.mjs', modVarByFile);
+  return [
+    '(function (root) {',
+    "  'use strict';",
+    '  const G = root || (typeof globalThis !== "undefined" ? globalThis : window);',
+    block,
+    '  G.__AGY_PAW_PACE_I18N__ = __mod_i18n;',
+    '  const mods = (G.__AGY_PAW_PACE_MODS__ = G.__AGY_PAW_PACE_MODS__ || {});',
+    '  mods.i18n = __mod_i18n;',
+    '})(typeof window !== "undefined" ? window : globalThis);',
+  ].join('\n');
+}
+
+/**
  * 打包引擎与全部前端模块为单一可直接执行的注入脚本。
  */
 export function bundleRendererSource({
@@ -126,7 +146,7 @@ export function bundleRendererSource({
     : path.join(resolvedRoot, 'renderer');
 
   const files = [];
-  const chunks = [bundleEngineSource(resolvedRoot)];
+  const chunks = [bundleI18nSource(resolvedRoot), bundleEngineSource(resolvedRoot)];
 
   for (const fileName of RENDERER_MODULE_FILES) {
     const fullPath =

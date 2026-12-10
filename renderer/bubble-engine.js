@@ -4,6 +4,18 @@
   const G = root || (typeof globalThis !== 'undefined' ? globalThis : window);
   if (!G) return;
 
+  function getI18n() {
+    return G.__AGY_PAW_PACE_I18N__ || (G.__AGY_PAW_PACE_MODS__ && G.__AGY_PAW_PACE_MODS__.i18n) || null;
+  }
+
+  function tr(key, vars, locale, fallback) {
+    const i18n = getI18n();
+    if (i18n && typeof i18n.t === 'function') {
+      return i18n.t(key, vars || null, locale || i18n.DEFAULT_LOCALE || 'zh-CN');
+    }
+    return fallback;
+  }
+
   const FALLBACK_LINES = Object.freeze({
     idle: ['今天也有在好好工作！', '没、没有在发呆 > <'],
     calibrating: ['今天要做多少喵？', '唔…'],
@@ -62,12 +74,12 @@
     daemonError: ['采集异常，本喵什么都看不见呢…'],
   });
 
-  function formatCountdown(resetMs, nowMs) {
+  function formatCountdown(resetMs, nowMs, locale) {
     const target = Number(resetMs || 0);
     const now = Number.isFinite(nowMs) ? nowMs : Date.now();
-    if (!Number.isFinite(target) || target <= 0) return '未激活';
+    if (!Number.isFinite(target) || target <= 0) return tr('bubble.countdown.notActivated', null, locale, '未激活');
     const diffMs = target - now;
-    if (diffMs <= 0) return '已到期';
+    if (diffMs <= 0) return tr('bubble.countdown.expired', null, locale, '已到期');
     const totalMin = Math.floor(diffMs / 60_000);
     if (totalMin < 1) return '<1m';
     const days = Math.floor(totalMin / (24 * 60));
@@ -92,13 +104,16 @@
     return `${sign}${Math.abs(n).toFixed(1)}%`;
   }
 
-  function buildTemplateVars({ poolLabel, pace, activeBar = '5h', nowMs = Date.now() } = {}) {
+  function buildTemplateVars({ poolLabel, pace, activeBar = '5h', nowMs = Date.now(), locale } = {}) {
     const five = pace && pace.fiveHour ? pace.fiveHour : null;
     const wk = pace && pace.weekly ? pace.weekly : null;
     const active = activeBar === 'weekly' ? wk : five;
     const diffVal = active && active.status ? active.status.diffPct : 0;
     const resetMs = active ? active.resetMs : 0;
-    const kVal = pace && Number.isFinite(pace.kPool) && pace.kPool > 0 ? `${pace.kPool.toFixed(1)}x` : '校准中';
+    const kVal =
+      pace && Number.isFinite(pace.kPool) && pace.kPool > 0
+        ? `${pace.kPool.toFixed(1)}x`
+        : tr('bubble.vars.calibrating', null, locale, '校准中');
 
     return {
       pool: String(poolLabel || (pace && pace.poolId) || 'Gemini'),
@@ -107,7 +122,7 @@
       rem_wk: wk ? formatPct(wk.actualPct) : '--',
       v_wk: wk ? formatPct(wk.virtualPct) : '--',
       diff: formatSignedDiff(diffVal),
-      reset: formatCountdown(resetMs, nowMs),
+      reset: formatCountdown(resetMs, nowMs, locale),
       ratio: kVal,
     };
   }
@@ -126,11 +141,18 @@
   function createLinePicker() {
     const lastIdxByCat = Object.create(null);
 
-    function pick(category, linesMap) {
+    function pick(category, linesMap, locale) {
+      const i18n = getI18n();
+      const localizedMap =
+        i18n && typeof i18n.getBubbleLines === 'function'
+          ? i18n.getBubbleLines(locale || i18n.DEFAULT_LOCALE || 'zh-CN', linesMap)
+          : null;
       const source =
         linesMap && Array.isArray(linesMap[category]) && linesMap[category].length > 0
           ? linesMap[category]
-          : FALLBACK_LINES[category];
+          : localizedMap && Array.isArray(localizedMap[category]) && localizedMap[category].length > 0
+            ? localizedMap[category]
+            : FALLBACK_LINES[category];
       if (!Array.isArray(source) || source.length === 0) return '';
       if (source.length === 1) return String(source[0]);
 
