@@ -17,12 +17,11 @@ A zero-invasive **quota pacing progress bar** and pixel cat plugin for **Google 
 ## About the Project (Feel Free to Skip)
 
 <details>
-
 <summary>But I'll be happy if you have a look.</summary>
 
 > I paid for this subscription quota myself—letting it expire unused is completely unacceptable!
 
-Raised on the timeless virtue of "waste not, want not" and a lifelong advocate of clearing my plate—combined with bursts of coding passion that strike at completely random hours—I always believed pay-as-you-go API billing was the only sensible path.
+With "粒粒皆辛苦" as a traditional Chinese virtue (which means "waste not, want not"), and being a lifelong advocate of clearing my plate—combined with bursts of coding passion that strike at completely random hours—I always believed pay-as-you-go API billing was the only sensible path.
 
 Then Black Friday made an offer I simply couldn't refuse. You know me: I've *always* been a loyal believer in subscriptions. Pay-as-you-go? Never heard of it.
 
