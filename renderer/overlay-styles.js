@@ -1085,7 +1085,7 @@
   transform: translateY(6px) scale(0.94);
   transform-origin: calc(100% - 30px) 100%;
   width: max-content;
-  min-width: 120px;
+  min-width: 0px;
   max-width: 320px;
   padding: 6px 12px;
   background: transparent;
