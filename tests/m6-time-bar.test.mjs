@@ -408,9 +408,18 @@ test('bundled client renders bottom time bar with formatting, double-click switc
   assert.equal(stageEl.style['--pp-time-color'], '#12AB34');
   assert.equal(stageEl.style['--pp-time-opacity'], '0.4');
 
-  // Status dynamic mode: 5h remainingPct=30% while virtualPct ~61.7% -> overspend -> cat_eyes overspend #FEDB3D
+  // Status dynamic mode: 5h remainingPct=30% while weekly has no surplus -> overspend -> cat_eyes overspend #FEDB3D
   client.updateState({
     ...initialState,
+    quota: {
+      fetchedAtMs: nowMs,
+      poolsById: {
+        gemini: {
+          ...initialState.quota.poolsById.gemini,
+          weekly: { ...initialState.quota.poolsById.gemini.weekly, remainingPct: 25 },
+        },
+      },
+    },
     config: {
       ...initialState.config,
       timeBar: { ...initialState.config.timeBar, dynamicColorMode: 'status' },

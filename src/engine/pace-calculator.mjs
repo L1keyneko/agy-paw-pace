@@ -217,6 +217,7 @@ export function calculateFiveHourPace({
   fiveHourMode = 'smart',
   sleepOptions = {},
   anchor = null,
+  weekAnchor = null,
 } = {}) {
   const effectiveK =
     isCalibrated && Number.isFinite(kPool) && kPool > 0
@@ -315,14 +316,22 @@ export function calculateFiveHourPace({
       ? weighter.measure(tAnchor, weekResetMs)
       : awakeDuration(tAnchor, weekResetMs, sleepOptions);
     const windowWeight = weighter ? weighter.measure(tAnchor, t1) : effectiveAwakeMs;
+    const weekAtAnchor = calculateWeeklyVirtualPct({
+      weekResetMs,
+      nowMs: tAnchor,
+      sleepOptions,
+      weekAnchor,
+    });
+    const vWeek0 = weekAtAnchor.valid ? clampPct(weekAtAnchor.virtualPct) : rWeek0;
+    const weekSurplus0 = Math.max(0, rWeek0 - vWeek0);
+    const baseWeekPct = Math.min(rWeek0, vWeek0);
     if (!effectiveAnchor.fromOvertime) {
-      startPct = Math.min(100, rWeek0 * effectiveK);
+      const startCapPct = Math.min(100, rWeek0 * effectiveK);
+      startPct = clampPct(startCapPct - weekSurplus0 * effectiveK);
     }
     const paceBudget =
-      totalWeekWeight > 0 ? (rWeek0 / totalWeekWeight) * windowWeight * effectiveK : startPct;
-    budgetPct = effectiveAnchor.fromOvertime
-      ? Math.min(startPct, paceBudget)
-      : Math.min(100, rWeek0 * effectiveK, paceBudget);
+      totalWeekWeight > 0 ? (baseWeekPct / totalWeekWeight) * windowWeight * effectiveK : startPct;
+    budgetPct = Math.min(startPct, paceBudget);
   }
 
   const frozenAllSleep = effectiveAwakeMs <= 0;

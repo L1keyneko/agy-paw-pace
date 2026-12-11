@@ -142,33 +142,35 @@ test('smart converted vs fallback normal, calibrating, independent, and mid-wind
   const noSleep = { sleep: { enabled: false }, tzOffsetMinutes: TZ_UTC8 };
 
   // k=4, 最大可耗尽 W_max_burn = 100/4 + 4*(100/4) = 125%
-  // Case A: 周余量 50% < 125% -> 进入换算模式
-  const anchorStart = createFiveHourAnchor({
+  // Case A1: 周余量低于周虚拟余量（距周末 84h -> vWeek0 = 50%，rWeek0 = 40% 无富裕）-> 按周余量均匀换算
+  const resetWeekHalf = tStart + 84 * HOUR_MS; // 整周 168h 的一半 -> vWeek0 = 50%
+  const anchorNoSurplus = createFiveHourAnchor({
     fiveHourBucket: { remainingPct: 100, resetMs: reset5h, unactivated: false },
-    weeklyBucket: { remainingPct: 50, resetMs: resetWeek },
+    weeklyBucket: { remainingPct: 40, resetMs: resetWeekHalf },
     nowMs: tStart,
     kPool: 4,
     isCalibrated: true,
   });
-  // S0 = min(100, 50*4) = 100; U_budget = min(100, 200, (50/25)*5*4 = 40) = 40
-  // 过 2.5h (一半) -> 100 - 40*0.5 = 80%
+  // 无周空余：S0 = min(100, 40*4) = 100; U_budget = (40/84)*5*4 = 200/21
+  const expectedNoSurplusMid = 100 - ((40 / 84) * 5 * 4) * 0.5;
   const convertedMid = calculateFiveHourPace({
     fiveHourBucket: { remainingPct: 80, resetMs: reset5h, unactivated: false },
-    weeklyBucket: { remainingPct: 45, resetMs: resetWeek },
+    weeklyBucket: { remainingPct: 35, resetMs: resetWeekHalf },
     nowMs: tStart + 2.5 * HOUR_MS,
     kPool: 4,
     isCalibrated: true,
     fiveHourMode: 'smart',
     sleepOptions: noSleep,
-    anchor: anchorStart,
+    anchor: anchorNoSurplus,
   });
   assert.equal(convertedMid.mode, 'converted');
-  assert.ok(Math.abs(convertedMid.virtualPct - 80) < 1e-9);
+  assert.equal(convertedMid.startPct, 100);
+  assert.ok(Math.abs(convertedMid.virtualPct - expectedNoSurplusMid) < 1e-9);
 
-  // 中途重启无缓存锚点：按 rem5h=80, remWk=45, k=4 反推 rWeek0 = 45 + (100-80)/4 = 50 -> 必须与起点启动 0 差异
+  // 中途重启无缓存锚点：按 rem5h=80, remWk=35, k=4 反推 rWeek0 = 35 + (100-80)/4 = 40 -> 与起点启动 0 差异
   const restartedMid = calculateFiveHourPace({
     fiveHourBucket: { remainingPct: 80, resetMs: reset5h, unactivated: false },
-    weeklyBucket: { remainingPct: 45, resetMs: resetWeek },
+    weeklyBucket: { remainingPct: 35, resetMs: resetWeekHalf },
     nowMs: tStart + 2.5 * HOUR_MS,
     kPool: 4,
     isCalibrated: true,
@@ -177,6 +179,46 @@ test('smart converted vs fallback normal, calibrating, independent, and mid-wind
   });
   assert.equal(restartedMid.anchor.inferredStart, true);
   assert.ok(Math.abs(restartedMid.virtualPct - convertedMid.virtualPct) < 1e-9);
+
+  // Case A2: 周额度有空余（vWeek0 = 50%，rWeek0 = 60% -> 空余 ΔW = 10%，k=4 -> 折算 40% 到 5h 起点）
+  const surplusStart = calculateFiveHourPace({
+    fiveHourBucket: { remainingPct: 100, resetMs: reset5h, unactivated: false },
+    weeklyBucket: { remainingPct: 60, resetMs: resetWeekHalf },
+    nowMs: tStart,
+    kPool: 4,
+    isCalibrated: true,
+    fiveHourMode: 'smart',
+    sleepOptions: noSleep,
+  });
+  assert.equal(surplusStart.mode, 'converted');
+  assert.ok(Math.abs(surplusStart.startPct - 60) < 1e-9);
+  assert.ok(Math.abs(surplusStart.virtualPct - 60) < 1e-9);
+  // 过 2.5h 后，虚拟配速按正常周速率 (50/84)*5*4 继续前进一半 -> 60 - (50/84)*2.5*4
+  const expectedSurplusMid = 60 - (50 / 84) * 2.5 * 4;
+  const surplusMid = calculateFiveHourPace({
+    fiveHourBucket: { remainingPct: 80, resetMs: reset5h, unactivated: false },
+    weeklyBucket: { remainingPct: 55, resetMs: resetWeekHalf },
+    nowMs: tStart + 2.5 * HOUR_MS,
+    kPool: 4,
+    isCalibrated: true,
+    fiveHourMode: 'smart',
+    sleepOptions: noSleep,
+  });
+  assert.ok(Math.abs(surplusMid.virtualPct - expectedSurplusMid) < 1e-9);
+
+  // Case A3: 周空余超过整条 5h 跑道（距周末 25h -> vWeek0 ≈ 14.88%，rWeek0 = 50% -> ΔW*4 > 100%）-> 起点即为 0%
+  const hugeSurplus = calculateFiveHourPace({
+    fiveHourBucket: { remainingPct: 100, resetMs: reset5h, unactivated: false },
+    weeklyBucket: { remainingPct: 50, resetMs: resetWeek },
+    nowMs: tStart,
+    kPool: 4,
+    isCalibrated: true,
+    fiveHourMode: 'smart',
+    sleepOptions: noSleep,
+  });
+  assert.equal(hugeSurplus.mode, 'converted');
+  assert.equal(hugeSurplus.startPct, 0);
+  assert.equal(hugeSurplus.virtualPct, 0);
 
   // Case B: 周余量 90%，后续只有 1 个 5h 窗口（共 10h）-> W_max_burn = 25 + 25 = 50% <= 90% -> 回落 normal
   const fallbackNormal = calculateFiveHourPace({

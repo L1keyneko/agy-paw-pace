@@ -571,6 +571,7 @@ test('bundled client handles mount, hover/double-click, strike 4-click, check-in
   overPillState.config.lowQuotaThresholdPct = 10;
   overPillState.calibration = { pools: { gemini: { status: 'calibrated', k: 4, persistedK: 4, samples: [] } } };
   overPillState.quota.poolsById.gemini.fiveHour.remainingPct = 12;
+  overPillState.quota.poolsById.gemini.weekly.remainingPct = 20;
   api.updateState(overPillState);
   assert.equal(statusPillEl.hidden, false);
   assert.equal(statusPillEl.textContent, '消耗有些快…');
@@ -594,6 +595,7 @@ test('bundled client handles mount, hover/double-click, strike 4-click, check-in
 
   // 2) 余量态（实际余量 > 虚拟余量 + 3%）：还有余裕呢！
   const surplusPillState = structuredClone(overPillState);
+  surplusPillState.quota.poolsById.gemini.weekly.remainingPct = 80;
   surplusPillState.quota.poolsById.gemini.fiveHour.remainingPct = 95;
   api.updateState(surplusPillState);
   assert.equal(statusPillEl.hidden, false);

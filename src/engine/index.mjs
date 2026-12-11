@@ -91,6 +91,7 @@ export function evaluatePoolPace({
     fiveHourMode,
     sleepOptions,
     anchor: fiveHourAnchor,
+    weekAnchor,
   });
   const fiveHourStatus = classifyPaceStatus({
     actualPct: fiveHourActual,
