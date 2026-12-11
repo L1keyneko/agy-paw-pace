@@ -162,7 +162,17 @@
 
 ## 快速开始
 
-### 方式一：下载 GitHub Releases 压缩包（非开发者推荐）
+### 方式一：通过 npm 一键安装（推荐）
+
+```powershell
+npx agy-paw-pace@latest
+```
+
+重启 Antigravity 即可在对话框上方看到跑道和极其猫猫，并在原生 Settings 或右上角下拉栏的 Plugins 中找到 `Paw Pace` 设置页。
+
+> **更新**：建议使用插件内置的自动更新，或者手动 `npx agy-paw-pace@latest` 升级。
+
+### 方式二：下载 GitHub Releases 压缩包
 
 1. 前往 [GitHub Releases](https://github.com/L1keyneko/agy-paw-pace/releases) 下载最新版本的 `agy-paw-pace-vX.Y.Z.zip`。
 2. 解压后进入目录，执行部署与快捷方式守护：
@@ -177,9 +187,7 @@ node scripts/setup.mjs --guard-shortcuts
 
 3. 重启 Antigravity 即可在对话框上方看到跑道和极其猫猫，并在原生 Settings 或右上角下拉栏的 Plugins 中找到 `Paw Pace` 设置页。
 
-> 记得完全退出 Antigravity 再启动，系统托盘中那个也要关掉。
-
-### 方式二：从 Git 仓库 clone 部署
+### 方式三：从 Git 仓库 clone 部署
 
 ```powershell
 git clone https://github.com/L1keyneko/agy-paw-pace.git
@@ -202,10 +210,20 @@ npm run doctor:live
 你可以在 Antigravity 原生 Settings 的 `Paw Pace` 面板中直接卸载，或使用命令行：
 
 ```powershell
+# 使用 npx 一键还原快捷方式并卸载插件（默认保留 ~/.agy-paw-pace 用户数据）
+npx agy-paw-pace@latest uninstall
+
+# 如需连同用户数据一起清理
+npx agy-paw-pace@latest uninstall --purge-data
+```
+
+如果在本地仓库目录中，也可以直接运行脚本：
+
+```powershell
 # 还原快捷方式（移除 --remote-debugging-port=0）
 node scripts/setup.mjs --restore-shortcuts
 
-# 卸载插件代码（默认会保留 data/ 的用户配置与校准记录）
+# 卸载插件代码（默认会保留用户配置与校准记录）
 node scripts/setup.mjs --uninstall
 
 # 如需连同用户数据一起清理

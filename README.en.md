@@ -163,7 +163,17 @@ Auto-update can also be toggled on or off right from Settings.
 
 ## Quick Start
 
-### Option 1: GitHub Releases Archive (Recommended for Non-Developers)
+### Option 1: Install via npm (Recommended)
+
+```powershell
+npx agy-paw-pace@latest
+```
+
+Restart Antigravity to see the pacing bar and Gemini Kitty above the chat box, and find `Paw Pace` in native Settings or the top-right `Plugins` menu.
+
+> You can rerun `npx agy-paw-pace@latest` anytime to upgrade, or rely on the built-in auto-updater. Persistent config and calibration data are stored in `~/.agy-paw-pace` and preserved across upgrades.
+
+### Option 2: GitHub Releases Archive
 
 1. Download the latest `agy-paw-pace-vX.Y.Z.zip` from [GitHub Releases](https://github.com/L1keyneko/agy-paw-pace/releases).
 2. Extract it, open a terminal in the folder, and run deployment + shortcut guard:
@@ -178,9 +188,7 @@ node scripts/setup.mjs --guard-shortcuts
 
 3. Restart Antigravity. You'll see the pacing bar and Gemini Kitty above the chat box, and `Paw Pace` inside native Settings or the top-right `Plugins` menu.
 
-> Make sure to completely quit Antigravity before relaunching—including the system tray icon.
-
-### Option 2: Clone from Git
+### Option 3: Clone from Git
 
 ```powershell
 git clone https://github.com/L1keyneko/agy-paw-pace.git
@@ -203,10 +211,20 @@ npm run doctor:live
 You can uninstall directly from the `Paw Pace` panel in Antigravity's native Settings, or via CLI:
 
 ```powershell
+# Restore shortcuts and uninstall plugin via npx (preserves ~/.agy-paw-pace by default)
+npx agy-paw-pace@latest uninstall
+
+# Remove user data as well
+npx agy-paw-pace@latest uninstall --purge-data
+```
+
+From a local clone or extracted archive:
+
+```powershell
 # Restore shortcuts (remove --remote-debugging-port=0)
 node scripts/setup.mjs --restore-shortcuts
 
-# Uninstall plugin code (preserves user config & calibration in data/ by default)
+# Uninstall plugin code (preserves user config & calibration by default)
 node scripts/setup.mjs --uninstall
 
 # Remove user data as well

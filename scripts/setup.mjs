@@ -204,10 +204,16 @@ function parseSetupArgs(argv) {
   return opts;
 }
 
-const isMain =
-  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+function isExecutedDirectly() {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+  }
+}
 
-if (isMain) {
+if (isExecutedDirectly()) {
   const opts = parseSetupArgs(process.argv.slice(2));
   const defaultTarget = path.resolve(resolveDefaultTargetDir());
   const effectiveDataDir =
