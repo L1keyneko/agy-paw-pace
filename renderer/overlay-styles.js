@@ -397,6 +397,8 @@
   overflow: visible;
   box-sizing: border-box;
   pointer-events: auto;
+  cursor: pointer;
+  user-select: none;
   transition: background-color 200ms ease, box-shadow 200ms ease;
 }
 

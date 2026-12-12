@@ -1078,17 +1078,18 @@
     const minSpacePx = labelW + 6;
     const isRightAligned = getConfig().barDirection === 'right_aligned';
 
+    const hasPetBox = Number.isFinite(petX) && Number.isFinite(petSize) && petSize > 0;
     let availablePx;
     if (isRightAligned) {
       const fillLeftPct = g.fill.leftPct;
       const barLeftFreePx = metrics.width * (Math.min(100, Math.max(0, fillLeftPct)) / 100);
-      const petLeftFreePx = petX - petSize / 2 - metrics.leftOffset;
-      availablePx = Math.min(barLeftFreePx, petLeftFreePx);
+      availablePx = hasPetBox ? Math.min(barLeftFreePx, petX - petSize / 2 - metrics.leftOffset) : barLeftFreePx;
     } else {
       const fillRightPct = g.fill.leftPct + g.fill.widthPct;
       const barRightFreePx = metrics.width * (1 - Math.min(100, Math.max(0, fillRightPct)) / 100);
-      const petRightFreePx = metrics.leftOffset + metrics.width - (petX + petSize / 2);
-      availablePx = Math.min(barRightFreePx, petRightFreePx);
+      availablePx = hasPetBox
+        ? Math.min(barRightFreePx, metrics.leftOffset + metrics.width - (petX + petSize / 2))
+        : barRightFreePx;
     }
 
     pctLabelEl.setAttribute('data-visible', availablePx >= minSpacePx ? '1' : '0');
@@ -2584,6 +2585,7 @@
     const hidePet = isPetHidden() && !activeCheckIn;
     petHitEl.hidden = hidePet;
     if (hidePet) {
+      updatePctLabelVisibility({ barData: activeBarData, petX: NaN, petSize: 0 });
       return;
     }
     petHitEl.setAttribute('data-checkin', activeCheckIn ? '1' : '0');
@@ -2784,22 +2786,28 @@
     selectedBar = nextBar;
 
     const { pool, pace } = computeCurrentPace();
-    const nextPos = getPetTargetPosition({ pace, activeBar: nextBar });
-    startTransitionRun({
-      fromX: prevX,
-      fromY: prevY,
-      toX: nextPos.x,
-      toY: nextPos.y,
-      onComplete: () => {
-        if (expanded) scheduleAutoHide();
-      },
-    });
+    const hidePet = isPetHidden() && getActiveCheckInQueue().length === 0;
+    if (hidePet) {
+      transitionAnim = null;
+      if (expanded) scheduleAutoHide();
+    } else {
+      const nextPos = getPetTargetPosition({ pace, activeBar: nextBar });
+      startTransitionRun({
+        fromX: prevX,
+        fromY: prevY,
+        toX: nextPos.x,
+        toY: nextPos.y,
+        onComplete: () => {
+          if (expanded) scheduleAutoHide();
+        },
+      });
 
-    renderBubbleByCategory(nextBar === '5h' ? 'switchTo5h' : 'switchToWeekly', {
-      pool,
-      pace,
-      activeBar: nextBar,
-    });
+      renderBubbleByCategory(nextBar === '5h' ? 'switchTo5h' : 'switchToWeekly', {
+        pool,
+        pace,
+        activeBar: nextBar,
+      });
+    }
     sendBridge('bar_switched', { barType: nextBar });
     updateView();
   }
@@ -3144,10 +3152,23 @@
     }
   });
 
+  function handleTrackDoubleClick(evt) {
+    evt && evt.preventDefault?.();
+    evt && evt.stopPropagation?.();
+    if (!expanded) {
+      clearTimeout(hoverExpandTimer);
+      hoverExpandTimer = 0;
+      hoverCancelledUntilLeave = true;
+    }
+    if (getActiveCheckInQueue().length > 0) return;
+    switchBar(selectedBar === '5h' ? 'weekly' : '5h');
+  }
+
   petHitEl.addEventListener('pointerenter', onEnterHotspot);
   petHitEl.addEventListener('pointerleave', onLeaveHotspot);
   trackEl.addEventListener('pointerenter', onEnterHotspot);
   trackEl.addEventListener('pointerleave', onLeaveHotspot);
+  trackEl.addEventListener('dblclick', handleTrackDoubleClick);
   tickEl.addEventListener('pointerenter', onEnterHotspot);
   tickEl.addEventListener('pointerleave', onLeaveHotspot);
   tickEl.addEventListener('pointerdown', (evt) => {
@@ -3188,6 +3209,7 @@
     clearTimeout(autoHideTimer);
   });
   panelEl.addEventListener('pointerleave', onLeaveHotspot);
+  panelEl.addEventListener('dblclick', handleTrackDoubleClick);
   bubbleEl.addEventListener('pointerenter', () => {
     bubbleHovered = true;
     clearTimeout(bubbleTimer);

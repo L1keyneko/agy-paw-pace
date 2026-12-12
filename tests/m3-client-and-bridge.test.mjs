@@ -519,6 +519,23 @@ test('bundled client handles mount, hover/double-click, strike 4-click, check-in
   assert.equal(api.getDiagnostics().pctVisible, false, '反向余量左侧空间不足时应隐藏实际余量百分比');
   api.updateState(initialState);
 
+  // 关闭桌宠（pet.sizePx = 0）时，双击整个跑道仍可自由切换 5h/周限额，且简洁态不展开、详情态百分比正常显示
+  const hiddenPetState = structuredClone(initialState);
+  hiddenPetState.config.pet.sizePx = 0;
+  api.updateState(hiddenPetState);
+  api.setExpanded(false);
+  assert.equal(petHit.hidden, true);
+  const barBeforeTrackDbl = api.getDiagnostics().selectedBar;
+  barTrackEl.dispatchEvent({ type: 'dblclick' });
+  const barAfterTrackDbl = api.getDiagnostics().selectedBar;
+  assert.notEqual(barAfterTrackDbl, barBeforeTrackDbl, '关闭桌宠时双击跑道应切换 5h/周限额');
+  assert.equal(api.getDiagnostics().expanded, false, '简洁态双击跑道不应展开详情');
+  api.setExpanded(true);
+  assert.equal(api.getDiagnostics().pctVisible, true, '关闭桌宠时详情态百分比应正常显示');
+  barTrackEl.dispatchEvent({ type: 'dblclick' });
+  assert.equal(api.getDiagnostics().selectedBar, barBeforeTrackDbl, '详情态双击跑道应切回原限额');
+  api.updateState(initialState);
+
   // 弹射彩蛋：正常态左键向下拖拽触发弹射
   const beforeSlingshotRefresh = bridgeEvents.filter((e) => e.type === 'request_refresh').length;
   let contextMenuBlocked = false;
