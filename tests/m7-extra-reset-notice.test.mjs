@@ -408,6 +408,7 @@ function createMinimalDomEnv() {
   inputBox.setAttribute('data-testid', 'agent-input-box');
   body.appendChild(inputBox);
 
+  const docListeners = new Map();
   const document = {
     head,
     body,
@@ -417,8 +418,17 @@ function createMinimalDomEnv() {
     getElementById: (id) => elementsById.get(String(id)) || null,
     querySelector: (sel) => (sel.includes('agent-input') ? inputBox : null),
     querySelectorAll: () => [],
-    addEventListener() {},
-    removeEventListener() {},
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, new Set());
+      docListeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) {
+      if (docListeners.has(type)) docListeners.get(type).delete(fn);
+    },
+    dispatchEvent(evt) {
+      const set = docListeners.get(evt && evt.type);
+      if (set) for (const fn of [...set]) fn(evt);
+    },
     hasFocus: () => true,
   };
 
@@ -553,7 +563,7 @@ test('bundled client displays tiered extra-reset proactive bubble, prioritizes i
   }
 });
 
-test('quota bar and time bar toggle Magic UI sparkles reminder on full reset, track switch, and consumption', () => {
+test('quota bar and time bar toggle Magic UI sparkles reminder on full reset, track switch, and consumption', async () => {
   const { source } = bundleRendererSource();
   const { win } = createMinimalDomEnv();
   const nowMs = Date.now();
@@ -669,7 +679,26 @@ test('quota bar and time bar toggle Magic UI sparkles reminder on full reset, tr
     assert.equal(quotaRow.getAttribute('data-reset-ready'), '0');
     assert.equal(timeRow.getAttribute('data-reset-ready'), '0');
 
-    // 6) 发送消息产生消耗（5h 剩余变为 94%，时间剩 4h59m）：两者均消失
+    // 6) Ctrl+Enter 模式下普通 Enter 换行（输入框未清空）：不误取消星光
+    api.updateState(state);
+    assert.equal(quotaRow.getAttribute('data-reset-ready'), '1');
+    assert.equal(timeRow.getAttribute('data-reset-ready'), '1');
+    const inputBox = win.document.querySelector('[data-testid="agent-input-box"]');
+    inputBox.textContent = '第一行内容';
+    win.document.dispatchEvent({ type: 'keydown', key: 'Enter', shiftKey: false, ctrlKey: false, isComposing: false, target: inputBox });
+    inputBox.textContent = '第一行内容\n第二行内容';
+    await new Promise((r) => setTimeout(r, 110));
+    assert.equal(quotaRow.getAttribute('data-reset-ready'), '1');
+    assert.equal(timeRow.getAttribute('data-reset-ready'), '1');
+
+    // 7) 按 Ctrl+Enter 真正发送（输入框提交清空）：80ms 内星光立即消失（无需等后端同步）
+    win.document.dispatchEvent({ type: 'keydown', key: 'Enter', shiftKey: false, ctrlKey: true, isComposing: false, target: inputBox });
+    inputBox.textContent = '';
+    await new Promise((r) => setTimeout(r, 110));
+    assert.equal(quotaRow.getAttribute('data-reset-ready'), '0');
+    assert.equal(timeRow.getAttribute('data-reset-ready'), '0');
+
+    // 8) 后端同步真实消耗后，再发生下一次重置回满 -> 星光正常恢复
     const consumedState = structuredClone(state);
     consumedState.quota.pools[0].fiveHour = {
       windowKind: '5h',
@@ -683,7 +712,19 @@ test('quota bar and time bar toggle Magic UI sparkles reminder on full reset, tr
     assert.equal(quotaRow.getAttribute('data-reset-ready'), '0');
     assert.equal(timeRow.getAttribute('data-reset-ready'), '0');
 
-    // 7) 校验样式表中包含 Magic UI Sparkles 4 色与动画规则
+    api.updateState(state);
+    assert.equal(quotaRow.getAttribute('data-reset-ready'), '1');
+    assert.equal(timeRow.getAttribute('data-reset-ready'), '1');
+
+    // 9) 普通 Enter 发送模式（输入框提交清空）：同样在 80ms 内立即消失
+    inputBox.textContent = '新的一轮对话';
+    win.document.dispatchEvent({ type: 'keydown', key: 'Enter', shiftKey: false, ctrlKey: false, isComposing: false, target: inputBox });
+    inputBox.textContent = '';
+    await new Promise((r) => setTimeout(r, 110));
+    assert.equal(quotaRow.getAttribute('data-reset-ready'), '0');
+    assert.equal(timeRow.getAttribute('data-reset-ready'), '0');
+
+    // 10) 校验样式表中包含 Magic UI Sparkles 4 色与动画规则
     const css = win.__AGY_PAW_PACE_MODS__.overlayStyles.getOverlayCss();
     assert.ok(css.includes('.pp-bar-sparkles'));
     assert.ok(css.includes('@keyframes pp-magic-sparkle'));

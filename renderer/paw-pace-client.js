@@ -125,6 +125,7 @@
   let clickDebounceTimer = 0;
   let modelDebounceTimer = 0;
   let turnDebounceTimer = 0;
+  let enterVerifyTimer = 0;
   let longPressVisualTimer = 0;
   let longPressTimer = 0;
   let petVerticalTimer = 0;
@@ -149,6 +150,7 @@
   let localRemovedCheckInIds = new Set();
   let announcedCheckInIds = new Set();
   let announcedExtraResetIds = new Set();
+  let sparkleDismissedByPool = Object.create(null);
   let consumedAutoCheckInIds = new Set();
   let lastNormalPetPct = null;
   let checkInHoldPct = null;
@@ -419,16 +421,54 @@
     return layer;
   }
 
-  function isQuotaBarResetReady(barData) {
+  function isBarSparkleDismissed(poolId, barType, barData) {
+    if (!poolId || !barType) return false;
+    const poolEntry = sparkleDismissedByPool[poolId];
+    if (!poolEntry || !poolEntry[barType]) return false;
+    const dismissed = poolEntry[barType];
+    if (!barData) return true;
+    const curResetMs = Number(barData.resetMs || 0);
+    const curActualPct = Number(barData.actualPct);
+    // 后端已同步到新周期或真实消耗后，清除本次临时抑制，交由真实状态接管
+    if (
+      (Number.isFinite(curActualPct) && curActualPct < 100 - 1e-6) ||
+      curResetMs !== dismissed.resetMs
+    ) {
+      delete poolEntry[barType];
+      if (!poolEntry['5h'] && !poolEntry.weekly) {
+        delete sparkleDismissedByPool[poolId];
+      }
+      return false;
+    }
+    return true;
+  }
+
+  function dismissSparklesForActivePool() {
+    const activePoolId = getActivePoolId();
+    if (!activePoolId) return;
+    const pool =
+      (state && state.quota && state.quota.poolsById && state.quota.poolsById[activePoolId]) || null;
+    const fiveResetMs = Number(pool && pool.fiveHour && pool.fiveHour.resetMs) || 0;
+    const weeklyResetMs = Number(pool && pool.weekly && pool.weekly.resetMs) || 0;
+    sparkleDismissedByPool[activePoolId] = {
+      '5h': { resetMs: fiveResetMs },
+      weekly: { resetMs: weeklyResetMs },
+    };
+    updateView();
+  }
+
+  function isQuotaBarResetReady(barData, barType, poolId) {
     if (getConfig().resetSparklesEnabled === false) return false;
     if (!barData) return false;
+    if (isBarSparkleDismissed(poolId || getActivePoolId(), barType, barData)) return false;
     const pct = Number(barData.actualPct);
     return Number.isFinite(pct) && pct >= 100 - 1e-6;
   }
 
-  function isTimeBarResetReady({ barData, hasValidReset, remainingMs, windowMs }) {
+  function isTimeBarResetReady({ barData, barType, poolId, hasValidReset, remainingMs, windowMs }) {
     if (getConfig().resetSparklesEnabled === false) return false;
     if (!barData) return false;
+    if (isBarSparkleDismissed(poolId || getActivePoolId(), barType, barData)) return false;
     if (!hasValidReset) return true;
     return Number.isFinite(remainingMs) && Number.isFinite(windowMs) && remainingMs >= windowMs - 1000;
   }
@@ -1221,7 +1261,7 @@
     barRowEl.setAttribute('data-bar-type', barType);
     barRowEl.setAttribute('data-active', '1');
     barRowEl.setAttribute('data-checkin-target', checkInEvent ? '1' : '0');
-    barRowEl.setAttribute('data-reset-ready', isQuotaBarResetReady(barData) ? '1' : '0');
+    barRowEl.setAttribute('data-reset-ready', isQuotaBarResetReady(barData, barType, getActivePoolId()) ? '1' : '0');
 
     animateTitleTo(barType);
 
@@ -1985,7 +2025,16 @@
     timeBarRowEl.setAttribute('data-bar-type', barType);
     timeBarRowEl.setAttribute(
       'data-reset-ready',
-      isTimeBarResetReady({ barData, hasValidReset, remainingMs, windowMs }) ? '1' : '0'
+      isTimeBarResetReady({
+        barData,
+        barType,
+        poolId: getActivePoolId(),
+        hasValidReset,
+        remainingMs,
+        windowMs,
+      })
+        ? '1'
+        : '0'
     );
     timeFillEl.style.width = `${remainingPct.toFixed(2)}%`;
     animateTimeTitleTo(barType, formatTimeBarRemaining(remainingMs, hasValidReset));
@@ -3963,6 +4012,9 @@
         sendBridge('model_changed', { modelText: label });
       }
       const hasStop = inspectStopButtonPresent();
+      if (!prevHadStopBtn && hasStop) {
+        dismissSparklesForActivePool();
+      }
       if (prevHadStopBtn && !hasStop) {
         clearTimeout(turnDebounceTimer);
         turnDebounceTimer = setTimeout(() => {
@@ -3973,13 +4025,79 @@
     }, 250);
   }
 
-  function onDocumentKeyDown(evt) {
-    if (!hostAnchorEl || !evt || evt.key !== 'Enter' || evt.shiftKey || evt.isComposing) return;
+  function isHostSendButton(target) {
+    if (!target || !hostAnchorEl) return false;
+    let cur = target;
+    let depth = 0;
+    while (cur && cur !== hostAnchorEl && depth < 6) {
+      const tag = String(cur.tagName || '').toUpperCase();
+      const role = typeof cur.getAttribute === 'function' ? String(cur.getAttribute('role') || '').toLowerCase() : '';
+      if (tag === 'BUTTON' || role === 'button') {
+        const type = typeof cur.getAttribute === 'function' ? String(cur.getAttribute('type') || '').toLowerCase() : '';
+        const aria = typeof cur.getAttribute === 'function' ? String(cur.getAttribute('aria-label') || '') : '';
+        const title = typeof cur.getAttribute === 'function' ? String(cur.getAttribute('title') || '') : '';
+        const testId = typeof cur.getAttribute === 'function' ? String(cur.getAttribute('data-testid') || '') : '';
+        if (
+          type === 'submit' ||
+          /\b(send|submit)\b|发送/i.test(`${aria} ${title} ${testId}`)
+        ) {
+          return true;
+        }
+      }
+      cur = cur.parentElement || cur.parentNode;
+      depth += 1;
+    }
+    return false;
+  }
+
+  function onDocumentClick(evt) {
+    if (!hostAnchorEl || !evt || !evt.target) return;
     try {
-      const target = evt.target;
-      if (target && hostAnchorEl.contains && hostAnchorEl.contains(target)) {
+      if (hostAnchorEl.contains && hostAnchorEl.contains(evt.target) && isHostSendButton(evt.target)) {
+        dismissSparklesForActivePool();
         sendBridge('user_message_sent', { ts: Date.now() });
       }
+    } catch {}
+  }
+
+  function getHostInputText(target) {
+    let el = target;
+    if (!el || (el.tagName !== 'TEXTAREA' && el.tagName !== 'INPUT' && el.getAttribute?.('contenteditable') !== 'true')) {
+      if (hostAnchorEl && typeof hostAnchorEl.querySelector === 'function') {
+        try {
+          el =
+            hostAnchorEl.querySelector('textarea, [role="textbox"][contenteditable="true"], [contenteditable="true"]') ||
+            target ||
+            hostAnchorEl;
+        } catch {}
+      }
+    }
+    if (!el) return '';
+    const tag = String(el.tagName || '').toUpperCase();
+    const raw = tag === 'TEXTAREA' || tag === 'INPUT' ? el.value : el.innerText !== undefined ? el.innerText : el.textContent;
+    return String(raw || '')
+      .replace(/[\u200B-\u200D\uFEFF]/g, '')
+      .trim();
+  }
+
+  function onDocumentKeyDown(evt) {
+    if (!hostAnchorEl || !evt || evt.key !== 'Enter' || evt.shiftKey || evt.altKey || evt.isComposing) return;
+    try {
+      const target = evt.target;
+      if (!target || !hostAnchorEl.contains || !hostAnchorEl.contains(target)) return;
+      const beforeText = getHostInputText(target);
+      if (!beforeText) return;
+      // 延后短暂时间核验输入框是否真正提交清空或出现停止按钮，避免 Ctrl+Enter 模式下普通 Enter 换行误触
+      clearTimeout(enterVerifyTimer);
+      enterVerifyTimer = setTimeout(() => {
+        enterVerifyTimer = 0;
+        if (destroyed || !hostAnchorEl) return;
+        const afterText = getHostInputText(target);
+        const submitted = afterText.length === 0 || inspectStopButtonPresent();
+        if (!submitted) return;
+        dismissSparklesForActivePool();
+        sendBridge('user_message_sent', { ts: Date.now() });
+      }, 80);
     } catch {}
   }
 
@@ -4037,6 +4155,7 @@
     document.addEventListener('pointercancel', onDocumentPointerUp);
     document.addEventListener('pointerleave', onDocumentPointerLeave);
     document.addEventListener('keydown', onDocumentKeyDown, true);
+    document.addEventListener('click', onDocumentClick, true);
 
     if (!settingsPanel && SettingsPanelMod && typeof SettingsPanelMod.createSettingsPanel === 'function') {
       lastTheme = detectHostTheme();
@@ -4156,6 +4275,8 @@
     clearTimeout(clickDebounceTimer);
     clearTimeout(modelDebounceTimer);
     clearTimeout(turnDebounceTimer);
+    clearTimeout(enterVerifyTimer);
+    enterVerifyTimer = 0;
     clearTimeout(shakeTimer);
     clearTimeout(statusPillAnimTimer);
     statusPillAnimTimer = 0;
@@ -4202,6 +4323,7 @@
       document.removeEventListener('pointercancel', onDocumentPointerUp);
       document.removeEventListener('pointerleave', onDocumentPointerLeave);
       document.removeEventListener('keydown', onDocumentKeyDown, true);
+      document.removeEventListener('click', onDocumentClick, true);
     } catch {}
     try {
       if (settingsPanel) settingsPanel.teardown();
