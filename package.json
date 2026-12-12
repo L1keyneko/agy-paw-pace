@@ -1,6 +1,6 @@
 {
   "name": "agy-paw-pace",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "description": "Zero-ASAR quota pacing bar and pixel pet plugin for Google Antigravity 2.0",
   "bin": {

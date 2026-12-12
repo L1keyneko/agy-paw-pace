@@ -27,8 +27,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
-          registry-url: 'https://registry.npmjs.org'
+          node-version: 24
 
       - name: Resolve and validate release version
         id: meta
@@ -109,6 +108,6 @@ jobs:
             dist/agy-paw-pace-${{ steps.meta.outputs.tag }}.zip.sha256
 
       - name: Publish to npm
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --provenance --access public
+        run: |
+          npm --version
+          npm publish --provenance --access public
