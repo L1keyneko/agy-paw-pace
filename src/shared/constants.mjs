@@ -1,7 +1,7 @@
 import { BUBBLE_LINES_BY_LOCALE, DEFAULT_LOCALE, normalizeLocale } from './i18n.mjs';
 
 export const PLUGIN_NAME = 'agy-paw-pace';
-export const PLUGIN_VERSION = '0.1.5';
+export const PLUGIN_VERSION = '0.2.0';
 
 export const ROOT_ELEMENT_ID = 'agy-paw-pace-root';
 export const WINDOW_GLOBAL_KEY = '__AGY_PAW_PACE__';
