@@ -3422,7 +3422,7 @@
         refs.timeBarDependentRows[i].setAttribute('data-disabled', tbEnabled ? '0' : '1');
       }
 
-      refs.timeBarSyncToggle.setChecked(tb.syncWithQuotaBar !== false);
+      refs.timeBarSyncToggle.setChecked(tb.syncWithQuotaBar === true);
       refs.timeBarSyncToggle.el.disabled = !tbEnabled;
 
       refs.timeBarColorToggle.setChecked(tbCustomEnabled);
@@ -3453,7 +3453,7 @@
 
       const tbAlertPct = Number.isFinite(Number(tb.alertThresholdPct))
         ? Math.min(50, Math.max(0, Math.round(Number(tb.alertThresholdPct))))
-        : 5;
+        : 10;
       refs.timeBarAlertInp.disabled = !tbEnabled;
       if (!isNodeFocused(refs.timeBarAlertInp)) {
         refs.timeBarAlertInp.value = String(tbAlertPct);

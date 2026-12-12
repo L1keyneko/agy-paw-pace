@@ -139,12 +139,12 @@ export const DEFAULT_CONFIG = Object.freeze({
   },
   timeBar: {
     enabled: true,
-    syncWithQuotaBar: true,
+    syncWithQuotaBar: false,
     customColorEnabled: false,
     customColor: '#C7C2E9',
     opacity: 0,
     dynamicColorMode: 'off',
-    alertThresholdPct: 5,
+    alertThresholdPct: 10,
   },
   pet: {
     sizePx: 32,

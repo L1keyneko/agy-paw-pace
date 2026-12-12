@@ -174,7 +174,7 @@ export function sanitizeConfigPatch(rawPatch) {
       timeBar.dynamicColorMode = rawPatch.timeBar.dynamicColorMode;
     }
     if (rawPatch.timeBar.alertThresholdPct !== undefined) {
-      timeBar.alertThresholdPct = Math.round(clampNum(rawPatch.timeBar.alertThresholdPct, 0, 50, 5));
+      timeBar.alertThresholdPct = Math.round(clampNum(rawPatch.timeBar.alertThresholdPct, 0, 50, 10));
     }
     if (Object.keys(timeBar).length > 0) patch.timeBar = timeBar;
   }
@@ -305,7 +305,7 @@ export function createPawPaceDaemon({
     const st = store.getState();
     const cfgBar = cfg && cfg.defaultBar === 'weekly' ? 'weekly' : '5h';
     selectedBar = st && (st.selectedBar === '5h' || st.selectedBar === 'weekly') ? st.selectedBar : cfgBar;
-    const syncWithQuota = !cfg || !cfg.timeBar || cfg.timeBar.syncWithQuotaBar !== false;
+    const syncWithQuota = Boolean(cfg && cfg.timeBar && cfg.timeBar.syncWithQuotaBar === true);
     if (syncWithQuota) {
       selectedTimeBar = selectedBar;
     } else {
@@ -591,7 +591,7 @@ export function createPawPaceDaemon({
       if (msg.payload && (msg.payload.barType === '5h' || msg.payload.barType === 'weekly')) {
         selectedBar = msg.payload.barType;
         const cfg = store.getConfig();
-        const syncWithQuota = !cfg || !cfg.timeBar || cfg.timeBar.syncWithQuotaBar !== false;
+        const syncWithQuota = Boolean(cfg && cfg.timeBar && cfg.timeBar.syncWithQuotaBar === true);
         if (syncWithQuota) {
           selectedTimeBar = selectedBar;
         }

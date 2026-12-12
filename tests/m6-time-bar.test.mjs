@@ -19,12 +19,12 @@ test('COLOR_SCHEMES fourth color and DEFAULT_CONFIG.timeBar match specification'
 
   assert.deepEqual(DEFAULT_CONFIG.timeBar, {
     enabled: true,
-    syncWithQuotaBar: true,
+    syncWithQuotaBar: false,
     customColorEnabled: false,
     customColor: '#C7C2E9',
     opacity: 0,
     dynamicColorMode: 'off',
-    alertThresholdPct: 5,
+    alertThresholdPct: 10,
   });
 });
 
@@ -282,7 +282,7 @@ test('bundled client renders bottom time bar with formatting, double-click switc
       autoHideSec: 1,
       sleep: { enabled: false, start: '00:00', end: '08:00' },
       theme: { ...DEFAULT_CONFIG.theme, colorScheme: 'cat_eyes', compactBarOpacity: 0.75 },
-      timeBar: { ...DEFAULT_CONFIG.timeBar },
+      timeBar: { ...DEFAULT_CONFIG.timeBar, syncWithQuotaBar: true },
     },
     quota: {
       fetchedAtMs: nowMs,
@@ -674,18 +674,18 @@ test('settings-panel renders 4th scheme swatch and 时间跑道 group with disab
     sent.some((m) => m.type === 'update_config' && m.payload.patch?.timeBar?.dynamicColorMode === 'time')
   );
 
-  // Alert threshold slider max=50 default=5
+  // Alert threshold slider max=50 default=10
   const alertInp = findByAttr(container, 'data-setting', 'time-bar-alert-threshold')[0];
   assert.equal(alertInp.max, '50');
-  assert.equal(alertInp.value, '5');
+  assert.equal(alertInp.value, '10');
 
   // Verify 跑道联动 toggle exists right under 显示时间跑道 and emits patch
   const syncToggle = findByAttr(container, 'data-setting', 'time-bar-sync-quota')[0];
   assert.ok(syncToggle);
-  assert.equal(syncToggle.getAttribute('aria-checked'), 'true');
+  assert.equal(syncToggle.getAttribute('aria-checked'), 'false');
   syncToggle.dispatchEvent({ type: 'click' });
   assert.ok(
-    sent.some((m) => m.type === 'update_config' && m.payload.patch?.timeBar?.syncWithQuotaBar === false)
+    sent.some((m) => m.type === 'update_config' && m.payload.patch?.timeBar?.syncWithQuotaBar === true)
   );
 
   // Disabling master toggle grays out dependent rows

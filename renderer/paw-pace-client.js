@@ -1945,7 +1945,7 @@
 
     const alertThresholdPct = Number.isFinite(Number(tbCfg.alertThresholdPct))
       ? Math.min(50, Math.max(0, Number(tbCfg.alertThresholdPct)))
-      : 5;
+      : 10;
     const isAlert = hasValidReset && alertThresholdPct > 0 && remainingPct <= alertThresholdPct;
     timeBarRowEl.setAttribute('data-alert', isAlert ? '1' : '0');
 
@@ -2238,7 +2238,7 @@
     const isFiveHourStandby = Boolean(
       pace && effectiveBar === '5h' && activeStatus && !activeStatus.activated && isFiveHourUnactivated
     );
-    const syncTimeWithQuota = !cfg.timeBar || cfg.timeBar.syncWithQuotaBar !== false;
+    const syncTimeWithQuota = Boolean(cfg.timeBar && cfg.timeBar.syncWithQuotaBar === true);
     if (syncTimeWithQuota) {
       selectedTimeBar = effectiveBar;
     }
@@ -3134,7 +3134,7 @@
     evt && evt.preventDefault?.();
     evt && evt.stopPropagation?.();
     const cfg = getConfig();
-    const syncWithQuota = !cfg.timeBar || cfg.timeBar.syncWithQuotaBar !== false;
+    const syncWithQuota = Boolean(cfg.timeBar && cfg.timeBar.syncWithQuotaBar === true);
     if (syncWithQuota) {
       switchBar(selectedBar === '5h' ? 'weekly' : '5h');
     } else {
