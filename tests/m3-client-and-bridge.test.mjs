@@ -1151,3 +1151,236 @@ test('bundled client hides when occluded by maximized pane and tracks sidebar dr
     try { api.teardown(); } catch {}
   }
 });
+
+test('daemon handles turn_active_refresh soft-only with error suspension and bypasses 15s cache on turn_completed', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-paw-pace-active-turn-'));
+  const nowMs = Date.now();
+  let rpcCalls = 0;
+  let forceTrueCalls = 0;
+  let shouldFail = false;
+
+  try {
+    const daemon = createPawPaceDaemon({
+      pluginRoot: process.cwd(),
+      dataDir: tmpDir,
+      enableCdp: false,
+      enableHttp: false,
+      lsClient: {
+        isConfigured: () => true,
+        async retrieveUserQuotaSummary({ forceRefresh } = {}) {
+          rpcCalls += 1;
+          if (forceRefresh) forceTrueCalls += 1;
+          if (shouldFail) {
+            return { ok: false, error: 'simulated ls failure' };
+          }
+          return {
+            ok: true,
+            data: {
+              groups: [
+                {
+                  displayName: 'Google Gemini',
+                  buckets: [
+                    { bucketId: 'gemini-5h', window: '18000s', remainingFraction: 0.75, resetTime: new Date(nowMs + 3 * 3600e3).toISOString() },
+                    { bucketId: 'gemini-week', window: '604800s', remainingFraction: 0.8, resetTime: new Date(nowMs + 5 * 86400e3).toISOString() },
+                  ],
+                },
+              ],
+            },
+          };
+        },
+        async getUserStatus() {
+          return { ok: false, error: 'fallback failed' };
+        },
+      },
+    });
+
+    daemon.store.init();
+
+    // 1) 首次 turn_active_refresh 走软刷新
+    daemon.handleBridgeMessage({ type: 'turn_active_refresh', targetId: 'win-1', payload: { turnId: 1 } });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(rpcCalls, 1);
+    assert.equal(forceTrueCalls, 0);
+
+    // 2) 15s 本地缓存窗口内重复/多窗口 turn_active_refresh 不应穿透打 LS
+    daemon.handleBridgeMessage({ type: 'turn_active_refresh', targetId: 'win-2', payload: { turnId: 1 } });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(rpcCalls, 1);
+
+    // 3) turn_completed 应跳过 15s 本地缓存立刻软刷新
+    daemon.handleBridgeMessage({ type: 'turn_completed', targetId: 'win-1', payload: { turnId: 1 } });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(rpcCalls, 2);
+    assert.equal(forceTrueCalls, 0);
+
+    // 4) 模拟本轮长对话中采集出错 -> 报错后暂停同窗口同 turnId 的后续自动刷新
+    // 先用新 daemon（无缓存）测试失败挂起保护
+    const tmpDir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-paw-pace-active-turn-err-'));
+    try {
+      let errRpcCalls = 0;
+      let errShouldFail = true;
+      const daemon2 = createPawPaceDaemon({
+        pluginRoot: process.cwd(),
+        dataDir: tmpDir2,
+        enableCdp: false,
+        enableHttp: false,
+        lsClient: {
+          isConfigured: () => true,
+          async retrieveUserQuotaSummary() {
+            errRpcCalls += 1;
+            if (errShouldFail) return { ok: false, error: 'rpc timeout' };
+            return {
+              ok: true,
+              data: {
+                groups: [
+                  {
+                    displayName: 'Google Gemini',
+                    buckets: [
+                      { bucketId: 'gemini-5h', window: '18000s', remainingFraction: 0.7, resetTime: new Date(nowMs + 3 * 3600e3).toISOString() },
+                    ],
+                  },
+                ],
+              },
+            };
+          },
+          async getUserStatus() {
+            return { ok: false, error: 'fallback failed' };
+          },
+        },
+      });
+      daemon2.store.init();
+
+      daemon2.handleBridgeMessage({ type: 'turn_active_refresh', targetId: 'win-1', payload: { turnId: 1 } });
+      await new Promise((r) => setTimeout(r, 30));
+      assert.equal(errRpcCalls, 1);
+
+      // 同一 turnId 再次触发应被挂起拦截，不再调用 LS
+      daemon2.handleBridgeMessage({ type: 'turn_active_refresh', targetId: 'win-1', payload: { turnId: 1 } });
+      await new Promise((r) => setTimeout(r, 30));
+      assert.equal(errRpcCalls, 1);
+
+      // 新一轮 turnId=2 解除挂起并恢复正常软刷新
+      errShouldFail = false;
+      daemon2.handleBridgeMessage({ type: 'turn_active_refresh', targetId: 'win-1', payload: { turnId: 2 } });
+      await new Promise((r) => setTimeout(r, 30));
+      assert.equal(errRpcCalls, 2);
+    } finally {
+      fs.rmSync(tmpDir2, { recursive: true, force: true });
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('bundled client runs active-turn soft refresh periodically and suspends on error or stop button removal', async () => {
+  const { win, document } = createFakeDomEnvironment();
+  const bundled = bundleRendererSource();
+  const inputBox = document.querySelector('[data-testid="agent-input-box"]');
+  const bridgeEvents = [];
+  let hasStopBtn = false;
+  let mutationCb = null;
+
+  inputBox.querySelector = (sel) => {
+    if (String(sel).includes('Stop') && hasStopBtn) {
+      return { tagName: 'BUTTON' };
+    }
+    return null;
+  };
+
+  win.MutationObserver = class {
+    constructor(cb) {
+      mutationCb = cb;
+    }
+    observe() {}
+    disconnect() {}
+  };
+
+  win.__AGY_PAW_PACE_BOOTSTRAP__ = {
+    version: '0.2.1',
+    bundleHash: 'activeturn01',
+    rootId: 'agy-paw-pace-root',
+    bindingName: '__agyPawPaceBridge',
+    selectors: ['[data-testid="agent-input-box"]'],
+    activeTurnRefreshIntervalMs: 45,
+    initialState: {
+      activePoolId: 'gemini',
+      config: {
+        enabled: true,
+        defaultBar: '5h',
+        autoHideSec: 1,
+        hoverExpandSec: 0.05,
+        sleep: { enabled: false, start: '00:00', end: '08:00' },
+        powerSaveMode: false,
+        theme: { followHostTheme: true, accentColor: '#4F8BFF', opacity: 0.88 },
+        pet: { sizePx: 32, spritePath: '' },
+        bubble: { autoCloseSec: 5 },
+      },
+      quota: {
+        poolsById: {
+          gemini: {
+            poolId: 'gemini',
+            label: 'Google Gemini',
+            fiveHour: { remainingPct: 80, resetMs: Date.now() + 3_600_000, unactivated: false, disabled: false },
+            weekly: { remainingPct: 90, resetMs: Date.now() + 5 * 86_400_000, disabled: false },
+          },
+        },
+      },
+      overtimeState: { overtime: null, exemptHistory: [], strike: null },
+      checkInQueue: [],
+      lastError: '',
+    },
+  };
+
+  win.__agyPawPaceBridge = (raw) => {
+    try {
+      bridgeEvents.push(JSON.parse(raw));
+    } catch {}
+  };
+
+  vm.runInNewContext(bundled.source, win);
+  const api = win.__AGY_PAW_PACE__;
+
+  try {
+    // 1) 闲置时（无 Stop 按钮）不会发送 turn_active_refresh
+    await new Promise((r) => setTimeout(r, 320));
+    assert.equal(bridgeEvents.filter((e) => e.type === 'turn_active_refresh').length, 0);
+
+    // 2) Stop 按钮出现 -> 防抖 250ms 后启动定时软刷新
+    hasStopBtn = true;
+    if (mutationCb) mutationCb([]);
+    await new Promise((r) => setTimeout(r, 380));
+    const activeEvents1 = bridgeEvents.filter((e) => e.type === 'turn_active_refresh');
+    assert.ok(activeEvents1.length >= 1, '长对话进行中应周期触发 turn_active_refresh');
+    assert.equal(activeEvents1[0].payload.turnId, 1);
+
+    // 3) 收到 lastError 后立即暂停本轮自动刷新
+    const errState = structuredClone(win.__AGY_PAW_PACE_BOOTSTRAP__.initialState);
+    errState.lastError = 'rpc timeout';
+    api.updateState(errState);
+    const countAfterErr = bridgeEvents.filter((e) => e.type === 'turn_active_refresh').length;
+    await new Promise((r) => setTimeout(r, 140));
+    assert.equal(
+      bridgeEvents.filter((e) => e.type === 'turn_active_refresh').length,
+      countAfterErr,
+      '报错后本轮不应继续发送 turn_active_refresh'
+    );
+
+    // 4) Stop 按钮消失 -> 触发 turn_completed（携带 turnId: 1）
+    hasStopBtn = false;
+    if (mutationCb) mutationCb([]);
+    await new Promise((r) => setTimeout(r, 750));
+    const completedEvents = bridgeEvents.filter((e) => e.type === 'turn_completed');
+    assert.equal(completedEvents.length, 1);
+    assert.equal(completedEvents[0].payload.turnId, 1);
+
+    // 5) 恢复正常状态并开启新一轮对话 -> 恢复定时软刷新且 turnId 递增为 2
+    api.updateState(win.__AGY_PAW_PACE_BOOTSTRAP__.initialState);
+    hasStopBtn = true;
+    if (mutationCb) mutationCb([]);
+    await new Promise((r) => setTimeout(r, 380));
+    const activeEvents2 = bridgeEvents.filter((e) => e.type === 'turn_active_refresh' && e.payload.turnId === 2);
+    assert.ok(activeEvents2.length >= 1, '新一轮对话应恢复 turn_active_refresh 并递增 turnId');
+  } finally {
+    try { api.teardown(); } catch {}
+  }
+});

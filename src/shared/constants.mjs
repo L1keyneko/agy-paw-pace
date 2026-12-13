@@ -11,6 +11,7 @@ export const ALLOWED_CDP_DOMAINS = Object.freeze(new Set(['Page', 'Runtime', 'Ta
 
 export const FORCE_REFRESH_COOLDOWN_MS = 60_000;
 export const DEFAULT_CACHE_MAX_AGE_MS = 15_000;
+export const ACTIVE_TURN_REFRESH_INTERVAL_MS = 60_000;
 
 export const INPUT_BOX_SELECTORS = Object.freeze([
   '[data-testid="agent-input-box"]',

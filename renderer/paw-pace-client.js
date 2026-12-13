@@ -9,6 +9,10 @@
   const ROOT_ID = boot.rootId || 'agy-paw-pace-root';
   const BINDING_NAME = boot.bindingName || '__agyPawPaceBridge';
   const LONG_PRESS_REFRESH_MS = 1000;
+  const ACTIVE_TURN_REFRESH_INTERVAL_MS =
+    Number.isFinite(Number(boot.activeTurnRefreshIntervalMs)) && Number(boot.activeTurnRefreshIntervalMs) > 0
+      ? Number(boot.activeTurnRefreshIntervalMs)
+      : 60_000;
   const SLINGSHOT_PULL_RATIO = 0.75;
   const SLINGSHOT_DRAG_START_PX = 8;
   const SLINGSHOT_LAUNCH_MIN_PULL_PX = 10;
@@ -125,6 +129,9 @@
   let clickDebounceTimer = 0;
   let modelDebounceTimer = 0;
   let turnDebounceTimer = 0;
+  let activeTurnRefreshTimer = 0;
+  let activeTurnId = 0;
+  let activeTurnRefreshSuspended = false;
   let enterVerifyTimer = 0;
   let longPressVisualTimer = 0;
   let longPressTimer = 0;
@@ -4002,6 +4009,34 @@
     }
   }
 
+  function stopActiveTurnRefresh() {
+    if (activeTurnRefreshTimer) {
+      clearInterval(activeTurnRefreshTimer);
+      activeTurnRefreshTimer = 0;
+    }
+  }
+
+  function startActiveTurnRefresh() {
+    if (destroyed || activeTurnRefreshTimer || activeTurnRefreshSuspended) return;
+    activeTurnRefreshTimer = setInterval(() => {
+      if (destroyed) {
+        stopActiveTurnRefresh();
+        return;
+      }
+      if (!inspectStopButtonPresent()) {
+        stopActiveTurnRefresh();
+        return;
+      }
+      if (paused) return;
+      if (activeTurnRefreshSuspended || (state && state.lastError)) {
+        activeTurnRefreshSuspended = true;
+        stopActiveTurnRefresh();
+        return;
+      }
+      sendBridge('turn_active_refresh', { turnId: activeTurnId });
+    }, ACTIVE_TURN_REFRESH_INTERVAL_MS);
+  }
+
   function scheduleModelAndTurnCheck() {
     if (destroyed) return;
     clearTimeout(modelDebounceTimer);
@@ -4014,11 +4049,16 @@
       const hasStop = inspectStopButtonPresent();
       if (!prevHadStopBtn && hasStop) {
         dismissSparklesForActivePool();
+        activeTurnId += 1;
+        activeTurnRefreshSuspended = false;
+        startActiveTurnRefresh();
       }
       if (prevHadStopBtn && !hasStop) {
+        stopActiveTurnRefresh();
+        activeTurnRefreshSuspended = false;
         clearTimeout(turnDebounceTimer);
         turnDebounceTimer = setTimeout(() => {
-          sendBridge('turn_completed', {});
+          sendBridge('turn_completed', { turnId: activeTurnId });
         }, 400);
       }
       prevHadStopBtn = hasStop;
@@ -4200,6 +4240,10 @@
         if (!serverExtraIds.has(id)) announcedExtraResetIds.delete(id);
       }
     }
+    if (nextState && nextState.lastError && activeTurnRefreshTimer) {
+      activeTurnRefreshSuspended = true;
+      stopActiveTurnRefresh();
+    }
     rootEl.setAttribute('data-paw-pace-updated', String(Date.now()));
     updateView();
     return true;
@@ -4275,6 +4319,7 @@
     clearTimeout(clickDebounceTimer);
     clearTimeout(modelDebounceTimer);
     clearTimeout(turnDebounceTimer);
+    stopActiveTurnRefresh();
     clearTimeout(enterVerifyTimer);
     enterVerifyTimer = 0;
     clearTimeout(shakeTimer);

@@ -298,6 +298,7 @@ export function createPawPaceDaemon({
   let strikeNoticeId = '';
   let selectedBar = '5h';
   let selectedTimeBar = '5h';
+  const suspendedActiveTurnByWindow = new Map();
   let updateState = null;
 
   function hydratePersistedBarSelections() {
@@ -568,9 +569,31 @@ export function createPawPaceDaemon({
       return;
     }
 
-    if (msg.type === 'turn_completed') {
+    if (msg.type === 'turn_active_refresh') {
+      const turnId =
+        msg.payload && msg.payload.turnId !== undefined && msg.payload.turnId !== null
+          ? String(msg.payload.turnId)
+          : 'active';
+      if (suspendedActiveTurnByWindow.get(windowId) === turnId) {
+        return;
+      }
       collector
-        .refresh({ forceRefresh: false, reason: 'turn_end', accountKey, windowId })
+        .refresh({ forceRefresh: false, reason: 'turn_active', accountKey, windowId })
+        .then((res) => {
+          if (!res || !res.ok) {
+            suspendedActiveTurnByWindow.set(windowId, turnId);
+          }
+        })
+        .catch(() => {
+          suspendedActiveTurnByWindow.set(windowId, turnId);
+        });
+      return;
+    }
+
+    if (msg.type === 'turn_completed') {
+      suspendedActiveTurnByWindow.delete(windowId);
+      collector
+        .refresh({ forceRefresh: false, reason: 'turn_end', accountKey, windowId, maxAgeMs: 0 })
         .catch(() => {});
       return;
     }
@@ -582,6 +605,11 @@ export function createPawPaceDaemon({
           reason: 'manual',
           accountKey,
           windowId,
+        })
+        .then((res) => {
+          if (res && res.ok) {
+            suspendedActiveTurnByWindow.delete(windowId);
+          }
         })
         .catch(() => {});
       return;
@@ -1189,6 +1217,7 @@ export function createPawPaceDaemon({
 
   async function stop({ teardownDom = true } = {}) {
     running = false;
+    suspendedActiveTurnByWindow.clear();
     if (autoCheckTimer) {
       clearTimeout(autoCheckTimer);
       autoCheckTimer = null;
