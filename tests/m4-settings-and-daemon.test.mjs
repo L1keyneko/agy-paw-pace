@@ -684,3 +684,36 @@ test('settings-panel collapses dependent rows when timeBar, sleep, or autoUpdate
 
   sp.teardown();
 });
+
+test('daemon recovers from stale .daemon.pid when PID is reused by an unrelated live process', async () => {
+  const { spawn } = await import('node:child_process');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'paw-pace-stale-pid-'));
+  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 10000)'], {
+    stdio: 'ignore',
+    windowsHide: true,
+  });
+  try {
+    assert.ok(child.pid > 0);
+    fs.writeFileSync(
+      path.join(tmpDir, '.daemon.pid'),
+      JSON.stringify({ pid: child.pid, startedAtMs: Date.now() - 60000 })
+    );
+    const daemon = createPawPaceDaemon({
+      pluginRoot: path.resolve('.'),
+      dataDir: tmpDir,
+      enableCdp: false,
+      enableHttp: false,
+      lsClient: {
+        isConfigured: () => false,
+        fetchQuota: async () => ({ ok: false }),
+      },
+    });
+    const status = await daemon.start({ registerSignals: false });
+    assert.equal(status.running, true);
+    assert.equal(status.pid, process.pid);
+    await daemon.stop({ teardownDom: false });
+  } finally {
+    try { child.kill(); } catch {}
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

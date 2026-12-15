@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { COLOR_SCHEME_IDS, PLUGIN_NAME, PLUGIN_VERSION, normalizePeakHoursSlot } from '../shared/constants.mjs';
 import { readJsonSafeSync, redactSecretText, writeFileAtomicSync } from '../shared/fs-safe.mjs';
 import { DEFAULT_LOCALE, normalizeLocale, t } from '../shared/i18n.mjs';
@@ -258,6 +258,61 @@ function isPidAlive(pid) {
     return true;
   } catch (err) {
     return err && err.code === 'EPERM';
+  }
+}
+
+/**
+ * 校验 PID 是否确实属于 agy-paw-pace 守护进程，避免系统重启后 PID 被其他进程复用导致假死锁。
+ */
+function isOurDaemonPid(pid) {
+  const num = Number(pid);
+  if (!isPidAlive(num)) return false;
+  if (num === process.pid) return true;
+
+  try {
+    if (process.platform === 'win32') {
+      const out = execFileSync('tasklist', ['/FI', `PID eq ${num}`, '/FO', 'CSV', '/NH'], {
+        encoding: 'utf8',
+        windowsHide: true,
+        timeout: 2000,
+      }).trim();
+      if (!out || /^INFO:/i.test(out)) return false;
+      const firstLine = out.split(/\r?\n/)[0] || '';
+      const match = firstLine.match(/^"([^"]+)"/);
+      const imageName = match ? match[1].toLowerCase() : '';
+      if (imageName && imageName !== 'node.exe') {
+        return false;
+      }
+      if (imageName === 'node.exe') {
+        try {
+          const cmdLine = execFileSync(
+            'powershell.exe',
+            [
+              '-NoProfile',
+              '-NonInteractive',
+              '-Command',
+              `(Get-CimInstance Win32_Process -Filter "ProcessId=${num}").CommandLine`,
+            ],
+            { encoding: 'utf8', windowsHide: true, timeout: 3000 }
+          ).trim();
+          if (cmdLine && !/paw-pace|main\.mjs|--test/i.test(cmdLine)) {
+            return false;
+          }
+        } catch {}
+      }
+      return true;
+    }
+
+    const cmdLine = execFileSync('ps', ['-p', String(num), '-o', 'args='], {
+      encoding: 'utf8',
+      timeout: 2000,
+    }).trim();
+    if (!cmdLine) return false;
+    if (!/\bnode\b/i.test(cmdLine)) return false;
+    if (!/paw-pace|main\.mjs|--test/i.test(cmdLine)) return false;
+    return true;
+  } catch {
+    return true;
   }
 }
 
@@ -1040,7 +1095,7 @@ export function createPawPaceDaemon({
   function acquirePidLock() {
     const { pidPath } = store.getPaths();
     const existing = readJsonSafeSync(pidPath, null);
-    if (existing && existing.pid && existing.pid !== process.pid && isPidAlive(existing.pid)) {
+    if (existing && existing.pid && existing.pid !== process.pid && isOurDaemonPid(existing.pid)) {
       throw new Error(`Another agy-paw-pace daemon is already running (pid=${existing.pid})`);
     }
     writeFileAtomicSync(
@@ -1243,7 +1298,7 @@ export function createPawPaceDaemon({
       version: PLUGIN_VERSION,
     });
     const pidLock = readJsonSafeSync(paths.pidPath, null);
-    const pidRunning = Boolean(pidLock && pidLock.pid && isPidAlive(pidLock.pid));
+    const pidRunning = Boolean(pidLock && pidLock.pid && isOurDaemonPid(pidLock.pid));
     return {
       plugin: PLUGIN_NAME,
       version: PLUGIN_VERSION,
