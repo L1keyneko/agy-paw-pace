@@ -69,6 +69,25 @@ export const BUBBLE_LINES_BY_LOCALE = Object.freeze({
     calibrationDone: ['一切都在计算之中~', '准确配速完成了喵！'],
     poolSwitched: ['全新的跑道…', '这里有 {pool} 可以跑呢！'],
     daemonError: ['采集异常，本喵什么都看不见呢…'],
+    forecastWeeklyReach: [
+      '按照现在的节奏，大概 {day} 天后就会用尽额度呢！',
+      '这样下去，猫猫 {day} 天后就可以休息啦 ><',
+    ],
+    forecastWeeklyFast: [
+      '猫爪看不见了呢…大概 {day} 天后就到终点了！要休息一下吗？',
+      '呼…跑、跑太快了！这样下去 {day} 天后就跑完了！',
+    ],
+    forecastWeeklyOnTime: [
+      '速度刚刚好！在重置时差不多就能跑完喔~',
+      '好厉害的节奏！猫猫也许可以在马拉松中夺冠…猫拉松？',
+    ],
+    forecastWeeklyPlenty: [
+      '猫猫还可以跑得更快喔？',
+      '摸鱼摸爽了喵！重置前用不完了喵><',
+      '诶…猫爪去哪里啦？落、落后的是本喵？',
+    ],
+    forecast5hReach: ['这个速度…猫猫再工作 {hour} 小时就可以休息啦~'],
+    forecast5hPlenty: ['这个 5 小时还剩很多米喵 ><'],
   }),
   en: Object.freeze({
     idle: ['Working hard today too, nya!', "N-not zoning out, I swear > <"],
@@ -126,6 +145,25 @@ export const BUBBLE_LINES_BY_LOCALE = Object.freeze({
     calibrationDone: ['All according to purr-calculation~', 'Pace calibration complete, nya!'],
     poolSwitched: ['A brand new track…', 'We can run on {pool} here, nya!'],
     daemonError: ["Collector hiccup—kitty can't see anything, nya…"],
+    forecastWeeklyReach: [
+      'At this pace, quota will run out in about {day} days, nya!',
+      'Keep this up and kitty gets to rest in {day} days ><',
+    ],
+    forecastWeeklyFast: [
+      "Can't even see the paws… finish line in about {day} days! Want a quick break?",
+      'Phew… t-too fast! At this speed we will finish in {day} days, nya!',
+    ],
+    forecastWeeklyOnTime: [
+      'Purr-fect pace! Should finish right around reset time~',
+      'Amazing rhythm! Maybe kitty could win a marathon… a meow-athon?',
+    ],
+    forecastWeeklyPlenty: [
+      'Kitty can run even faster, you know~?',
+      "Slacking feels great, nya! Won't finish before reset ><",
+      "Huh… where'd the paw marker go? W-wait, am I the one falling behind?!",
+    ],
+    forecast5hReach: ['At this speed… kitty can rest after {hour} more hours of work~'],
+    forecast5hPlenty: ['Still tons of treats left in this 5h window, nya ><'],
   }),
 });
 
@@ -160,6 +198,7 @@ export const MESSAGES = Object.freeze({
     'bubble.countdown.notActivated': '未激活',
     'bubble.countdown.expired': '已到期',
     'bubble.vars.calibrating': '校准中',
+    'bubble.vars.lessThanOneDay': '不到 1',
 
     // Color schemes
     'colorScheme.follow_theme': '跟随主题',
@@ -226,6 +265,8 @@ export const MESSAGES = Object.freeze({
     'settings.speed.slow': '慢速',
     'settings.resetSparkles.label': '跑道提醒动效',
     'settings.resetSparkles.desc': '重置发生时跑道出现星光动效。',
+    'settings.burnForecast.label': '开启消耗预测',
+    'settings.burnForecast.desc': '根据最近的消耗速度，在多个对话轮次后触发用尽时间预测提醒气泡。',
 
     'settings.group.petAndMarker': '桌宠与配速标记',
     'settings.petSize.label': '桌宠尺寸',
@@ -345,6 +386,7 @@ export const MESSAGES = Object.freeze({
     'bubble.countdown.notActivated': 'Inactive',
     'bubble.countdown.expired': 'Expired',
     'bubble.vars.calibrating': 'Calibrating',
+    'bubble.vars.lessThanOneDay': '<1',
 
     // Color schemes
     'colorScheme.follow_theme': 'Follow Theme',
@@ -411,6 +453,8 @@ export const MESSAGES = Object.freeze({
     'settings.speed.slow': 'Slow',
     'settings.resetSparkles.label': 'Reset Sparkles',
     'settings.resetSparkles.desc': 'Show sparkle animation on quota reset.',
+    'settings.burnForecast.label': 'Enable Burn Forecast',
+    'settings.burnForecast.desc': 'Show a depletion forecast bubble after several turns based on your recent burn rate.',
 
     'settings.group.petAndMarker': 'Pet & Marker',
     'settings.petSize.label': 'Pet Size',

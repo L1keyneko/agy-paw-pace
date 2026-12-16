@@ -157,6 +157,9 @@
   let localRemovedCheckInIds = new Set();
   let announcedCheckInIds = new Set();
   let announcedExtraResetIds = new Set();
+  let ackedBurnForecastIds = new Set();
+  let queuedBurnForecast = null;
+  let queuedBurnForecastTimer = 0;
   let sparkleDismissedByPool = Object.create(null);
   let consumedAutoCheckInIds = new Set();
   let lastNormalPetPct = null;
@@ -1622,6 +1625,70 @@
     clearTimeout(bubbleTimer);
     activeBubble.open = false;
     bubbleEl.setAttribute('data-open', '0');
+    if (queuedBurnForecast && !destroyed) {
+      clearTimeout(queuedBurnForecastTimer);
+      queuedBurnForecastTimer = setTimeout(() => {
+        queuedBurnForecastTimer = 0;
+        flushQueuedBurnForecast();
+      }, 120);
+    }
+  }
+
+  function ackBurnForecast(eventId) {
+    if (!eventId) return;
+    ackedBurnForecastIds.add(eventId);
+    sendBridge('burn_forecast_acked', { eventId });
+  }
+
+  function presentBurnForecast(notice, { pool, pace, activeBar } = {}) {
+    if (!notice || !notice.category || !BubbleEngine || !linePicker) return;
+    const locale = getLocale();
+    const baseVars = BubbleEngine.buildTemplateVars({
+      poolLabel: (pool && pool.label) || getActivePoolId(),
+      pace,
+      activeBar,
+      nowMs: Date.now(),
+      locale,
+    });
+    const extraVars = notice.vars && typeof notice.vars === 'object' ? { ...notice.vars } : {};
+    if (extraVars.dayLessThanOne) {
+      extraVars.day = tr('bubble.vars.lessThanOneDay', null, '不到 1');
+      delete extraVars.dayLessThanOne;
+    }
+    renderBubbleByCategory(notice.category, {
+      pool,
+      pace,
+      activeBar,
+      tone: 'normal',
+      overrideVars: { ...baseVars, ...extraVars },
+    });
+    ackBurnForecast(notice.id);
+  }
+
+  function flushQueuedBurnForecast() {
+    if (destroyed || paused || !queuedBurnForecast || activeBubble.open) return;
+    const notice = queuedBurnForecast;
+    const cfg = getConfig();
+    const activePoolId = getActivePoolId();
+    const pool = getActivePool();
+    const pace = getActivePace();
+    const strikeActive = Boolean(pace && pace.strikeActive);
+    const hasErr = Boolean(state && state.lastError);
+    const activeCheckIn = getActiveCheckIn();
+    if (
+      cfg.burnForecastEnabled === false ||
+      strikeActive ||
+      hasErr ||
+      !pool ||
+      notice.poolId !== activePoolId
+    ) {
+      queuedBurnForecast = null;
+      ackBurnForecast(notice.id);
+      return;
+    }
+    if (activeCheckIn) return;
+    queuedBurnForecast = null;
+    presentBurnForecast(notice, { pool, pace, activeBar: selectedBar });
   }
 
   const COLOR_SCHEME_PALETTES = Object.freeze({
@@ -2630,6 +2697,43 @@
       ) {
         criticalEnterNotifiedByCycle[resetCycleKey] = true;
         renderBubbleByCategory('criticalEnter', { pool, pace, activeBar: effectiveBar, tone: 'critical' });
+      }
+    }
+
+    // 消耗预测气泡（若当前已有气泡打开，排队等待上一个气泡自然或手动结束后再弹出）
+    const pendingForecast = state && state.pendingBurnForecast ? state.pendingBurnForecast : null;
+    if (queuedBurnForecast) {
+      if (
+        cfg.burnForecastEnabled === false ||
+        strikeActive ||
+        Boolean(errKey) ||
+        !pool ||
+        queuedBurnForecast.poolId !== activePoolId ||
+        (pendingForecast && pendingForecast.id !== queuedBurnForecast.id) ||
+        !pendingForecast
+      ) {
+        const staleId = queuedBurnForecast.id;
+        queuedBurnForecast = null;
+        if (staleId && !ackedBurnForecastIds.has(staleId)) {
+          ackBurnForecast(staleId);
+        }
+      } else if (!activeCheckIn && !activeBubble.open) {
+        flushQueuedBurnForecast();
+      }
+    }
+    if (pendingForecast && pendingForecast.id && !ackedBurnForecastIds.has(pendingForecast.id)) {
+      if (
+        cfg.burnForecastEnabled === false ||
+        strikeActive ||
+        Boolean(errKey) ||
+        !pool ||
+        pendingForecast.poolId !== activePoolId
+      ) {
+        ackBurnForecast(pendingForecast.id);
+      } else if (!activeCheckIn && !activeBubble.open) {
+        presentBurnForecast(pendingForecast, { pool, pace, activeBar: effectiveBar });
+      } else {
+        queuedBurnForecast = pendingForecast;
       }
     }
 
@@ -4049,6 +4153,7 @@
       const hasStop = inspectStopButtonPresent();
       if (!prevHadStopBtn && hasStop) {
         dismissSparklesForActivePool();
+        sendBridge('turn_started', { ts: Date.now() });
         activeTurnId += 1;
         activeTurnRefreshSuspended = false;
         startActiveTurnRefresh();

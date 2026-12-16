@@ -72,6 +72,25 @@
     calibrationDone: ['一切都在计算之中~', '准确配速完成了喵！'],
     poolSwitched: ['全新的跑道…', '这里有 {pool} 可以跑呢！'],
     daemonError: ['采集异常，本喵什么都看不见呢…'],
+    forecastWeeklyReach: [
+      '按照现在的节奏，大概 {day} 天后就会用尽额度呢！',
+      '这样下去，猫猫 {day} 天后就可以休息啦 ><',
+    ],
+    forecastWeeklyFast: [
+      '猫爪看不见了呢…大概 {day} 天后就到终点了！要休息一下吗？',
+      '呼…跑、跑太快了！这样下去 {day} 天后就跑完了！',
+    ],
+    forecastWeeklyOnTime: [
+      '速度刚刚好！在重置时差不多就能跑完喔~',
+      '好厉害的节奏！猫猫也许可以在马拉松中夺冠…猫拉松？',
+    ],
+    forecastWeeklyPlenty: [
+      '猫猫还可以跑得更快喔？',
+      '摸鱼摸爽了喵！重置前用不完了喵 ><',
+      '诶…猫爪去哪里啦？落、落后的是本喵？',
+    ],
+    forecast5hReach: ['这个速度…猫猫再工作 {hour} 小时就可以休息啦~'],
+    forecast5hPlenty: ['这个 5 小时还剩很多米喵 ><'],
   });
 
   function formatCountdown(resetMs, nowMs, locale) {

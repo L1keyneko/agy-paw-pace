@@ -10,6 +10,7 @@ const ENGINE_MODULE_ORDER = [
   'pace-calculator.mjs',
   'reset-checkin.mjs',
   'md3-pill-palette.mjs',
+  'burn-forecast.mjs',
   'index.mjs',
 ];
 

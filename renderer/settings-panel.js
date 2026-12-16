@@ -2463,6 +2463,18 @@
           card.appendChild(r.row);
         }
 
+        {
+          const r = makeRow('settings.burnForecast.label', 'settings.burnForecast.desc', {
+            titleFallback: '开启消耗预测',
+            descFallback: '根据最近的消耗速度，在多个对话轮次后触发用尽时间预测提醒气泡。',
+          });
+          refs.burnForecastToggle = makeToggle((checked) =>
+            sendPatch({ burnForecastEnabled: checked })
+          );
+          r.ctrl.appendChild(refs.burnForecastToggle.el);
+          card.appendChild(r.row);
+        }
+
         inner.appendChild(group);
       }
 
@@ -3468,6 +3480,7 @@
       refs.hoverExpandDd.setValue(toSpeedTier(cfg.hoverExpandSec, 1));
       refs.autoHideDd.setValue(toSpeedTier(cfg.autoHideSec, 1));
       refs.resetSparklesToggle.setChecked(cfg.resetSparklesEnabled !== false);
+      refs.burnForecastToggle.setChecked(cfg.burnForecastEnabled !== false);
 
       const pet = cfg.pet || {};
       const rawPetSize = Number(pet.sizePx);

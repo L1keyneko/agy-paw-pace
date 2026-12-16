@@ -23,15 +23,19 @@ import {
   endOvertimeEarly,
   enqueueCheckIns,
   enqueueExtraResetNotices,
+  evaluateBurnForecastOnTurnComplete,
   evaluatePoolPace,
   evaluateSleepStrike,
+  getActiveExemptRanges,
   parseTimeOfDayMinutes,
   reconcileOvertimeState,
+  recordBurnForecastQuestionStart,
   recordQuotaSample,
   registerStrikeClick,
   DEFAULT_FALLBACK_K,
   resetAllCalibration,
   resetPoolCalibration,
+  syncBurnForecastPoolWindow,
 } from '../engine/index.mjs';
 import * as defaultUpdater from '../updater/github-updater.mjs';
 import * as defaultShortcutGuard from '../updater/shortcut-guard.mjs';
@@ -78,6 +82,9 @@ export function sanitizeConfigPatch(rawPatch) {
   }
   if (typeof rawPatch.resetSparklesEnabled === 'boolean') {
     patch.resetSparklesEnabled = rawPatch.resetSparklesEnabled;
+  }
+  if (typeof rawPatch.burnForecastEnabled === 'boolean') {
+    patch.burnForecastEnabled = rawPatch.burnForecastEnabled;
   }
   if (typeof rawPatch.powerSaveMode === 'boolean') {
     patch.powerSaveMode = rawPatch.powerSaveMode;
@@ -354,7 +361,70 @@ export function createPawPaceDaemon({
   let selectedBar = '5h';
   let selectedTimeBar = '5h';
   const suspendedActiveTurnByWindow = new Map();
+  const burnForecastSessionsByPool = new Map();
+  let pendingBurnForecast = null;
   let updateState = null;
+
+  function findActivePoolInSnapshot(snapshot) {
+    if (!snapshot || !Array.isArray(snapshot.pools) || snapshot.pools.length === 0) return null;
+    const activePoolId = store.getState().activePoolId || 'gemini';
+    return snapshot.pools.find((p) => p && p.poolId === activePoolId) || snapshot.pools[0] || null;
+  }
+
+  function buildForecastRuntimeContext(nowMs) {
+    const cfg = store.getConfig();
+    const st = store.getState();
+    const ot = st.overtimeState || createEmptyOvertimeState();
+    const reconciled = reconcileOvertimeState(ot, nowMs, cfg.sleep);
+    const exemptRanges = getActiveExemptRanges(reconciled.state, nowMs);
+    return {
+      enabled: cfg.burnForecastEnabled !== false,
+      sleepOptions: { sleep: cfg.sleep || { enabled: false }, exemptRanges, peakHours: cfg.peakHours || null },
+      strikeActive: Boolean(reconciled.state.strike && reconciled.state.strike.active),
+      hasDaemonError: Boolean(collector.getLastError()),
+    };
+  }
+
+  function recordActivePoolForecastQuestionStart(nowMs = Date.now()) {
+    const snapshot = collector.getCachedSnapshot();
+    const pool = findActivePoolInSnapshot(snapshot);
+    if (!pool || !pool.poolId) return;
+    const ctx = buildForecastRuntimeContext(nowMs);
+    recordBurnForecastQuestionStart({
+      sessionsByPool: burnForecastSessionsByPool,
+      poolId: pool.poolId,
+      pool,
+      nowMs,
+      enabled: ctx.enabled,
+      strikeActive: ctx.strikeActive,
+      hasDaemonError: ctx.hasDaemonError,
+    });
+  }
+
+  function evaluateActivePoolForecastAfterTurn(snapshot, nowMs = Date.now()) {
+    const pool = findActivePoolInSnapshot(snapshot);
+    if (!pool || !pool.poolId) return false;
+    const ctx = buildForecastRuntimeContext(nowMs);
+    const res = evaluateBurnForecastOnTurnComplete({
+      sessionsByPool: burnForecastSessionsByPool,
+      poolId: pool.poolId,
+      pool,
+      activeBar: selectedBar,
+      enabled: ctx.enabled,
+      sleepOptions: ctx.sleepOptions,
+      nowMs,
+      strikeActive: ctx.strikeActive,
+      hasDaemonError: ctx.hasDaemonError,
+    });
+    if (res && res.triggered && res.forecast) {
+      pendingBurnForecast = {
+        id: `bf_${crypto.randomBytes(6).toString('hex')}`,
+        ...res.forecast,
+      };
+      return true;
+    }
+    return false;
+  }
 
   function hydratePersistedBarSelections() {
     const cfg = store.getConfig();
@@ -379,6 +449,20 @@ export function createPawPaceDaemon({
     const config = store.getConfig();
     let calDoc = store.getCalibration();
     let calChanged = false;
+    if (snapshot && Array.isArray(snapshot.pools)) {
+      for (const pool of snapshot.pools) {
+        if (!pool || !pool.poolId) continue;
+        const resetOccurred = syncBurnForecastPoolWindow({
+          sessionsByPool: burnForecastSessionsByPool,
+          poolId: pool.poolId,
+          pool,
+        });
+        if (resetOccurred && pendingBurnForecast && pendingBurnForecast.poolId === pool.poolId) {
+          pendingBurnForecast = null;
+        }
+      }
+    }
+
     const persistentState = store.getState();
     const anchorsByPool = { ...(persistentState.anchorsByPool || {}) };
     const prevPersistedWeekly = persistentState.lastWeeklyByPool || {};
@@ -584,6 +668,9 @@ export function createPawPaceDaemon({
         ? persistentState.pendingExtraResetNotices
         : []
       ).map((item) => ({ ...item })),
+      pendingBurnForecast: pendingBurnForecast
+        ? { ...pendingBurnForecast, vars: { ...(pendingBurnForecast.vars || {}) } }
+        : null,
       selectedBar,
       selectedTimeBar,
       deployMode: updater.detectDeployMode(store.getPaths().pluginRoot),
@@ -616,8 +703,12 @@ export function createPawPaceDaemon({
     }
 
     if (msg.type === 'model_changed') {
-      const nextPool = detectModelPoolFromText(msg.payload?.modelText, store.getState().activePoolId || 'gemini');
+      const prevPool = store.getState().activePoolId || 'gemini';
+      const nextPool = detectModelPoolFromText(msg.payload?.modelText, prevPool);
       store.saveState({ activePoolId: nextPool });
+      if (nextPool !== prevPool && pendingBurnForecast && pendingBurnForecast.poolId !== nextPool) {
+        pendingBurnForecast = null;
+      }
       collector
         .refresh({ forceRefresh: false, reason: 'model_switch', accountKey, windowId })
         .catch(() => {});
@@ -645,10 +736,22 @@ export function createPawPaceDaemon({
       return;
     }
 
+    if (msg.type === 'turn_started') {
+      const nowMs = Number(msg.payload?.ts) || Date.now();
+      recordActivePoolForecastQuestionStart(nowMs);
+      return;
+    }
+
     if (msg.type === 'turn_completed') {
       suspendedActiveTurnByWindow.delete(windowId);
       collector
         .refresh({ forceRefresh: false, reason: 'turn_end', accountKey, windowId, maxAgeMs: 0 })
+        .then((res) => {
+          const snap = (res && res.snapshot) || collector.getCachedSnapshot();
+          if (evaluateActivePoolForecastAfterTurn(snap, Date.now()) && cdpInjector) {
+            cdpInjector.broadcastState(buildPublicState()).catch(() => {});
+          }
+        })
         .catch(() => {});
       return;
     }
@@ -720,11 +823,23 @@ export function createPawPaceDaemon({
       return;
     }
 
+    if (msg.type === 'burn_forecast_acked') {
+      const targetId = msg.payload?.eventId || null;
+      if (pendingBurnForecast && (!targetId || pendingBurnForecast.id === targetId)) {
+        pendingBurnForecast = null;
+        if (cdpInjector) {
+          cdpInjector.broadcastState(buildPublicState()).catch(() => {});
+        }
+      }
+      return;
+    }
+
     if (msg.type === 'user_message_sent') {
+      const nowMs = Number(msg.payload?.ts) || Date.now();
+      recordActivePoolForecastQuestionStart(nowMs);
       if (checkInQueue.length > 0) {
         return;
       }
-      const nowMs = Number(msg.payload?.ts) || Date.now();
       const cfg = store.getConfig();
       const prevState = store.getState();
       const prevOt = prevState.overtimeState || createEmptyOvertimeState();
@@ -892,6 +1007,9 @@ export function createPawPaceDaemon({
     if (msg.type === 'update_config') {
       const sanitized = sanitizeConfigPatch(msg.payload?.patch || msg.payload);
       if (Object.keys(sanitized).length > 0) {
+        if (sanitized.burnForecastEnabled === false) {
+          pendingBurnForecast = null;
+        }
         store.saveConfig(sanitized);
         if (cdpInjector) {
           cdpInjector.broadcastState(buildPublicState()).catch(() => {});
@@ -1208,6 +1326,9 @@ export function createPawPaceDaemon({
         onReinject: async () => (cdpInjector ? cdpInjector.reinjectAll() : []),
         onUpdateConfig: async (body) => {
           const sanitized = sanitizeConfigPatch(body);
+          if (sanitized.burnForecastEnabled === false) {
+            pendingBurnForecast = null;
+          }
           const next = store.saveConfig(sanitized);
           if (cdpInjector) await cdpInjector.broadcastState(buildPublicState()).catch(() => {});
           return next;
