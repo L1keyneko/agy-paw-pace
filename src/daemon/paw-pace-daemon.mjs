@@ -106,7 +106,7 @@ export function sanitizeConfigPatch(rawPatch) {
     patch.statusPillMode = rawPatch.showStatusPill ? 'full' : 'off';
   }
   if (rawPatch.lowQuotaThresholdPct !== undefined) {
-    patch.lowQuotaThresholdPct = Math.round(clampNum(rawPatch.lowQuotaThresholdPct, 1, 50, 10));
+    patch.lowQuotaThresholdPct = Math.round(clampNum(rawPatch.lowQuotaThresholdPct, 0, 50, 10));
   }
 
   if (rawPatch.sleep && typeof rawPatch.sleep === 'object') {

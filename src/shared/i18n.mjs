@@ -359,6 +359,7 @@ export const MESSAGES = Object.freeze({
     'settings.markerImage.desc': '填写自定义的配速标记图片本地路径或 URL 链接，留空返回默认像素猫爪。',
     'settings.markerImage.placeholder': '留空使用内置像素猫爪（支持本地路径或 URL）',
     'settings.common.off': '关闭',
+    'settings.common.resetDefault': '重置为默认',
 
     'settings.group.algorithm': '配速算法',
     'settings.fiveHourMode.label': '5 小时跑道换算模式',
@@ -572,6 +573,7 @@ export const MESSAGES = Object.freeze({
     'settings.markerImage.desc': 'Local path or URL for marker image; blank uses default paw.',
     'settings.markerImage.placeholder': 'Blank for built-in pixel paw (path or URL)',
     'settings.common.off': 'Off',
+    'settings.common.resetDefault': 'Reset to default',
 
     'settings.group.algorithm': 'Pacing',
     'settings.fiveHourMode.label': '5h Bar Mode',

@@ -421,7 +421,12 @@ test('settings-panel mounts into sidebar below Not in Project with Plugins title
   sandbox.globalThis = sandbox;
   vm.runInNewContext(fs.readFileSync(path.resolve('renderer', 'settings-panel.js'), 'utf8'), sandbox);
 
-  const sp = sandbox.__AGY_PAW_PACE_MODS__.settingsPanel.createSettingsPanel({ sendBridge() {} });
+  const sent = [];
+  const sp = sandbox.__AGY_PAW_PACE_MODS__.settingsPanel.createSettingsPanel({
+    sendBridge(type, payload) {
+      sent.push({ type, payload });
+    },
+  });
   assert.equal(sp.sync({ version: '0.1.0', config: {} }, { theme: 'light' }), true);
   assert.equal(sp.getDiagnostics().mode, 'sidebar');
   assert.equal(sp.getDiagnostics().sidebarActive, false);
@@ -453,14 +458,14 @@ test('sanitizeConfigPatch clamps numbers and rejects invalid repo/sleep values',
   const clean = sanitizeConfigPatch({
     autoHideSec: 999,
     hoverExpandSec: -5,
-    lowQuotaThresholdPct: 0,
+    lowQuotaThresholdPct: -3,
     sleep: { enabled: true, start: '23:30', end: '99:99' },
     barDirection: 'right_aligned',
     updater: { repo: 'https://github.com/L1keyneko/agy-paw-pace.git', autoCheckOnStartup: false },
   });
   assert.equal(clean.autoHideSec, 60);
   assert.equal(clean.hoverExpandSec, 0);
-  assert.equal(clean.lowQuotaThresholdPct, 1);
+  assert.equal(clean.lowQuotaThresholdPct, 0);
   assert.equal(clean.sleep.start, '23:30');
   assert.equal(clean.sleep.end, undefined);
   assert.equal(clean.updater.repo, 'L1keyneko/agy-paw-pace');
@@ -602,7 +607,12 @@ test('daemon runs silent auto-update on startup without immediate restart and su
 test('settings-panel collapses dependent rows when timeBar, sleep, or autoUpdate toggles are off', () => {
   const { sandbox } = createSettingsSandboxDom();
   vm.runInNewContext(fs.readFileSync(path.resolve('renderer', 'settings-panel.js'), 'utf8'), sandbox);
-  const sp = sandbox.__AGY_PAW_PACE_MODS__.settingsPanel.createSettingsPanel({ sendBridge() {} });
+  const sent = [];
+  const sp = sandbox.__AGY_PAW_PACE_MODS__.settingsPanel.createSettingsPanel({
+    sendBridge(type, payload) {
+      sent.push({ type, payload });
+    },
+  });
 
   const findByAttr = (node, attr, val) => {
     const out = [];
@@ -676,7 +686,40 @@ test('settings-panel collapses dependent rows when timeBar, sleep, or autoUpdate
   assert.equal(pmImgRow.hidden, true);
   assert.equal(pmImgInp.value, 'https://example.com/paw.png');
 
+  // 点击桌宠尺寸和配速标记尺寸前的重置按钮恢复默认值（32px / 12px）
+  const petSizeResetBtn = findByAttr(sec, 'data-setting', 'pet-size-reset')[0];
+  const pmSizeResetBtn = findByAttr(sec, 'data-setting', 'pace-marker-size-reset')[0];
+  assert.ok(petSizeResetBtn && pmSizeResetBtn);
+  sent.length = 0;
+  petSizeResetBtn.dispatchEvent({ type: 'click' });
+  assert.equal(petSizeInp.value, '32');
+  assert.equal(petSpriteRow.hidden, false);
+  assert.ok(sent.some((m) => m.type === 'update_config' && m.payload.patch?.pet?.sizePx === 32));
+
+  pmSizeResetBtn.dispatchEvent({ type: 'click' });
+  assert.equal(pmSizeInp.value, '12');
+  assert.equal(pmImgRow.hidden, false);
+  assert.ok(sent.some((m) => m.type === 'update_config' && m.payload.patch?.paceMarker?.sizePx === 12));
+
+  // 限额告警阈值和时间告警在 0% 时右侧显示「关闭」
+  const lowQuotaInp = findByAttr(sec, 'data-setting', 'low-quota-threshold')[0];
+  const timeAlertInp = findByAttr(sec, 'data-setting', 'time-bar-alert-threshold')[0];
+  assert.ok(lowQuotaInp && timeAlertInp);
+  assert.equal(lowQuotaInp.min, '0');
+  sp.sync({
+    version: '0.1.0',
+    config: {
+      lowQuotaThresholdPct: 0,
+      timeBar: { enabled: true, alertThresholdPct: 0 },
+    },
+  }, { theme: 'light' });
+  assert.equal(lowQuotaInp.value, '0');
+  assert.equal(lowQuotaInp.parentNode.children[lowQuotaInp.parentNode.children.length - 1].textContent, '关闭');
+  assert.equal(timeAlertInp.value, '0');
+  assert.equal(timeAlertInp.parentNode.children[timeAlertInp.parentNode.children.length - 1].textContent, '关闭');
+
   // 校验最小尺寸钳位与 0 关闭
+  assert.equal(sanitizeConfigPatch({ lowQuotaThresholdPct: 0 }).lowQuotaThresholdPct, 0);
   assert.equal(sanitizeConfigPatch({ pet: { sizePx: 0 } }).pet.sizePx, 0);
   assert.equal(sanitizeConfigPatch({ pet: { sizePx: 12 } }).pet.sizePx, 20);
   assert.equal(sanitizeConfigPatch({ paceMarker: { sizePx: 0 } }).paceMarker.sizePx, 0);

@@ -389,7 +389,10 @@ export function classifyPaceStatus({
   const vPct = clampPct(virtualPct);
   const diffPct = effectiveActualPct - vPct;
   const hitWeeklyCap = Boolean(hasWeeklyCap && rawActual >= cap - 1e-6);
-  const isCritical = Boolean(activated && (effectiveActualPct <= lowQuotaThresholdPct || hitWeeklyCap));
+  const isCritical = Boolean(
+    activated &&
+      ((lowQuotaThresholdPct > 0 && effectiveActualPct <= lowQuotaThresholdPct) || hitWeeklyCap)
+  );
 
   const visualState = !activated ? 'idle' : diffPct < 0 ? 'over' : 'surplus';
 

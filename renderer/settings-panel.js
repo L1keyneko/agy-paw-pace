@@ -30,6 +30,7 @@
 
   const CHEVRON_DOWN_SVG = `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   const CHECK_SVG = `<svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M3 7.5L5.8 10.3L11.2 4.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  const RESET_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8a4.5 4.5 0 1 0 1.2-3.07L3 6.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 3.25V6.5h3.25" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
   const COLOR_SCHEME_OPTIONS = Object.freeze([
     {
@@ -916,6 +917,36 @@
   font-weight: 500;
   color: var(--pp-text);
   font-variant-numeric: tabular-nums;
+}
+
+.pp-slider-reset {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--pp-muted);
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 140ms ease, color 140ms ease, transform 140ms ease;
+}
+
+.pp-slider-reset:hover {
+  background: var(--pp-input-bg);
+  color: var(--pp-text);
+}
+
+.pp-slider-reset:active {
+  transform: scale(0.92);
+}
+
+.pp-slider-reset svg {
+  display: block;
 }
 
 /* 浅灰圆角输入框 & 原生风格自定义下拉菜单（图二） */
@@ -2345,14 +2376,15 @@
           const wrap = makeEl('div', 'pp-slider-wrap');
           const range = makeEl('input', 'pp-range');
           range.type = 'range';
-          range.min = '1';
+          range.min = '0';
           range.max = '50';
           range.step = '1';
+          range.setAttribute('data-setting', 'low-quota-threshold');
           const valEl = makeEl('span', 'pp-slider-val', '10%');
           const onLowPct = () => {
-            const v = Number(range.value);
+            const v = Math.round(Number(range.value));
             updateSliderVisual(range);
-            valEl.textContent = `${Math.round(v)}%`;
+            valEl.textContent = v <= 0 ? tr('settings.common.off', null, '关闭') : `${v}%`;
             sendPatch({ lowQuotaThresholdPct: v });
           };
           range.addEventListener('input', onLowPct);
@@ -2511,11 +2543,11 @@
           range.max = '50';
           range.step = '1';
           range.setAttribute('data-setting', 'time-bar-alert-threshold');
-          const valEl = makeEl('span', 'pp-slider-val', '5%');
+          const valEl = makeEl('span', 'pp-slider-val', '10%');
           const onTimeBarAlert = () => {
-            const v = Number(range.value);
+            const v = Math.round(Number(range.value));
             updateSliderVisual(range);
-            valEl.textContent = `${Math.round(v)}%`;
+            valEl.textContent = v <= 0 ? tr('settings.common.off', null, '关闭') : `${v}%`;
             sendPatch({ timeBar: { alertThresholdPct: v } });
           };
           range.addEventListener('input', onTimeBarAlert);
@@ -2678,11 +2710,28 @@
             }
             sendPatch({ pet: { sizePx: effective } });
           };
+          const resetBtn = makeEl('button', 'pp-slider-reset');
+          resetBtn.type = 'button';
+          resetBtn.innerHTML = RESET_ICON_SVG;
+          resetBtn.setAttribute('data-setting', 'pet-size-reset');
+          const updatePetResetTip = () => {
+            const tip = tr('settings.common.resetDefault', null, '重置为默认');
+            resetBtn.title = tip;
+            resetBtn.setAttribute('aria-label', tip);
+          };
+          updatePetResetTip();
+          i18nUpdaters.push(updatePetResetTip);
+          resetBtn.addEventListener('click', () => {
+            range.value = '32';
+            onSize();
+          });
           range.addEventListener('input', onSize);
           range.addEventListener('change', onSize);
           updateSliderVisual(range);
           refs.petSizeInp = range;
           refs.petSizeVal = valEl;
+          refs.petSizeResetBtn = resetBtn;
+          wrap.appendChild(resetBtn);
           wrap.appendChild(range);
           wrap.appendChild(valEl);
           r.ctrl.appendChild(wrap);
@@ -3061,11 +3110,28 @@
             if (refs.paceMarkerImageRow) refs.paceMarkerImageRow.hidden = effective <= 0;
             sendPatch({ paceMarker: { sizePx: effective } });
           };
+          const resetBtn = makeEl('button', 'pp-slider-reset');
+          resetBtn.type = 'button';
+          resetBtn.innerHTML = RESET_ICON_SVG;
+          resetBtn.setAttribute('data-setting', 'pace-marker-size-reset');
+          const updateMarkerResetTip = () => {
+            const tip = tr('settings.common.resetDefault', null, '重置为默认');
+            resetBtn.title = tip;
+            resetBtn.setAttribute('aria-label', tip);
+          };
+          updateMarkerResetTip();
+          i18nUpdaters.push(updateMarkerResetTip);
+          resetBtn.addEventListener('click', () => {
+            range.value = '12';
+            onMarkerSize();
+          });
           range.addEventListener('input', onMarkerSize);
           range.addEventListener('change', onMarkerSize);
           updateSliderVisual(range);
           refs.paceMarkerSizeInp = range;
           refs.paceMarkerSizeVal = valEl;
+          refs.paceMarkerSizeResetBtn = resetBtn;
+          wrap.appendChild(resetBtn);
           wrap.appendChild(range);
           wrap.appendChild(valEl);
           r.ctrl.appendChild(wrap);
@@ -3895,12 +3961,14 @@
 
       refs.dirSeg.setActive(cfg.barDirection === 'right_aligned' ? 'right_aligned' : 'standard');
 
-      const lowPct = Number.isFinite(Number(cfg.lowQuotaThresholdPct)) ? Number(cfg.lowQuotaThresholdPct) : 10;
+      const lowPct = Number.isFinite(Number(cfg.lowQuotaThresholdPct))
+        ? Math.min(50, Math.max(0, Math.round(Number(cfg.lowQuotaThresholdPct))))
+        : 10;
       if (!isNodeFocused(refs.lowPctInp)) {
         refs.lowPctInp.value = String(lowPct);
         updateSliderVisual(refs.lowPctInp);
       }
-      refs.lowPctVal.textContent = `${Math.round(lowPct)}%`;
+      refs.lowPctVal.textContent = lowPct <= 0 ? tr('settings.common.off', null, '关闭') : `${lowPct}%`;
 
       refs.powerSaveToggle.setChecked(cfg.powerSaveMode === true);
 
@@ -3964,7 +4032,8 @@
         refs.timeBarAlertInp.value = String(tbAlertPct);
         updateSliderVisual(refs.timeBarAlertInp);
       }
-      refs.timeBarAlertVal.textContent = `${tbAlertPct}%`;
+      refs.timeBarAlertVal.textContent =
+        tbAlertPct <= 0 ? tr('settings.common.off', null, '关闭') : `${tbAlertPct}%`;
 
       const rawBubbleSec = cfg.bubble && cfg.bubble.autoCloseSec;
       const bubbleSec = rawBubbleSec === undefined || rawBubbleSec === null ? 5 : Number(rawBubbleSec);
