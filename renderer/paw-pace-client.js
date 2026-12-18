@@ -4216,6 +4216,13 @@
 
   petHitEl.addEventListener('pointerdown', (evt) => {
     if (evt && evt.target && bubbleEl.contains && bubbleEl.contains(evt.target)) return;
+    if (evt && evt.button === 2) {
+      restoreWindowFocusOnInteraction();
+      unlockSfx();
+      playSfx('click');
+      setPetPressed();
+      return;
+    }
     if (evt && evt.button !== undefined && evt.button !== 0) return;
 
     // 点击/按下桌宠时中断未展开的悬停展开计时，不展开详情
@@ -4744,6 +4751,7 @@
 
   function onWindowBlur() {
     windowFocused = false;
+    releasePetPressed({ immediate: true });
     stopAllSfxLoops();
     stopHostPointerTracking();
     if (!activeBubble.fromPetClick && !activeBubble.isFeatureTips) {
