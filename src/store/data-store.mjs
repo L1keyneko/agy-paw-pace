@@ -32,6 +32,7 @@ const DEFAULT_STATE = Object.freeze({
   lastResetByPool: {},
   lastWeeklyByPool: {},
   pendingExtraResetNotices: [],
+  burnForecastSessionsByPool: {},
   anchorsByPool: {},
   overtimeState: {
     overtime: null,

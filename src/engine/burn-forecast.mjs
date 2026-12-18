@@ -12,6 +12,7 @@ export const BURN_FORECAST_MAX_TURNS = 10;
 export const BURN_FORECAST_MIN_AWAKE_MS = 30 * MINUTE_MS;
 export const BURN_FORECAST_MIN_5H_BURN_PCT = 5;
 export const BURN_FORECAST_TIE_TOLERANCE_MS = HOUR_MS;
+export const BURN_FORECAST_IDLE_RESET_MS = 5 * HOUR_MS;
 
 export const WEEKLY_FAST_LEAD_DAYS = 3.5;
 export const WEEKLY_REACH_LEAD_DAYS = 1.5;
@@ -87,8 +88,11 @@ export function createBurnForecastSession(poolId, randomFn = Math.random) {
     poolId: String(poolId || ''),
     active: false,
     startMs: 0,
+    lastConsumptionAtMs: 0,
     startWeeklyPct: null,
     startFiveHourPct: null,
+    lastObservedWeeklyPct: null,
+    lastObservedFiveHourPct: null,
     weekResetMs: 0,
     fiveHourResetMs: 0,
     turnCount: 0,
@@ -100,13 +104,136 @@ export function resetBurnForecastSession(session, randomFn = Math.random) {
   if (!session) return null;
   session.active = false;
   session.startMs = 0;
+  session.lastConsumptionAtMs = 0;
   session.startWeeklyPct = null;
   session.startFiveHourPct = null;
+  session.lastObservedWeeklyPct = null;
+  session.lastObservedFiveHourPct = null;
   session.weekResetMs = 0;
   session.fiveHourResetMs = 0;
   session.turnCount = 0;
   session.targetTurns = pickRandomForecastTargetTurns(randomFn);
   return session;
+}
+
+export function hasBurnForecastIdleExpired(session, nowMs = Date.now()) {
+  if (!session || !session.active || !Number.isFinite(nowMs)) return false;
+  const lastAt = Number(session.lastConsumptionAtMs) || Number(session.startMs) || 0;
+  if (lastAt <= 0) return false;
+  return nowMs - lastAt >= BURN_FORECAST_IDLE_RESET_MS;
+}
+
+function observePoolConsumption(session, pool, nowMs) {
+  if (!session || !session.active || !pool) return false;
+  let consumed = false;
+
+  if (pool.weekly && Number.isFinite(Number(pool.weekly.remainingPct))) {
+    const curWk = clampPct(pool.weekly.remainingPct);
+    if (session.lastObservedWeeklyPct !== null && curWk < session.lastObservedWeeklyPct - 1e-6) {
+      consumed = true;
+    }
+    session.lastObservedWeeklyPct = curWk;
+  }
+
+  if (pool.fiveHour && !pool.fiveHour.unactivated && Number.isFinite(Number(pool.fiveHour.remainingPct))) {
+    const curFh = clampPct(pool.fiveHour.remainingPct);
+    if (session.lastObservedFiveHourPct !== null && curFh < session.lastObservedFiveHourPct - 1e-6) {
+      consumed = true;
+    }
+    session.lastObservedFiveHourPct = curFh;
+  }
+
+  if (consumed && Number.isFinite(nowMs) && nowMs > (Number(session.lastConsumptionAtMs) || 0)) {
+    session.lastConsumptionAtMs = nowMs;
+  }
+  return consumed;
+}
+
+/**
+ * 将内存中的按池统计序列化为可持久化的普通对象。
+ */
+export function serializeBurnForecastSessions(sessionsByPool) {
+  const out = {};
+  if (!sessionsByPool || typeof sessionsByPool.entries !== 'function') return out;
+  for (const [poolId, s] of sessionsByPool.entries()) {
+    if (!poolId || !s || typeof s !== 'object') continue;
+    out[String(poolId)] = {
+      poolId: String(s.poolId || poolId),
+      active: Boolean(s.active),
+      startMs: Number.isFinite(Number(s.startMs)) ? Number(s.startMs) : 0,
+      lastConsumptionAtMs: Number.isFinite(Number(s.lastConsumptionAtMs)) ? Number(s.lastConsumptionAtMs) : 0,
+      startWeeklyPct: Number.isFinite(Number(s.startWeeklyPct)) ? clampPct(s.startWeeklyPct) : null,
+      startFiveHourPct: Number.isFinite(Number(s.startFiveHourPct)) ? clampPct(s.startFiveHourPct) : null,
+      lastObservedWeeklyPct: Number.isFinite(Number(s.lastObservedWeeklyPct)) ? clampPct(s.lastObservedWeeklyPct) : null,
+      lastObservedFiveHourPct: Number.isFinite(Number(s.lastObservedFiveHourPct))
+        ? clampPct(s.lastObservedFiveHourPct)
+        : null,
+      weekResetMs: Number.isFinite(Number(s.weekResetMs)) ? Number(s.weekResetMs) : 0,
+      fiveHourResetMs: Number.isFinite(Number(s.fiveHourResetMs)) ? Number(s.fiveHourResetMs) : 0,
+      turnCount: Number.isInteger(Number(s.turnCount)) && Number(s.turnCount) >= 0 ? Number(s.turnCount) : 0,
+      targetTurns:
+        Number.isInteger(Number(s.targetTurns)) &&
+        Number(s.targetTurns) >= BURN_FORECAST_MIN_TURNS &&
+        Number(s.targetTurns) <= BURN_FORECAST_MAX_TURNS
+          ? Number(s.targetTurns)
+          : BURN_FORECAST_MIN_TURNS,
+    };
+  }
+  return out;
+}
+
+/**
+ * 从持久化对象恢复按池统计；已超过 5h 无消耗的记录会自动重置。
+ */
+export function hydrateBurnForecastSessions(rawMap, nowMs = Date.now(), randomFn = Math.random) {
+  const map = new Map();
+  if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return map;
+  for (const [poolId, raw] of Object.entries(rawMap)) {
+    if (!poolId || !raw || typeof raw !== 'object') continue;
+    const base = createBurnForecastSession(poolId, randomFn);
+    base.active = Boolean(raw.active);
+    base.startMs = Number.isFinite(Number(raw.startMs)) ? Number(raw.startMs) : 0;
+    base.lastConsumptionAtMs = Number.isFinite(Number(raw.lastConsumptionAtMs))
+      ? Number(raw.lastConsumptionAtMs)
+      : base.startMs;
+    base.startWeeklyPct =
+      raw.startWeeklyPct !== null && raw.startWeeklyPct !== undefined && Number.isFinite(Number(raw.startWeeklyPct))
+        ? clampPct(raw.startWeeklyPct)
+        : null;
+    base.startFiveHourPct =
+      raw.startFiveHourPct !== null &&
+      raw.startFiveHourPct !== undefined &&
+      Number.isFinite(Number(raw.startFiveHourPct))
+        ? clampPct(raw.startFiveHourPct)
+        : null;
+    base.lastObservedWeeklyPct =
+      raw.lastObservedWeeklyPct !== null &&
+      raw.lastObservedWeeklyPct !== undefined &&
+      Number.isFinite(Number(raw.lastObservedWeeklyPct))
+        ? clampPct(raw.lastObservedWeeklyPct)
+        : base.startWeeklyPct;
+    base.lastObservedFiveHourPct =
+      raw.lastObservedFiveHourPct !== null &&
+      raw.lastObservedFiveHourPct !== undefined &&
+      Number.isFinite(Number(raw.lastObservedFiveHourPct))
+        ? clampPct(raw.lastObservedFiveHourPct)
+        : base.startFiveHourPct;
+    base.weekResetMs = Number.isFinite(Number(raw.weekResetMs)) ? Number(raw.weekResetMs) : 0;
+    base.fiveHourResetMs = Number.isFinite(Number(raw.fiveHourResetMs)) ? Number(raw.fiveHourResetMs) : 0;
+    base.turnCount = Number.isInteger(Number(raw.turnCount)) && Number(raw.turnCount) >= 0 ? Number(raw.turnCount) : 0;
+    if (
+      Number.isInteger(Number(raw.targetTurns)) &&
+      Number(raw.targetTurns) >= BURN_FORECAST_MIN_TURNS &&
+      Number(raw.targetTurns) <= BURN_FORECAST_MAX_TURNS
+    ) {
+      base.targetTurns = Number(raw.targetTurns);
+    }
+    if (base.active && (base.startMs <= 0 || hasBurnForecastIdleExpired(base, nowMs))) {
+      resetBurnForecastSession(base, randomFn);
+    }
+    map.set(poolId, base);
+  }
+  return map;
 }
 
 function getPoolResetInfo(pool) {
@@ -173,7 +300,7 @@ export function recordBurnForecastQuestionStart({
   if (!enabled || strikeActive || hasDaemonError) return { started: false, reason: 'suppressed' };
 
   const session = getOrCreateSession(sessionsByPool, poolId, randomFn);
-  if (session.active && hasBurnForecastWindowReset(session, pool)) {
+  if (session.active && (hasBurnForecastWindowReset(session, pool) || hasBurnForecastIdleExpired(session, nowMs))) {
     resetBurnForecastSession(session, randomFn);
   }
 
@@ -186,16 +313,21 @@ export function recordBurnForecastQuestionStart({
   }
 
   const { wkReset, fhReset } = getPoolResetInfo(pool);
-  session.active = true;
-  session.startMs = nowMs;
-  session.startWeeklyPct =
+  const startWk =
     pool.weekly && Number.isFinite(Number(pool.weekly.remainingPct))
       ? clampPct(pool.weekly.remainingPct)
       : null;
-  session.startFiveHourPct =
+  const startFh =
     pool.fiveHour && Number.isFinite(Number(pool.fiveHour.remainingPct))
       ? clampPct(pool.fiveHour.remainingPct)
       : null;
+  session.active = true;
+  session.startMs = nowMs;
+  session.lastConsumptionAtMs = nowMs;
+  session.startWeeklyPct = startWk;
+  session.startFiveHourPct = startFh;
+  session.lastObservedWeeklyPct = startWk;
+  session.lastObservedFiveHourPct = startFh;
   session.weekResetMs = wkReset;
   session.fiveHourResetMs = fhReset;
   session.turnCount = 0;
@@ -204,22 +336,24 @@ export function recordBurnForecastQuestionStart({
 }
 
 /**
- * 同步检查指定额度池是否发生了窗口重置；若重置则清空该池统计。
+ * 同步检查指定额度池是否发生了窗口重置、5h 无消耗超时，或观测到新的额度消耗。
  */
 export function syncBurnForecastPoolWindow({
   sessionsByPool,
   poolId,
   pool,
+  nowMs = Date.now(),
   randomFn = Math.random,
 } = {}) {
-  if (!sessionsByPool || !poolId || !pool) return false;
+  if (!sessionsByPool || !poolId || !pool) return { reset: false, consumed: false };
   const session = sessionsByPool.get(poolId);
-  if (!session || !session.active) return false;
-  if (hasBurnForecastWindowReset(session, pool)) {
+  if (!session || !session.active) return { reset: false, consumed: false };
+  if (hasBurnForecastWindowReset(session, pool) || hasBurnForecastIdleExpired(session, nowMs)) {
     resetBurnForecastSession(session, randomFn);
-    return true;
+    return { reset: true, consumed: false };
   }
-  return false;
+  const consumed = observePoolConsumption(session, pool, nowMs);
+  return { reset: false, consumed };
 }
 
 /**
@@ -249,6 +383,13 @@ export function evaluateBurnForecastOnTurnComplete({
     resetBurnForecastSession(session, randomFn);
     return { triggered: false, reason: 'window_reset', reset: true };
   }
+
+  if (hasBurnForecastIdleExpired(session, nowMs)) {
+    resetBurnForecastSession(session, randomFn);
+    return { triggered: false, reason: 'idle_expired', reset: true };
+  }
+
+  observePoolConsumption(session, pool, nowMs);
 
   const { wkReset, fhReset, fhActive } = getPoolResetInfo(pool);
   if (session.weekResetMs <= 0 && wkReset > 0) {

@@ -27,6 +27,7 @@ import {
   evaluatePoolPace,
   evaluateSleepStrike,
   getActiveExemptRanges,
+  hydrateBurnForecastSessions,
   parseTimeOfDayMinutes,
   reconcileOvertimeState,
   recordBurnForecastQuestionStart,
@@ -35,6 +36,7 @@ import {
   DEFAULT_FALLBACK_K,
   resetAllCalibration,
   resetPoolCalibration,
+  serializeBurnForecastSessions,
   syncBurnForecastPoolWindow,
 } from '../engine/index.mjs';
 import * as defaultUpdater from '../updater/github-updater.mjs';
@@ -398,9 +400,23 @@ export function createPawPaceDaemon({
   let selectedBar = '5h';
   let selectedTimeBar = '5h';
   const suspendedActiveTurnByWindow = new Map();
-  const burnForecastSessionsByPool = new Map();
+  let burnForecastSessionsByPool = new Map();
   let pendingBurnForecast = null;
   let updateState = null;
+
+  function persistBurnForecastSessions() {
+    store.saveState({
+      burnForecastSessionsByPool: serializeBurnForecastSessions(burnForecastSessionsByPool),
+    });
+  }
+
+  function hydratePersistedBurnForecastSessions(nowMs = Date.now()) {
+    const st = store.getState();
+    burnForecastSessionsByPool = hydrateBurnForecastSessions(
+      st && st.burnForecastSessionsByPool ? st.burnForecastSessionsByPool : {},
+      nowMs
+    );
+  }
 
   function findActivePoolInSnapshot(snapshot) {
     if (!snapshot || !Array.isArray(snapshot.pools) || snapshot.pools.length === 0) return null;
@@ -427,7 +443,7 @@ export function createPawPaceDaemon({
     const pool = findActivePoolInSnapshot(snapshot);
     if (!pool || !pool.poolId) return;
     const ctx = buildForecastRuntimeContext(nowMs);
-    recordBurnForecastQuestionStart({
+    const res = recordBurnForecastQuestionStart({
       sessionsByPool: burnForecastSessionsByPool,
       poolId: pool.poolId,
       pool,
@@ -436,6 +452,9 @@ export function createPawPaceDaemon({
       strikeActive: ctx.strikeActive,
       hasDaemonError: ctx.hasDaemonError,
     });
+    if (res && res.started) {
+      persistBurnForecastSessions();
+    }
   }
 
   function evaluateActivePoolForecastAfterTurn(snapshot, nowMs = Date.now()) {
@@ -453,6 +472,9 @@ export function createPawPaceDaemon({
       strikeActive: ctx.strikeActive,
       hasDaemonError: ctx.hasDaemonError,
     });
+    if (res && (res.triggered || res.reset || res.reason !== 'inactive' && res.reason !== 'suppressed' && res.reason !== 'invalid')) {
+      persistBurnForecastSessions();
+    }
     if (res && res.triggered && res.forecast) {
       pendingBurnForecast = {
         id: `bf_${crypto.randomBytes(6).toString('hex')}`,
@@ -486,15 +508,20 @@ export function createPawPaceDaemon({
     const config = store.getConfig();
     let calDoc = store.getCalibration();
     let calChanged = false;
+    let forecastSessionsChanged = false;
     if (snapshot && Array.isArray(snapshot.pools)) {
       for (const pool of snapshot.pools) {
         if (!pool || !pool.poolId) continue;
-        const resetOccurred = syncBurnForecastPoolWindow({
+        const syncRes = syncBurnForecastPoolWindow({
           sessionsByPool: burnForecastSessionsByPool,
           poolId: pool.poolId,
           pool,
+          nowMs,
         });
-        if (resetOccurred && pendingBurnForecast && pendingBurnForecast.poolId === pool.poolId) {
+        if (syncRes.reset || syncRes.consumed) {
+          forecastSessionsChanged = true;
+        }
+        if (syncRes.reset && pendingBurnForecast && pendingBurnForecast.poolId === pool.poolId) {
           pendingBurnForecast = null;
         }
       }
@@ -645,12 +672,15 @@ export function createPawPaceDaemon({
       }
     }
 
-    if (stateChanged) {
+    if (stateChanged || forecastSessionsChanged) {
       store.saveState({
         anchorsByPool,
         overtimeState: strikeEval.state,
         lastWeeklyByPool: nextWeeklyByPool,
         pendingExtraResetNotices,
+        ...(forecastSessionsChanged
+          ? { burnForecastSessionsByPool: serializeBurnForecastSessions(burnForecastSessionsByPool) }
+          : {}),
       });
     }
   }
@@ -1403,6 +1433,7 @@ export function createPawPaceDaemon({
     }
 
     hydratePersistedBarSelections();
+    hydratePersistedBurnForecastSessions();
     const startupCfg = store.getConfig();
 
     if (cdpInjector) {

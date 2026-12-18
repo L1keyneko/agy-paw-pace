@@ -1,13 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  BURN_FORECAST_IDLE_RESET_MS,
   DAY_MS,
   HOUR_MS,
   MINUTE_MS,
   advanceAwakeDuration,
   evaluateBurnForecastOnTurnComplete,
+  hasBurnForecastIdleExpired,
+  hydrateBurnForecastSessions,
   pickRandomForecastTargetTurns,
   recordBurnForecastQuestionStart,
+  serializeBurnForecastSessions,
   syncBurnForecastPoolWindow,
 } from '../src/engine/index.mjs';
 import { DEFAULT_CONFIG, reconcileConfig } from '../src/shared/constants.mjs';
@@ -199,7 +203,7 @@ test('切额度池保留原池统计，切回原池可继续累计；窗口重�
   }
 
   // claude 窗口重置后清空 claude 统计
-  const resetOccurred = syncBurnForecastPoolWindow({
+  const syncRes = syncBurnForecastPoolWindow({
     sessionsByPool: sessions,
     poolId: 'claude',
     pool: makePool({
@@ -208,11 +212,82 @@ test('切额度池保留原池统计，切回原池可继续累计；窗口重�
       fiveHourPct: 100,
       fiveHourResetMs: BASE_TIME + 9 * HOUR_MS,
     }),
+    nowMs: BASE_TIME + 40 * MINUTE_MS,
     randomFn: fixedRand,
   });
-  assert.equal(resetOccurred, true);
+  assert.equal(syncRes.reset, true);
   assert.equal(sessions.get('claude').active, false);
   assert.equal(sessions.get('claude').turnCount, 0);
+});
+
+test('5h 内无额度消耗自动重置，有消耗则续期；重启恢复保留未超时统计并清空超时统计', () => {
+  const sessions = new Map();
+  const fixedRand = () => 0; // targetTurns = 5
+
+  // 1) 在 BASE_TIME 启动统计（使用较远重置时间，避免触发窗口重置）
+  const startPool = makePool({
+    poolId: 'gemini',
+    weeklyPct: 80,
+    weeklyResetMs: BASE_TIME + 6 * DAY_MS,
+    fiveHourPct: 80,
+    fiveHourResetMs: BASE_TIME + 12 * HOUR_MS,
+  });
+  recordBurnForecastQuestionStart({
+    sessionsByPool: sessions,
+    poolId: 'gemini',
+    pool: startPool,
+    nowMs: BASE_TIME,
+    randomFn: fixedRand,
+  });
+
+  // 2) 3 小时后产生消耗 -> 刷新 lastConsumptionAtMs，不重置
+  const t3h = BASE_TIME + 3 * HOUR_MS;
+  const syncConsumed = syncBurnForecastPoolWindow({
+    sessionsByPool: sessions,
+    poolId: 'gemini',
+    pool: makePool({
+      poolId: 'gemini',
+      weeklyPct: 79,
+      weeklyResetMs: BASE_TIME + 6 * DAY_MS,
+      fiveHourPct: 75,
+      fiveHourResetMs: BASE_TIME + 12 * HOUR_MS,
+    }),
+    nowMs: t3h,
+    randomFn: fixedRand,
+  });
+  assert.equal(syncConsumed.reset, false);
+  assert.equal(syncConsumed.consumed, true);
+  assert.equal(sessions.get('gemini').lastConsumptionAtMs, t3h);
+
+  // 3) 距离起点 6h，但距离上次消耗仅 3h (< 5h) -> 模拟关闭界面后重启恢复，应保留统计
+  const serialized = serializeBurnForecastSessions(sessions);
+  const restoredActive = hydrateBurnForecastSessions(serialized, BASE_TIME + 6 * HOUR_MS, fixedRand);
+  assert.equal(restoredActive.get('gemini').active, true);
+  assert.equal(restoredActive.get('gemini').lastConsumptionAtMs, t3h);
+  assert.equal(hasBurnForecastIdleExpired(restoredActive.get('gemini'), BASE_TIME + 6 * HOUR_MS), false);
+
+  // 4) 距离上次消耗满 5h (t3h + 5h = BASE_TIME + 8h) 无新消耗 -> 重启恢复自动清空
+  const tExpired = t3h + BURN_FORECAST_IDLE_RESET_MS;
+  const restoredExpired = hydrateBurnForecastSessions(serialized, tExpired, fixedRand);
+  assert.equal(restoredExpired.get('gemini').active, false);
+  assert.equal(restoredExpired.get('gemini').turnCount, 0);
+
+  // 5) 在线状态下 5h 无新消耗也会被 syncBurnForecastPoolWindow 重置
+  const syncExpired = syncBurnForecastPoolWindow({
+    sessionsByPool: restoredActive,
+    poolId: 'gemini',
+    pool: makePool({
+      poolId: 'gemini',
+      weeklyPct: 79,
+      weeklyResetMs: BASE_TIME + 6 * DAY_MS,
+      fiveHourPct: 75,
+      fiveHourResetMs: BASE_TIME + 12 * HOUR_MS,
+    }),
+    nowMs: tExpired,
+    randomFn: fixedRand,
+  });
+  assert.equal(syncExpired.reset, true);
+  assert.equal(restoredActive.get('gemini').active, false);
 });
 
 test('周额度四档边界、极端不到 1 天、1h 容差优先周额度、均无法用尽按当前跑道提醒', () => {
