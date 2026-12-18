@@ -25,6 +25,7 @@
   const STRETCH_BUBBLE_COOLDOWN_MS = 10_000;
   const STRETCH_REBOUND_MS = 460;
   const LONG_PRESS_VISUAL_DELAY_MS = 180;
+  const PET_PRESS_MIN_VISUAL_MS = 70;
   const LONG_PRESS_MOVE_TOLERANCE_PX = 8;
   const DEFAULT_BAR_INSET_PX = 12;
   const COMPACT_PET_Y = -1;
@@ -559,6 +560,7 @@
   petHitEl.setAttribute('tabindex', '0');
   petHitEl.setAttribute('aria-label', tr('client.aria.pet', null, 'Paw Pace 像素宠物'));
   petHitEl.setAttribute('data-overlap-zone', 'none');
+  petHitEl.setAttribute('data-pressed', '0');
   petHitEl.setAttribute('data-longpress', '0');
   petHitEl.setAttribute('data-slingshot', '0');
   petHitEl.setAttribute('data-stretching', '0');
@@ -3734,6 +3736,7 @@
     hoverCancelledUntilLeave = false;
     clearTimeout(hoverExpandTimer);
     hoverExpandTimer = 0;
+    releasePetPressed({ immediate: true });
     cancelLongPress({ keepSuppress: true });
     if (expanded && evt && Number.isFinite(Number(evt.clientX)) && Number.isFinite(Number(evt.clientY))) {
       if (isPointInExpandedBounds(Number(evt.clientX), Number(evt.clientY))) {
@@ -3877,6 +3880,35 @@
 
   // 打卡拖拽、长按 1s 刷新与点击/双击手势路由
   let suppressClickUntilMs = 0;
+  let petPressedAtMs = 0;
+  let petPressReleaseTimer = 0;
+
+  function setPetPressed() {
+    clearTimeout(petPressReleaseTimer);
+    petPressReleaseTimer = 0;
+    petPressedAtMs = Date.now();
+    petHitEl.setAttribute('data-pressed', '1');
+  }
+
+  function releasePetPressed({ immediate = false } = {}) {
+    clearTimeout(petPressReleaseTimer);
+    petPressReleaseTimer = 0;
+    if (petHitEl.getAttribute('data-pressed') !== '1') return;
+    if (immediate) {
+      petHitEl.setAttribute('data-pressed', '0');
+      return;
+    }
+    const elapsed = Date.now() - petPressedAtMs;
+    const remainMs = PET_PRESS_MIN_VISUAL_MS - elapsed;
+    if (remainMs <= 0) {
+      petHitEl.setAttribute('data-pressed', '0');
+      return;
+    }
+    petPressReleaseTimer = setTimeout(() => {
+      petPressReleaseTimer = 0;
+      if (!destroyed) petHitEl.setAttribute('data-pressed', '0');
+    }, remainMs);
+  }
 
   petHitEl.addEventListener('pointerdown', (evt) => {
     if (evt && evt.target && bubbleEl.contains && bubbleEl.contains(evt.target)) return;
@@ -3912,10 +3944,11 @@
       return;
     }
 
-    // 非打卡态左键触发：长按 1s 刷新；正常态向下拖拽 >= 8px 进入弹射蓄力，向上拖拽 >= 8px 进入提拉拉长彩蛋
+    // 非打卡态左键触发：点击压扁反馈；长按 1s 刷新；正常态向下拖拽 >= 8px 进入弹射蓄力，向上拖拽 >= 8px 进入提拉拉长彩蛋
     cancelLongPress();
     cancelSlingshot();
     cancelStretch();
+    setPetPressed();
     const startX = Number((evt && evt.clientX) || 0);
     const startY = Number((evt && evt.clientY) || 0);
     if (evt && Number.isFinite(Number(evt.clientX)) && Number.isFinite(Number(evt.clientY))) {
@@ -4217,12 +4250,14 @@
       lastPointerClientY = Number(evt.clientY);
     }
     if (dragState) {
+      releasePetPressed({ immediate: true });
       finishCheckInDrag();
       return;
     }
     if (stretchState) {
       const handledStretch = finishStretch();
       if (handledStretch) {
+        releasePetPressed({ immediate: true });
         cancelSlingshot();
         cancelLongPress();
         return;
@@ -4231,15 +4266,18 @@
     if (slingshotState) {
       const handled = finishSlingshot();
       if (handled) {
+        releasePetPressed({ immediate: true });
         cancelStretch();
         cancelLongPress();
         return;
       }
     }
+    releasePetPressed();
     cancelLongPress({ keepSuppress: true });
   });
 
   petHitEl.addEventListener('pointercancel', () => {
+    releasePetPressed({ immediate: true });
     if (stretchState) {
       finishStretch();
     }
@@ -4364,12 +4402,14 @@
     if (slingshotState) {
       finishSlingshot();
     }
+    releasePetPressed();
   }
 
   function onVisibilityOrFocusChange() {
     paused = computePaused();
     stageEl.setAttribute('data-paused', paused ? '1' : '0');
     if (paused) {
+      releasePetPressed({ immediate: true });
       cancelLongPress();
       cancelSlingshot();
       stopAnimationLoop();
@@ -5046,6 +5086,7 @@
     if (destroyed) return;
     destroyed = true;
     clearHoverAndHideTimers();
+    releasePetPressed({ immediate: true });
     cancelLongPress();
     cancelSlingshot();
     cancelStretch();

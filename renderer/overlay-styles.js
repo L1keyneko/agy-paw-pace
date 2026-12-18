@@ -1072,13 +1072,19 @@
   filter: drop-shadow(0 0 6px color-mix(in srgb, var(--pp-accent) 70%, #ffffff 30%));
 }
 
+/* 点击按压反馈：按下微微压扁，松开 Q 弹回弹 */
+.pp-pet-hit[data-pressed="1"]:not([data-longpress="1"]):not([data-jumping="1"]):not([data-slingshot="1"]):not([data-stretching="1"]):not([data-dragging="1"]) .pp-pet-canvas {
+  transform: scale(1.08, 0.90);
+  transition: transform 75ms cubic-bezier(0.22, 1, 0.36, 1), filter 160ms ease;
+}
+
 .pp-pet-canvas {
   display: block;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
   filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.28));
   transform-origin: bottom center;
-  transition: transform 140ms ease, filter 160ms ease;
+  transition: transform 210ms cubic-bezier(0.34, 1.56, 0.64, 1), filter 160ms ease;
 }
 
 .pp-bubble {

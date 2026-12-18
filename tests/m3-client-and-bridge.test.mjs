@@ -294,11 +294,13 @@ test('bundled client handles mount, hover/double-click, strike 4-click, check-in
   const stageEl = findByClass(rootEl, 'pp-stage')[0];
   const petHit = findByClass(rootEl, 'pp-pet-hit')[0];
 
-  // 悬停计时期间点击桌宠，应中断计时不展开
+  // 悬停计时期间点击桌宠，应中断计时不展开，且触发按下压扁/松开回弹反馈
   petHit.dispatchEvent({ type: 'pointerenter' });
   petHit.dispatchEvent({ type: 'pointerdown', button: 0, clientX: 200, clientY: 380, pointerId: 3 });
+  assert.equal(petHit.getAttribute('data-pressed'), '1', '按下桌宠时应触发压扁反馈');
   petHit.dispatchEvent({ type: 'pointerup', clientX: 200, clientY: 380, pointerId: 3 });
-  await new Promise((r) => setTimeout(r, 40));
+  await new Promise((r) => setTimeout(r, 85));
+  assert.equal(petHit.getAttribute('data-pressed'), '0', '松开桌宠后应弹回正常状态');
   assert.equal(stageEl.getAttribute('data-expanded'), '0');
   petHit.dispatchEvent({ type: 'pointerleave' });
 
