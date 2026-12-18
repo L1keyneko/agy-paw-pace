@@ -474,6 +474,7 @@ test('bundled client displays tiered extra-reset proactive bubble, prioritizes i
     config: {
       enabled: true,
       defaultBar: '5h',
+      featureTipsSeen: 1,
       sleep: { enabled: false, start: '00:00', end: '08:00' },
       bubble: { autoCloseSec: 5, lines: DEFAULT_BUBBLE_LINES },
     },

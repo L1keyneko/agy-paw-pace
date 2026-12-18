@@ -1654,6 +1654,27 @@ test('feature tips bubble supports first-time intro persistence, right-click tri
     const bubbleEl = findByClass(rootEl, 'pp-bubble')[0];
     const panelEl = findByClass(rootEl, 'pp-panel')[0];
 
+    // 1.5) 首次自动弹出的引导提示气泡存在期间，主动交互气泡直接忽略不入队，被动提醒保持排队
+    const introQueuedCount = api.getDiagnostics().pausedBubbleCount;
+    const introPawTickEl = findByClass(rootEl, 'pp-paw-tick')[0];
+    if (introPawTickEl) {
+      introPawTickEl.dispatchEvent({ type: 'click' });
+      introPawTickEl.dispatchEvent({ type: 'click' });
+    }
+    petHit.dispatchEvent({ type: 'pointerdown', button: 0, clientX: 200, clientY: 380, pointerId: 91 });
+    petHit.dispatchEvent({ type: 'pointermove', clientX: 200, clientY: 355, pointerId: 91 });
+    petHit.dispatchEvent({ type: 'pointerup', button: 0, clientX: 200, clientY: 355, pointerId: 91 });
+    assert.equal(
+      api.getDiagnostics().bubbleText,
+      '📖 这里有功能提示教学可以查看喔！右键点击猫猫或跑道即可开启~',
+      '首次引导提示气泡不应被主动交互/彩蛋气泡打断'
+    );
+    assert.equal(
+      api.getDiagnostics().pausedBubbleCount,
+      introQueuedCount,
+      '首次引导提示期间触发的主动气泡应直接忽略，不得进入排队'
+    );
+
     // 2) 右键触发功能提示气泡（第 1 句确认提示）
     petHit.dispatchEvent({ type: 'contextmenu' });
     assert.equal(api.getDiagnostics().featureTipsActive, true);

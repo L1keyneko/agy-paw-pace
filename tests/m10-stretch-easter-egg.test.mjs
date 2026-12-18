@@ -380,7 +380,7 @@ test('bundled client supports upward stretch up to 3x, overshooting cursor, rebo
   const initialState = {
     version: '0.2.1',
     activePoolId: 'gemini',
-    config: structuredClone(DEFAULT_CONFIG),
+    config: { ...structuredClone(DEFAULT_CONFIG), featureTipsSeen: 1 },
     quota: {
       fetchedAtMs: now,
       poolsById: {

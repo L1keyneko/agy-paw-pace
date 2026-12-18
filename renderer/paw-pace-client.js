@@ -1855,6 +1855,7 @@
   }
 
   function startFeatureTips() {
+    suppressClickUntilMs = 0;
     firstTimeTipsPrompted = true;
     markFeatureTipsSeen();
     showFeatureTipAt(0);
@@ -1890,6 +1891,10 @@
     }
   }
 
+  function isInFeatureTipsSession() {
+    return Boolean(featureTipsState.active || (activeBubble.open && activeBubble.isFeatureTips));
+  }
+
   function showBubble(
     text,
     {
@@ -1907,8 +1912,9 @@
     if (destroyed) return;
     const cleanText = String(text || '').trim();
     if (!cleanText) return;
+    const inFeatureTips = isInFeatureTipsSession();
     if (
-      featureTipsState.active &&
+      inFeatureTips &&
       !isFeatureTips &&
       (isInteractive || isEasterEgg || fromPetClick)
     ) {
@@ -1917,8 +1923,7 @@
     const shouldQueueBehindEasterEgg = !isEasterEgg && activeBubble.open && activeBubble.isEasterEgg;
     const shouldQueueBehindPetClick =
       !fromPetClick && !interruptClickBubble && !isEasterEgg && activeBubble.open && activeBubble.fromPetClick;
-    const shouldQueueBehindFeatureTips =
-      !isFeatureTips && activeBubble.open && activeBubble.isFeatureTips;
+    const shouldQueueBehindFeatureTips = !isFeatureTips && inFeatureTips;
     if (shouldQueueBehindEasterEgg || shouldQueueBehindPetClick || shouldQueueBehindFeatureTips) {
       const lastQueued = pausedBubbleQueue[pausedBubbleQueue.length - 1];
       if (!lastQueued || lastQueued.text !== cleanText) {
@@ -3615,6 +3620,7 @@
   }
 
   function handleSinglePetClick() {
+    if (isInFeatureTipsSession()) return;
     const stage = activeBubble.open ? petClickBubbleStage : 0;
 
     // 第 4 次点击：播放消失动画并归零计数
@@ -3722,6 +3728,7 @@
   }
 
   function triggerStretchEasterEggBubble(nowMs = Date.now()) {
+    if (isInFeatureTipsSession()) return false;
     if (nowMs - lastStretchBubbleAtMs < STRETCH_BUBBLE_COOLDOWN_MS) return false;
     lastStretchBubbleAtMs = nowMs;
     const { pool, pace } = computeCurrentPace();
