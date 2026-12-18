@@ -113,6 +113,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   defaultBar: '5h',
   autoHideSec: 1,
   hoverExpandSec: 1,
+  soundVolume: 60,
   sleep: {
     enabled: true,
     start: '00:00',
@@ -332,6 +333,10 @@ export function reconcileConfig(
   const featureTipsSeenNum = Number(merged.featureTipsSeen);
   merged.featureTipsSeen =
     Number.isFinite(featureTipsSeenNum) && featureTipsSeenNum > 0 ? Math.trunc(featureTipsSeenNum) : 0;
+  const soundVolumeNum = Number(merged.soundVolume);
+  merged.soundVolume = Number.isFinite(soundVolumeNum)
+    ? Math.round(Math.min(100, Math.max(0, soundVolumeNum)))
+    : DEFAULT_CONFIG.soundVolume;
   if (!VALID_DEFAULT_BARS.has(merged.defaultBar)) merged.defaultBar = DEFAULT_CONFIG.defaultBar;
   if (!VALID_BAR_DIRECTIONS.has(merged.barDirection)) merged.barDirection = DEFAULT_CONFIG.barDirection;
   if (!VALID_FIVE_HOUR_MODES.has(merged.fiveHourMode)) merged.fiveHourMode = DEFAULT_CONFIG.fiveHourMode;

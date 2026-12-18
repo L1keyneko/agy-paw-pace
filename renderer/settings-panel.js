@@ -2591,6 +2591,37 @@
         }
 
         {
+          const r = makeRow('settings.soundVolume.label', 'settings.soundVolume.desc', {
+            titleFallback: '交互音效',
+            descFallback: '交互音效的音量调整，滑动到最左边时关闭所有音效。',
+          });
+          const wrap = makeEl('div', 'pp-slider-wrap');
+          const range = makeEl('input', 'pp-range');
+          range.type = 'range';
+          range.min = '0';
+          range.max = '100';
+          range.step = '1';
+          range.value = '60';
+          range.setAttribute('data-setting', 'sound-volume');
+          const valEl = makeEl('span', 'pp-slider-val', '60%');
+          const onSoundVolume = () => {
+            const v = Math.min(100, Math.max(0, Math.round(Number(range.value) || 0)));
+            updateSliderVisual(range);
+            valEl.textContent = v <= 0 ? tr('settings.common.off', null, '关闭') : `${v}%`;
+            sendPatch({ soundVolume: v });
+          };
+          range.addEventListener('input', onSoundVolume);
+          range.addEventListener('change', onSoundVolume);
+          updateSliderVisual(range);
+          refs.soundVolumeInp = range;
+          refs.soundVolumeVal = valEl;
+          wrap.appendChild(range);
+          wrap.appendChild(valEl);
+          r.ctrl.appendChild(wrap);
+          card.appendChild(r.row);
+        }
+
+        {
           const r = makeRow('settings.resetSparkles.label', 'settings.resetSparkles.desc', {
             titleFallback: '跑道提醒动效',
             descFallback: '重置发生时跑道出现星光动效。',
@@ -3941,6 +3972,16 @@
 
       refs.hoverExpandDd.setValue(toSpeedTier(cfg.hoverExpandSec, 1));
       refs.autoHideDd.setValue(toSpeedTier(cfg.autoHideSec, 1));
+      const rawSoundVolume = Number(cfg.soundVolume);
+      const soundVolume = Number.isFinite(rawSoundVolume)
+        ? Math.min(100, Math.max(0, Math.round(rawSoundVolume)))
+        : 60;
+      if (!isNodeFocused(refs.soundVolumeInp)) {
+        refs.soundVolumeInp.value = String(soundVolume);
+        updateSliderVisual(refs.soundVolumeInp);
+      }
+      refs.soundVolumeVal.textContent =
+        soundVolume <= 0 ? tr('settings.common.off', null, '关闭') : `${soundVolume}%`;
       refs.resetSparklesToggle.setChecked(cfg.resetSparklesEnabled !== false);
       refs.burnForecastToggle.setChecked(cfg.burnForecastEnabled !== false);
 

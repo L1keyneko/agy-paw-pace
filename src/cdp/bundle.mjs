@@ -16,6 +16,7 @@ const ENGINE_MODULE_ORDER = [
 
 const RENDERER_MODULE_FILES = [
   'bubble-engine.js',
+  'sound-engine.js',
   'pet-sprite.js',
   'overlay-styles.js',
   'settings-panel.js',

@@ -81,6 +81,7 @@
   const Mods = G.__AGY_PAW_PACE_MODS__ || {};
   const I18n = G.__AGY_PAW_PACE_I18N__ || Mods.i18n || null;
   const BubbleEngine = Mods.bubbleEngine || null;
+  const SoundEngineMod = Mods.soundEngine || null;
   const PetSprite = Mods.petSprite || null;
   const OverlayStyles = Mods.overlayStyles || null;
   const SettingsPanelMod = Mods.settingsPanel || null;
@@ -769,6 +770,64 @@
 
   function getConfig() {
     return (state && state.config) || {};
+  }
+
+  function getSoundVolumePct() {
+    const raw = getConfig().soundVolume;
+    if (raw === undefined || raw === null) return 60;
+    const num = Number(raw);
+    if (!Number.isFinite(num)) return 60;
+    return Math.min(100, Math.max(0, Math.round(num)));
+  }
+
+  function isAudioWindowFocused() {
+    if (destroyed || !windowFocused) return false;
+    if (typeof document !== 'undefined' && document.hidden) return false;
+    return true;
+  }
+
+  function restoreWindowFocusOnInteraction() {
+    if (destroyed) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (!windowFocused) {
+      windowFocused = true;
+      onVisibilityOrFocusChange();
+    }
+  }
+
+  const soundEngine =
+    SoundEngineMod && typeof SoundEngineMod.createSoundEngine === 'function'
+      ? SoundEngineMod.createSoundEngine({
+          getVolume: getSoundVolumePct,
+          isFocused: isAudioWindowFocused,
+        })
+      : null;
+
+  function unlockSfx() {
+    if (soundEngine && typeof soundEngine.unlock === 'function') {
+      soundEngine.unlock();
+    }
+  }
+
+  function playSfx(name, options) {
+    if (!soundEngine || typeof soundEngine.play !== 'function') return false;
+    return soundEngine.play(name, options);
+  }
+
+  function startSfxLoop(name, options) {
+    if (!soundEngine || typeof soundEngine.startContinuous !== 'function') return false;
+    return soundEngine.startContinuous(name, options);
+  }
+
+  function stopSfxLoop(name) {
+    if (!soundEngine || typeof soundEngine.stopContinuous !== 'function') return false;
+    return soundEngine.stopContinuous(name);
+  }
+
+  function stopAllSfxLoops() {
+    if (soundEngine && typeof soundEngine.stopAllContinuous === 'function') {
+      soundEngine.stopAllContinuous();
+    }
   }
 
   function isPetHidden() {
@@ -1810,6 +1869,7 @@
     if (!featureTipsState.active) return false;
     const nextIdx = featureTipsState.index + 1;
     if (nextIdx >= FEATURE_TIPS_STEPS.length) {
+      playSfx('bubbleEnd');
       closeFeatureTips();
       return true;
     }
@@ -1820,6 +1880,9 @@
   function handleFeatureTipsContextMenu(evt) {
     evt && evt.preventDefault?.();
     evt && evt.stopPropagation?.();
+    restoreWindowFocusOnInteraction();
+    unlockSfx();
+    playSfx('click');
     if (featureTipsState.active) {
       closeFeatureTips();
     } else {
@@ -1869,6 +1932,7 @@
     if (!fromPetClick) {
       petClickBubbleStage = 0;
     }
+    const wasOpen = Boolean(activeBubble.open);
     clearTimeout(bubbleTimer);
     clearTimeout(pausedBubbleFlushTimer);
     pausedBubbleFlushTimer = 0;
@@ -1886,6 +1950,9 @@
     bubbleEl.style.setProperty('--pp-bubble-shadow-active', shadowColor);
     bubbleEl.setAttribute('data-tone', tone);
     bubbleEl.setAttribute('data-open', '1');
+    if (!wasOpen) {
+      playSfx('bubblePop');
+    }
     scheduleBubbleAutoClose(autoCloseSec);
   }
 
@@ -2132,6 +2199,7 @@
     const elapsed = Math.max(0, nowMs - anim.startMs);
 
     if (anim.type === 'jump') {
+      const petVisible = !isPetHidden() || getActiveCheckInQueue().length > 0;
       const crouchPx = anim.petSize * JUMP_CROUCH_RATIO;
       const overshootPx = anim.petSize * JUMP_OVERSHOOT_RATIO;
       const crouchY = anim.fromY + crouchPx;
@@ -2148,6 +2216,10 @@
           scaleX: 1 + 0.12 * p,
           scaleY: 1 - 0.16 * p,
         };
+      }
+      if (!anim.jumpSoundPlayed) {
+        anim.jumpSoundPlayed = true;
+        if (petVisible) playSfx('detailJump');
       }
       if (elapsed < t2) {
         const u = (elapsed - t1) / JUMP_RISE_MS;
@@ -2166,6 +2238,10 @@
           scaleX: 1 - 0.03 * p,
           scaleY: 1 + 0.04 * p,
         };
+      }
+      if (!anim.landSoundPlayed) {
+        anim.landSoundPlayed = true;
+        if (petVisible) playSfx('detailLand');
       }
       if (elapsed < t4) {
         const u = (elapsed - t3) / JUMP_SETTLE_MS;
@@ -2209,6 +2285,11 @@
       // 落地弹跳缓冲段（起跳高度 > 2 * petSize 时按高度衰减弹跳 1~3 次）
       let cursor = s2;
       const bounces = Array.isArray(anim.bounces) ? anim.bounces : [];
+      if (!Number.isFinite(anim.landedCount)) anim.landedCount = 0;
+      if (anim.landedCount === 0) {
+        anim.landedCount = 1;
+        playSfx('slingshotLand', { bounceIndex: 0 });
+      }
       for (let i = 0; i < bounces.length; i++) {
         const b = bounces[i];
         const tSquashEnd = cursor + b.squashMs;
@@ -2241,6 +2322,10 @@
             scaleY: 1 + 0.05 * p,
           };
         }
+        if (anim.landedCount <= i + 1) {
+          anim.landedCount = i + 2;
+          playSfx('slingshotLand', { bounceIndex: i + 1 });
+        }
         cursor = tFallEnd;
       }
 
@@ -2266,6 +2351,7 @@
     }
 
     // drop: 重力加速掉落 + 落地缓冲
+    const petVisible = !isPetHidden() || getActiveCheckInQueue().length > 0;
     const d1 = DROP_FALL_MS;
     const d2 = d1 + DROP_SETTLE_MS;
     if (elapsed < d1) {
@@ -2276,6 +2362,10 @@
         scaleX: 1 - 0.04 * p,
         scaleY: 1 + 0.06 * p,
       };
+    }
+    if (!anim.landSoundPlayed) {
+      anim.landSoundPlayed = true;
+      if (petVisible) playSfx('detailLand');
     }
     if (elapsed < d2) {
       const u = (elapsed - d1) / DROP_SETTLE_MS;
@@ -3450,6 +3540,7 @@
         sendBridge('strike_click', { ts: nowMs });
         if (res.unlocked) {
           transitionAnim = null;
+          playSfx('bubbleEnd');
           renderBubbleByCategory('overtimeUnlocked', {
             pool,
             pace,
@@ -3492,6 +3583,7 @@
       : getTrackMetrics().petY;
 
     selectedBar = nextBar;
+    playSfx('trackSwitch');
 
     const { pool, pace } = computeCurrentPace();
     const hidePet = isPetHidden() && getActiveCheckInQueue().length === 0;
@@ -3527,6 +3619,7 @@
 
     // 第 4 次点击：播放消失动画并归零计数
     if (stage >= 3) {
+      playSfx('bubbleEnd');
       hideBubble();
       return;
     }
@@ -3595,6 +3688,7 @@
     clearTimeout(longPressTimer);
     longPressVisualTimer = 0;
     longPressTimer = 0;
+    stopSfxLoop('longPressCharge');
     petHitEl.setAttribute('data-longpress', '0');
     if (longPressState && longPressState.triggered && keepSuppress) {
       suppressClickUntilMs = Date.now() + 300;
@@ -3666,6 +3760,7 @@
       fromSqueezeX,
       durationMs: STRETCH_REBOUND_MS,
     };
+    playSfx('stretchRelease');
     petHitEl.setAttribute('data-stretching', '1');
     ensureAnimLoop();
     updateView();
@@ -3733,6 +3828,7 @@
     };
     petHitEl.setAttribute('data-jumping', '1');
     petHitEl.setAttribute('data-slingshot', '1');
+    playSfx('slingshotLaunch', { charge: safeCharge });
     const { pool, pace } = computeCurrentPace();
     renderBubbleByCategory('slingshotLaunch', {
       pool,
@@ -3755,6 +3851,7 @@
     clearTimeout(longPressVisualTimer);
     longPressVisualTimer = 0;
     longPressTimer = 0;
+    stopSfxLoop('longPressCharge');
     petHitEl.setAttribute('data-longpress', '0');
 
     const cd = state && state.cooldown;
@@ -3770,6 +3867,7 @@
       return;
     }
 
+    playSfx('longPressTrigger');
     requestRefresh(true);
     triggerShake();
     showBubble(tr('client.bubble.refreshing', null, '正在刷新额度~'), {
@@ -3963,6 +4061,7 @@
   timePanelEl.addEventListener('click', (evt) => {
     if (featureTipsState.active) {
       evt && evt.stopPropagation?.();
+      playSfx('click');
       advanceFeatureTips();
     }
   });
@@ -3976,6 +4075,7 @@
       switchBar(selectedBar === '5h' ? 'weekly' : '5h');
     } else {
       selectedTimeBar = selectedTimeBar === '5h' ? 'weekly' : '5h';
+      playSfx('trackSwitch');
       sendBridge('time_bar_switched', { barType: selectedTimeBar });
       updateView();
     }
@@ -4024,8 +4124,10 @@
     }, PAW_MULTI_CLICK_WINDOW_MS);
 
     showPawPacePct();
+    playSfx('pawClick');
     if (pawClickCount >= 2) {
       spawnPawConfetti(pawClickCount);
+      playSfx('pawConfetti');
       const nowMs = Date.now();
       if (nowMs - lastPawConfettiBubbleAtMs >= PAW_CONFETTI_BUBBLE_COOLDOWN_MS) {
         lastPawConfettiBubbleAtMs = nowMs;
@@ -4050,6 +4152,7 @@
   panelEl.addEventListener('click', (evt) => {
     if (featureTipsState.active) {
       evt && evt.stopPropagation?.();
+      playSfx('click');
       advanceFeatureTips();
     }
   });
@@ -4066,6 +4169,7 @@
   bubbleEl.addEventListener('click', (e) => {
     e.stopPropagation?.();
     if (featureTipsState.active) {
+      playSfx('click');
       advanceFeatureTips();
       return;
     }
@@ -4073,6 +4177,7 @@
     const rawAutoClose = cfg.bubble && cfg.bubble.autoCloseSec;
     const autoCloseSec = rawAutoClose === undefined || rawAutoClose === null ? 5 : Number(rawAutoClose);
     if (activeBubble.open && autoCloseSec === 0) {
+      playSfx('click');
       hideBubble();
     }
   });
@@ -4147,6 +4252,9 @@
     cancelLongPress();
     cancelSlingshot();
     cancelStretch();
+    restoreWindowFocusOnInteraction();
+    unlockSfx();
+    playSfx('click');
     setPetPressed();
     const startX = Number((evt && evt.clientX) || 0);
     const startY = Number((evt && evt.clientY) || 0);
@@ -4201,6 +4309,7 @@
         !(stretchState && stretchState.active)
       ) {
         petHitEl.setAttribute('data-longpress', '1');
+        startSfxLoop('longPressCharge', { durationMs: LONG_PRESS_REFRESH_MS - LONG_PRESS_VISUAL_DELAY_MS });
       }
     }, LONG_PRESS_VISUAL_DELAY_MS);
     longPressTimer = setTimeout(() => {
@@ -4232,6 +4341,7 @@
         stretchState.active = true;
         stretchState.lastClientY = clientY;
         petHitEl.setAttribute('data-stretching', '1');
+        playSfx('stretchPull');
         try {
           petHitEl.setPointerCapture &&
             stretchState.pointerId !== undefined &&
@@ -4268,6 +4378,7 @@
         clearPetVerticalMotion();
         petHitEl.setAttribute('data-jumping', '1');
         petHitEl.setAttribute('data-slingshot', '1');
+        playSfx('slingshotPull');
         try {
           petHitEl.setPointerCapture &&
             slingshotState.pointerId !== undefined &&
@@ -4413,6 +4524,7 @@
       checkInHoldPct = null;
       prevHadActiveCheckIn = false;
       sendBridge('checkin_completed', { eventId: finished.event.id, clearAll: true });
+      playSfx('checkInDone');
       renderBubbleByCategory(
         finished.event.barType === 'weekly' ? 'weeklyResetAction' : 'fiveHourResetAction',
         { pool, pace, activeBar: finished.event.barType, tone: 'checkin', interruptClickBubble: true }
@@ -4432,6 +4544,7 @@
         onComplete: () => scheduleAutoHide(),
       });
     } else if (finished.moved) {
+      playSfx('checkInMiss');
       renderBubbleByCategory('checkInDropMiss', {
         pool,
         pace,
@@ -4582,6 +4695,8 @@
   }
 
   function onDocumentPointerDown(evt) {
+    restoreWindowFocusOnInteraction();
+    unlockSfx();
     let insideSelf = false;
     try {
       const path = typeof evt.composedPath === 'function' ? evt.composedPath() : [];
@@ -4611,6 +4726,9 @@
   }
 
   function onVisibilityOrFocusChange() {
+    if (document.hidden || !windowFocused) {
+      stopAllSfxLoops();
+    }
     paused = computePaused();
     stageEl.setAttribute('data-paused', paused ? '1' : '0');
     if (paused) {
@@ -4626,6 +4744,7 @@
 
   function onWindowBlur() {
     windowFocused = false;
+    stopAllSfxLoops();
     stopHostPointerTracking();
     if (!activeBubble.fromPetClick && !activeBubble.isFeatureTips) {
       hideBubble();
@@ -5108,6 +5227,8 @@
   }
 
   function onDocumentKeyDown(evt) {
+    restoreWindowFocusOnInteraction();
+    unlockSfx();
     if (!hostAnchorEl || !evt || evt.key !== 'Enter' || evt.shiftKey || evt.altKey || evt.isComposing) return;
     try {
       const target = evt.target;
@@ -5300,6 +5421,9 @@
     if (destroyed) return;
     destroyed = true;
     clearHoverAndHideTimers();
+    if (soundEngine && typeof soundEngine.destroy === 'function') {
+      soundEngine.destroy();
+    }
     releasePetPressed({ immediate: true });
     cancelLongPress();
     cancelSlingshot();

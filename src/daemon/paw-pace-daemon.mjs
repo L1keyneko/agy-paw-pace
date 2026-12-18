@@ -68,6 +68,9 @@ export function sanitizeConfigPatch(rawPatch) {
   if (rawPatch.hoverExpandSec !== undefined) {
     patch.hoverExpandSec = Number(clampNum(rawPatch.hoverExpandSec, 0, 10, 1).toFixed(2));
   }
+  if (rawPatch.soundVolume !== undefined) {
+    patch.soundVolume = Math.round(clampNum(rawPatch.soundVolume, 0, 100, 60));
+  }
   if (rawPatch.overtimeExemptMode === 'from_activation' || rawPatch.overtimeExemptMode === 'full_night') {
     patch.overtimeExemptMode = rawPatch.overtimeExemptMode;
   }
