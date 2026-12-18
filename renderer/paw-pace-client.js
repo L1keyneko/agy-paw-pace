@@ -204,10 +204,18 @@
   let transitionAnim = null;
   let petVerticalAnim = null;
   let petGroundedY = COMPACT_PET_Y;
-  let activeBubble = { open: false, text: '', tone: 'normal', shadowColor: '', isEasterEgg: false };
+  let activeBubble = {
+    open: false,
+    text: '',
+    tone: 'normal',
+    shadowColor: '',
+    isEasterEgg: false,
+    fromPetClick: false,
+  };
   let pausedBubbleQueue = [];
   let pausedBubbleFlushTimer = 0;
   let lastBubbleShadowColor = '';
+  let petClickBubbleStage = 0;
 
   // 标题切换状态与 Magic UI Number Ticker 弹簧物理状态
   let renderedTitleBar = selectedBar;
@@ -1624,33 +1632,119 @@
     return candidates[idx];
   }
 
+  function resolveQuotaVarTone(barData) {
+    if (barData && barData.status && barData.status.visualState === 'over') {
+      return 'overspend';
+    }
+    return 'surplus';
+  }
+
+  function buildQuotaTonesFromPace(pace) {
+    return {
+      rem_5h: resolveQuotaVarTone(pace && pace.fiveHour),
+      rem_wk: resolveQuotaVarTone(pace && pace.weekly),
+    };
+  }
+
+  function clearBubbleTextChildren() {
+    bubbleTextEl.textContent = '';
+    while (bubbleTextEl.firstChild) {
+      bubbleTextEl.removeChild(bubbleTextEl.firstChild);
+    }
+    if (Array.isArray(bubbleTextEl.children) && bubbleTextEl.children.length > 0) {
+      for (let i = bubbleTextEl.children.length - 1; i >= 0; i--) {
+        if (typeof bubbleTextEl.removeChild === 'function') {
+          bubbleTextEl.removeChild(bubbleTextEl.children[i]);
+        }
+      }
+    }
+  }
+
+  function renderBubbleTextContent(cleanText, segments, quotaTones) {
+    const hasQuotaVar =
+      Array.isArray(segments) &&
+      segments.some((seg) => seg && (seg.varName === 'rem_5h' || seg.varName === 'rem_wk'));
+    clearBubbleTextChildren();
+    if (!hasQuotaVar) {
+      bubbleTextEl.textContent = cleanText;
+      return;
+    }
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i];
+      if (!seg || !seg.text) continue;
+      if (seg.varName === 'rem_5h' || seg.varName === 'rem_wk') {
+        const span = document.createElement('span');
+        span.className = 'pp-bubble-quota';
+        span.setAttribute('data-quota-var', seg.varName);
+        span.setAttribute('data-quota-tone', (quotaTones && quotaTones[seg.varName]) || 'surplus');
+        span.textContent = seg.text;
+        bubbleTextEl.appendChild(span);
+      } else if (typeof document.createTextNode === 'function') {
+        bubbleTextEl.appendChild(document.createTextNode(seg.text));
+      } else {
+        const plain = document.createElement('span');
+        plain.textContent = seg.text;
+        bubbleTextEl.appendChild(plain);
+      }
+    }
+  }
+
   function flushPausedBubbleQueue() {
     if (destroyed || paused || activeBubble.open || pausedBubbleQueue.length === 0) return;
     const next = pausedBubbleQueue.shift();
     if (!next || !next.text) return;
-    showBubble(next.text, { tone: next.tone, autoCloseSec: next.autoCloseSec });
+    showBubble(next.text, {
+      tone: next.tone,
+      autoCloseSec: next.autoCloseSec,
+      segments: next.segments,
+      quotaTones: next.quotaTones,
+    });
   }
 
-  function showBubble(text, { tone = 'normal', autoCloseSec, isEasterEgg = false } = {}) {
+  function showBubble(
+    text,
+    {
+      tone = 'normal',
+      autoCloseSec,
+      isEasterEgg = false,
+      fromPetClick = false,
+      interruptClickBubble = false,
+      segments = null,
+      quotaTones = null,
+    } = {}
+  ) {
     if (destroyed) return;
     const cleanText = String(text || '').trim();
     if (!cleanText) return;
-    if (!isEasterEgg && activeBubble.open && activeBubble.isEasterEgg) {
+    const shouldQueueBehindEasterEgg = !isEasterEgg && activeBubble.open && activeBubble.isEasterEgg;
+    const shouldQueueBehindPetClick =
+      !fromPetClick && !interruptClickBubble && !isEasterEgg && activeBubble.open && activeBubble.fromPetClick;
+    if (shouldQueueBehindEasterEgg || shouldQueueBehindPetClick) {
       const lastQueued = pausedBubbleQueue[pausedBubbleQueue.length - 1];
       if (!lastQueued || lastQueued.text !== cleanText) {
         if (pausedBubbleQueue.length >= 3) {
           pausedBubbleQueue.shift();
         }
-        pausedBubbleQueue.push({ text: cleanText, tone, autoCloseSec });
+        pausedBubbleQueue.push({ text: cleanText, tone, autoCloseSec, segments, quotaTones });
       }
       return;
+    }
+    if (!fromPetClick) {
+      petClickBubbleStage = 0;
     }
     clearTimeout(bubbleTimer);
     clearTimeout(pausedBubbleFlushTimer);
     pausedBubbleFlushTimer = 0;
     const shadowColor = pickRandomSchemeBubbleShadowColor();
-    activeBubble = { open: true, text: cleanText, tone, shadowColor, isEasterEgg: Boolean(isEasterEgg) };
-    bubbleTextEl.textContent = cleanText;
+    activeBubble = {
+      open: true,
+      text: cleanText,
+      tone,
+      shadowColor,
+      isEasterEgg: Boolean(isEasterEgg),
+      fromPetClick: Boolean(fromPetClick),
+    };
+    renderBubbleTextContent(cleanText, segments, quotaTones);
     bubbleEl.style.setProperty('--pp-bubble-shadow-active', shadowColor);
     bubbleEl.setAttribute('data-tone', tone);
     bubbleEl.setAttribute('data-open', '1');
@@ -1659,8 +1753,10 @@
 
   function hideBubble() {
     clearTimeout(bubbleTimer);
+    petClickBubbleStage = 0;
     activeBubble.open = false;
     activeBubble.isEasterEgg = false;
+    activeBubble.fromPetClick = false;
     bubbleEl.setAttribute('data-open', '0');
     if (pausedBubbleQueue.length > 0 && !destroyed) {
       clearTimeout(pausedBubbleFlushTimer);
@@ -1797,7 +1893,16 @@
 
   function renderBubbleByCategory(
     category,
-    { pool, pace, activeBar, tone = 'normal', overrideVars = null, isEasterEgg = false } = {}
+    {
+      pool,
+      pace,
+      activeBar,
+      tone = 'normal',
+      overrideVars = null,
+      isEasterEgg = false,
+      fromPetClick = false,
+      interruptClickBubble = false,
+    } = {}
   ) {
     if (!BubbleEngine || !linePicker) return;
     const cfg = getConfig();
@@ -1813,8 +1918,19 @@
         nowMs: Date.now(),
         locale,
       });
-    const rendered = BubbleEngine.renderBubbleTemplate(tpl, vars);
-    showBubble(rendered, { tone, isEasterEgg });
+    const segments =
+      typeof BubbleEngine.renderBubbleTemplateSegments === 'function'
+        ? BubbleEngine.renderBubbleTemplateSegments(tpl, vars)
+        : null;
+    const rendered = segments ? segments.map((s) => s.text).join('') : BubbleEngine.renderBubbleTemplate(tpl, vars);
+    showBubble(rendered, {
+      tone,
+      isEasterEgg,
+      fromPetClick,
+      interruptClickBubble,
+      segments,
+      quotaTones: buildQuotaTonesFromPace(pace),
+    });
   }
 
   function clearPetVerticalMotion() {
@@ -3159,7 +3275,13 @@
         sendBridge('strike_click', { ts: nowMs });
         if (res.unlocked) {
           transitionAnim = null;
-          renderBubbleByCategory('overtimeUnlocked', { pool, pace, activeBar: selectedBar, tone: 'overtime' });
+          renderBubbleByCategory('overtimeUnlocked', {
+            pool,
+            pace,
+            activeBar: selectedBar,
+            tone: 'overtime',
+            interruptClickBubble: true,
+          });
         } else {
           triggerShake();
           const localizedLines =
@@ -3171,7 +3293,7 @@
               ? cfg.bubble.lines.strikeClicks
               : localizedLines && localizedLines.strikeClicks) || ['诶？', '不睡了吗？', '要工作吗？'];
           const line = lines[Math.min(lines.length - 1, Math.max(0, res.promptIndex))] || lines[0] || '诶？';
-          showBubble(line, { tone: 'strike' });
+          showBubble(line, { tone: 'strike', interruptClickBubble: true });
         }
         updateView(nowMs);
         return true;
@@ -3217,6 +3339,7 @@
         pool,
         pace,
         activeBar: nextBar,
+        interruptClickBubble: true,
       });
     }
     sendBridge('bar_switched', { barType: nextBar });
@@ -3224,13 +3347,14 @@
   }
 
   function handleSinglePetClick() {
-    const cfg = getConfig();
-    const rawAutoClose = cfg.bubble && cfg.bubble.autoCloseSec;
-    const autoCloseSec = rawAutoClose === undefined || rawAutoClose === null ? 5 : Number(rawAutoClose);
-    if (activeBubble.open && autoCloseSec === 0) {
+    const stage = activeBubble.open ? petClickBubbleStage : 0;
+
+    // 第 4 次点击：播放消失动画并归零计数
+    if (stage >= 3) {
       hideBubble();
       return;
     }
+
     const nowMs = Date.now();
     const { pool, pace } = computeCurrentPace(nowMs);
     const activeBarData = pace ? (selectedBar === 'weekly' ? pace.weekly : pace.fiveHour) : null;
@@ -3251,7 +3375,43 @@
     const isCriticalTone =
       cat === 'critical' || cat === 'exhausted' || cat === 'weeklyCapHit' || cat === 'daemonError';
     const tone = isCriticalTone ? 'critical' : pace && pace.overtimeActive ? 'overtime' : 'normal';
-    renderBubbleByCategory(cat, { pool, pace, activeBar: selectedBar, tone });
+
+    if (stage === 0) {
+      // 第 1 次点击：提示当前剩余额度
+      petClickBubbleStage = 1;
+      const quotaCat = selectedBar === 'weekly' ? 'clickQuotaWeekly' : 'clickQuota5h';
+      renderBubbleByCategory(quotaCat, {
+        pool,
+        pace,
+        activeBar: selectedBar,
+        tone,
+        fromPetClick: true,
+      });
+      return;
+    }
+
+    if (stage === 1) {
+      // 第 2 次点击：显示常规点击交互台词
+      petClickBubbleStage = 2;
+      renderBubbleByCategory(cat, {
+        pool,
+        pace,
+        activeBar: selectedBar,
+        tone,
+        fromPetClick: true,
+      });
+      return;
+    }
+
+    // 第 3 次点击：播放随机表情气泡
+    petClickBubbleStage = 3;
+    renderBubbleByCategory('clickEmote', {
+      pool,
+      pace,
+      activeBar: selectedBar,
+      tone: 'normal',
+      fromPetClick: true,
+    });
   }
 
   function cancelLongPress({ keepSuppress = false } = {}) {
@@ -3398,7 +3558,13 @@
     petHitEl.setAttribute('data-jumping', '1');
     petHitEl.setAttribute('data-slingshot', '1');
     const { pool, pace } = computeCurrentPace();
-    renderBubbleByCategory('slingshotLaunch', { pool, pace, activeBar: selectedBar, tone: 'normal' });
+    renderBubbleByCategory('slingshotLaunch', {
+      pool,
+      pace,
+      activeBar: selectedBar,
+      tone: 'normal',
+      interruptClickBubble: true,
+    });
     ensureAnimLoop();
     updateView();
   }
@@ -3421,13 +3587,18 @@
       showBubble(tr('client.bubble.refreshCooldown', { sec }, `刷新冷却中，${sec}s 后再试喔~`), {
         tone: 'normal',
         autoCloseSec: 3,
+        interruptClickBubble: true,
       });
       return;
     }
 
     requestRefresh(true);
     triggerShake();
-    showBubble(tr('client.bubble.refreshing', null, '正在刷新额度~'), { tone: 'normal', autoCloseSec: 2.5 });
+    showBubble(tr('client.bubble.refreshing', null, '正在刷新额度~'), {
+      tone: 'normal',
+      autoCloseSec: 2.5,
+      interruptClickBubble: true,
+    });
   }
 
   // 展开态最小外接长方形保持区域判定（包含桌宠、进度条与标题）
@@ -3670,7 +3841,13 @@
       if (nowMs - lastPawConfettiBubbleAtMs >= PAW_CONFETTI_BUBBLE_COOLDOWN_MS) {
         lastPawConfettiBubbleAtMs = nowMs;
         const { pool, pace } = computeCurrentPace(nowMs);
-        renderBubbleByCategory('pawConfetti', { pool, pace, activeBar: selectedBar, tone: 'normal' });
+        renderBubbleByCategory('pawConfetti', {
+          pool,
+          pace,
+          activeBar: selectedBar,
+          tone: 'normal',
+          interruptClickBubble: true,
+        });
       }
     }
   });
@@ -4006,7 +4183,7 @@
       sendBridge('checkin_completed', { eventId: finished.event.id, clearAll: true });
       renderBubbleByCategory(
         finished.event.barType === 'weekly' ? 'weeklyResetAction' : 'fiveHourResetAction',
-        { pool, pace, activeBar: finished.event.barType, tone: 'checkin' }
+        { pool, pace, activeBar: finished.event.barType, tone: 'checkin', interruptClickBubble: true }
       );
       const fromX = pctToStageX(finished.currentPct);
       const fromY = getTrackMetrics().petY;
@@ -4028,6 +4205,7 @@
         pace,
         activeBar: finished.event.barType,
         tone: 'checkin',
+        interruptClickBubble: true,
       });
     }
     updateView();
@@ -4095,7 +4273,7 @@
       const { pool, pace } = computeCurrentPace();
       renderBubbleByCategory(
         queue[0].barType === 'weekly' ? 'weeklyResetPrompt' : 'fiveHourResetPrompt',
-        { pool, pace, activeBar: queue[0].barType, tone: 'checkin' }
+        { pool, pace, activeBar: queue[0].barType, tone: 'checkin', interruptClickBubble: true }
       );
       return;
     }
@@ -4168,7 +4346,7 @@
     } catch {}
     if (!insideSelf) {
       startHostPointerTracking();
-      if (activeBubble.open) {
+      if (activeBubble.open && !activeBubble.fromPetClick) {
         hideBubble();
       }
     }
@@ -4204,7 +4382,9 @@
   function onWindowBlur() {
     windowFocused = false;
     stopHostPointerTracking();
-    hideBubble();
+    if (!activeBubble.fromPetClick) {
+      hideBubble();
+    }
     onVisibilityOrFocusChange();
   }
 
@@ -4879,6 +5059,7 @@
     lastPawConfettiBubbleAtMs = 0;
     lastStretchBubbleAtMs = 0;
     pausedBubbleQueue = [];
+    petClickBubbleStage = 0;
     clearTimeout(pausedBubbleFlushTimer);
     pausedBubbleFlushTimer = 0;
     clearTimeout(bubbleTimer);

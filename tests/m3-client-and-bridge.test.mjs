@@ -1384,3 +1384,189 @@ test('bundled client runs active-turn soft refresh periodically and suspends on 
     try { api.teardown(); } catch {}
   }
 });
+
+test('pet single-click bubble follows 4-stage sequence (quota -> interactive -> emote -> hide) and resets on auto-close', async () => {
+  const { win, document, body, findByClass } = createFakeDomEnvironment();
+  const nowMs = Date.now();
+  const initialState = {
+    activePoolId: 'gemini',
+    config: {
+      enabled: true,
+      defaultBar: '5h',
+      autoHideSec: 1,
+      hoverExpandSec: 1,
+      sleep: { enabled: false, start: '00:00', end: '08:00' },
+      overtimeExemptMode: 'from_activation',
+      barDirection: 'standard',
+      fiveHourMode: 'smart',
+      checkInEnabled: true,
+      lowQuotaThresholdPct: 10,
+      theme: { followHostTheme: true, accentColor: '#4F8BFF', opacity: 0.88 },
+      pet: { sizePx: 32, spritePath: '' },
+      bubble: { autoCloseSec: 0.4 },
+    },
+    calibration: { pools: { gemini: { isCalibrated: true, persistedK: 4.5, samples: [] } } },
+    quota: {
+      poolsById: {
+        gemini: {
+          poolId: 'gemini',
+          label: 'Google Gemini',
+          fiveHour: { remainingPct: 62.5, resetMs: nowMs + 2 * 3_600_000, unactivated: false, disabled: false },
+          weekly: { remainingPct: 84.2, resetMs: nowMs + 5 * 86_400_000, disabled: false },
+        },
+      },
+    },
+    overtimeState: { overtime: null, exemptHistory: [], strike: null },
+    checkInQueue: [],
+    lastError: null,
+  };
+
+  win.__AGY_PAW_PACE_BOOTSTRAP__ = {
+    version: '0.1.0',
+    bundleHash: 'clickseq01',
+    rootId: 'agy-paw-pace-root',
+    bindingName: '__agyPawPaceBridge',
+    selectors: ['[data-testid="agent-input-box"]'],
+    initialState,
+  };
+  win.__agyPawPaceBridge = () => {};
+
+  const bundled = bundleRendererSource();
+  vm.runInNewContext(bundled.source, win);
+  const api = win.__AGY_PAW_PACE__;
+  const rootEl = body.children.find((c) => c.id === 'agy-paw-pace-root');
+  const petHit = findByClass(rootEl, 'pp-pet-hit')[0];
+  const emotes = new Set([
+    '><',
+    '~',
+    'ฅ',
+    '❤',
+    '> ·',
+    '✧',
+    '-▽-',
+    'ฅ^•ﻌ•^ฅ',
+    'ฅ(• ˕ •マ',
+    'ฅ^-﹃-^ฅ',
+    "⌯'ㅅ'⌯",
+    '^•ㅁ•^ ੭',
+    '^⑉･-･⑉^ ੭',
+    '^. ֑ .^ ੭',
+    '^⌯𖥦⌯^ ੭',
+    '|˄·͈༝·͈˄₎.｡oO',
+    '^•ㅅ•^ ੭',
+    '^›⩊‹^ ੭',
+  ]);
+
+  const singleClick = async () => {
+    petHit.dispatchEvent({ type: 'click' });
+    await new Promise((r) => setTimeout(r, 260));
+  };
+
+  try {
+    api.hideBubble();
+
+    // 1) 第 1 次点击（5h 条）-> 剩余 5h 额度，且 {rem_5h} 按状态着余量/超额色并加粗
+    await singleClick();
+    assert.equal(api.getDiagnostics().bubbleOpen, true);
+    assert.equal(api.getDiagnostics().bubbleText, '5h 额度还剩 62.5% 喵');
+    const quotaSpan5h = findByClass(rootEl, 'pp-bubble-quota')[0];
+    assert.ok(quotaSpan5h, '应存在加粗着色的额度高亮节点');
+    assert.equal(quotaSpan5h.textContent, '62.5%');
+    assert.equal(quotaSpan5h.getAttribute('data-quota-var'), 'rem_5h');
+    assert.equal(quotaSpan5h.getAttribute('data-quota-tone'), 'surplus');
+
+    // 2) 第 2 次点击 -> 常规点击交互台词（非额度提示且非表情）
+    await singleClick();
+    const secondText = api.getDiagnostics().bubbleText;
+    assert.equal(api.getDiagnostics().bubbleOpen, true);
+    assert.notEqual(secondText, '5h 额度还剩 62.5% 喵');
+    assert.equal(emotes.has(secondText), false);
+
+    // 3) 第 3 次点击 -> 随机表情气泡
+    await singleClick();
+    assert.equal(api.getDiagnostics().bubbleOpen, true);
+    assert.equal(emotes.has(api.getDiagnostics().bubbleText), true);
+
+    // 4) 第 4 次点击 -> 播放消失动画关闭气泡
+    await singleClick();
+    assert.equal(api.getDiagnostics().bubbleOpen, false);
+
+    // 5) 切到 7d 条，中途不点击等待按 autoCloseSec 自动消失，再点击应重新从第 1 次开始
+    api.switchBar('weekly');
+    api.hideBubble();
+    await singleClick();
+    assert.equal(api.getDiagnostics().bubbleText, '7d 额度还剩 84.2% 喵');
+
+    // 等待超过 0.4s 自动消失
+    await new Promise((r) => setTimeout(r, 480));
+    assert.equal(api.getDiagnostics().bubbleOpen, false);
+
+    // 再次点击应重新计数，回到第 1 步（7d 剩余额度），不会跳到第 2 步
+    await singleClick();
+    assert.equal(api.getDiagnostics().bubbleOpen, true);
+    assert.equal(api.getDiagnostics().bubbleText, '7d 额度还剩 84.2% 喵');
+    const quotaSpanWk = findByClass(rootEl, 'pp-bubble-quota')[0];
+    assert.ok(quotaSpanWk);
+    assert.equal(quotaSpanWk.textContent, '84.2%');
+    assert.equal(quotaSpanWk.getAttribute('data-quota-var'), 'rem_wk');
+    assert.equal(quotaSpanWk.getAttribute('data-quota-tone'), 'surplus');
+
+    // 验证超额状态下 {rem_wk} 渲染为 overspend 色
+    const overspendWkState = structuredClone(initialState);
+    overspendWkState.quota.poolsById.gemini.weekly.remainingPct = 20;
+    api.updateState(overspendWkState);
+    api.hideBubble();
+    await singleClick();
+    assert.equal(api.getDiagnostics().bubbleText, '7d 额度还剩 20.0% 喵');
+    const quotaSpanWkOver = findByClass(rootEl, 'pp-bubble-quota')[0];
+    assert.equal(quotaSpanWkOver.getAttribute('data-quota-tone'), 'overspend');
+    api.updateState(initialState);
+
+    // 6) 点击外部与窗口失焦时：4 阶段气泡保持存在且计数不归零
+    const longState = structuredClone(initialState);
+    longState.config.bubble.autoCloseSec = 5;
+    api.updateState(longState);
+    api.switchBar('5h');
+    api.hideBubble();
+
+    await singleClick();
+    assert.equal(api.getDiagnostics().bubbleText, '5h 额度还剩 62.5% 喵');
+    document.dispatchEvent({ type: 'pointerdown', composedPath: () => [body] });
+    win.dispatchEvent({ type: 'blur' });
+    assert.equal(api.getDiagnostics().bubbleOpen, true, '点击外部与失焦不应关闭 4 阶段气泡');
+    assert.equal(api.getDiagnostics().bubbleText, '5h 额度还剩 62.5% 喵');
+
+    // 7) 4 阶段气泡进行中，其他被动提醒进入排队，不打断本轮；结束后再依次弹出
+    const errState = structuredClone(longState);
+    errState.lastError = { message: 'queued error' };
+    api.updateState(errState);
+    assert.equal(api.getDiagnostics().bubbleText, '5h 额度还剩 62.5% 喵', '被动提醒应排队，不打断 4 阶段气泡');
+
+    // 继续完成第 2、3、4 次点击
+    await singleClick();
+    assert.notEqual(api.getDiagnostics().bubbleText, '5h 额度还剩 62.5% 喵');
+    assert.equal(emotes.has(api.getDiagnostics().bubbleText), false);
+    await singleClick();
+    assert.equal(emotes.has(api.getDiagnostics().bubbleText), true);
+    await singleClick();
+    assert.equal(api.getDiagnostics().bubbleOpen, false);
+
+    // 约 220ms 后排队的提醒气泡应弹出
+    await new Promise((r) => setTimeout(r, 280));
+    assert.equal(api.getDiagnostics().bubbleOpen, true);
+    assert.equal(api.getDiagnostics().bubbleText, '采集异常，本喵什么都看不见呢…');
+
+    // 8) 主动交互气泡（如主动切换跑道 / 弹射彩蛋）覆盖 4 阶段气泡并将计数归零
+    api.updateState(longState);
+    api.hideBubble();
+    await singleClick();
+    assert.equal(api.getDiagnostics().bubbleText, '5h 额度还剩 62.5% 喵');
+    api.switchBar('weekly');
+    assert.ok(['还能吃…还能做这么多呢！', '唔…新的跑道？'].includes(api.getDiagnostics().bubbleText));
+    // 覆盖后计数应已归零，下一次单击从第 1 步（7d 额度）重新开始
+    await singleClick();
+    assert.equal(api.getDiagnostics().bubbleText, '7d 额度还剩 84.2% 喵');
+  } finally {
+    try { api.teardown(); } catch {}
+  }
+});

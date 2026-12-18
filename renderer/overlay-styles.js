@@ -1172,6 +1172,19 @@
   display: block;
 }
 
+.pp-bubble-quota {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pp-bubble-quota[data-quota-tone="surplus"] {
+  color: var(--pp-surplus-color);
+}
+
+.pp-bubble-quota[data-quota-tone="overspend"] {
+  color: var(--pp-overspend-color);
+}
+
 /* 气泡小尾巴（粗描边、偏移硬投影、尖角对准） */
 .pp-bubble-tail {
   position: absolute;

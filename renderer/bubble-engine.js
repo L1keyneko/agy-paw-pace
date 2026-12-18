@@ -92,10 +92,34 @@
     forecastWeeklyPlenty: [
       '猫猫还可以跑得更快喔？',
       '摸鱼摸爽了喵！重置前用不完了喵 ><',
-      '诶…猫爪去哪里啦？落、落后的是本喵？',
+      '诶…猫爪在哪…？落、落后的是本喵？',
     ],
     forecast5hReach: ['这个速度…猫猫再工作 {hour} 小时就可以休息啦~'],
     forecast5hPlenty: ['这个 5 小时还剩很多米喵 ><'],
+    clickQuota5h: ['5h 额度还剩 {rem_5h} 喵'],
+    clickQuotaWeekly: ['7d 额度还剩 {rem_wk} 喵'],
+    clickEmote: [
+      '><',
+      '~',
+      'ฅ',
+      '❤',
+      '✧',
+      '-▽-',
+      'ฅ^•ﻌ•^ฅ',
+      'ฅ(• ˕ •マ',
+      'ฅ^-﹃-^ฅ',
+      "⌯'ㅅ'⌯",
+      '^ >𖥦< ^ ੭',
+      '^•ㅁ•^ ੭',
+      '^⑉･-･⑉^ ੭',
+      '^. ֑ .^ ੭',
+      '^⌯𖥦⌯^ ੭',
+      '|˄·͈༝·͈˄₎.｡oO',
+      '^•ㅅ•^ ੭',
+      '^›⩊‹^ ੭',
+      '^⑉･-･⑉^ ੭',
+      '^›⩊‹^ ੭ ',
+    ],
   });
 
   function formatCountdown(resetMs, nowMs, locale) {
@@ -149,6 +173,33 @@
       reset: formatCountdown(resetMs, nowMs, locale),
       ratio: kVal,
     };
+  }
+
+  function renderBubbleTemplateSegments(template, vars) {
+    const raw = String(template ?? '');
+    if (!vars || typeof vars !== 'object') {
+      return raw ? [{ text: raw, varName: null }] : [];
+    }
+    const segments = [];
+    const re = /\{([a-zA-Z0-9_]+)\}/g;
+    let lastIdx = 0;
+    let match;
+    while ((match = re.exec(raw)) !== null) {
+      if (match.index > lastIdx) {
+        segments.push({ text: raw.slice(lastIdx, match.index), varName: null });
+      }
+      const key = match[1];
+      if (Object.prototype.hasOwnProperty.call(vars, key) && vars[key] !== undefined && vars[key] !== null) {
+        segments.push({ text: String(vars[key]), varName: key });
+      } else {
+        segments.push({ text: match[0], varName: null });
+      }
+      lastIdx = re.lastIndex;
+    }
+    if (lastIdx < raw.length) {
+      segments.push({ text: raw.slice(lastIdx), varName: null });
+    }
+    return segments;
   }
 
   function renderBubbleTemplate(template, vars) {
@@ -219,6 +270,7 @@
     formatSignedDiff,
     buildTemplateVars,
     renderBubbleTemplate,
+    renderBubbleTemplateSegments,
     createLinePicker,
     selectClickBubbleCategory,
   };
