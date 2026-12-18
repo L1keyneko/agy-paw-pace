@@ -1047,12 +1047,15 @@
   transition: left 180ms ease-out;
 }
 
-.pp-pet-hit[data-slingshot="1"] {
+.pp-pet-hit[data-slingshot="1"],
+.pp-pet-hit[data-stretching="1"] {
+  transition: none;
   cursor: grabbing;
 }
 
 .pp-pet-hit[data-jumping="1"] .pp-pet-canvas,
-.pp-pet-hit[data-slingshot="1"] .pp-pet-canvas {
+.pp-pet-hit[data-slingshot="1"] .pp-pet-canvas,
+.pp-pet-hit[data-stretching="1"] .pp-pet-canvas {
   transition: none;
 }
 

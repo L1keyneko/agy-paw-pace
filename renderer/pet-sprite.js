@@ -15,6 +15,36 @@
   ]);
 
   const GRID_SIZE = 32;
+  const BUILTIN_STRETCH_BAND = Object.freeze({
+    top: 17 / GRID_SIZE,
+    bottom: 28 / GRID_SIZE,
+  });
+  const DEFAULT_CUSTOM_STRETCH_BAND = Object.freeze({
+    top: 0.45,
+    bottom: 0.88,
+  });
+
+  function normalizeStretchBand(band, fallback) {
+    const base = fallback || DEFAULT_CUSTOM_STRETCH_BAND;
+    const rawTop = band && Number.isFinite(Number(band.top)) ? Number(band.top) : base.top;
+    const rawBottom = band && Number.isFinite(Number(band.bottom)) ? Number(band.bottom) : base.bottom;
+    let top = Math.max(0.05, Math.min(0.9, rawTop));
+    let bottom = Math.max(0.12, Math.min(0.98, rawBottom));
+    if (bottom - top < 0.08) {
+      bottom = Math.min(0.98, top + 0.08);
+      if (bottom - top < 0.08) {
+        top = Math.max(0.05, bottom - 0.08);
+      }
+    }
+    return { top, bottom };
+  }
+
+  function computeStretchHeightPx(sizePx, stretchScale) {
+    const safeSize = Math.max(16, Math.min(96, Number(sizePx) || 32));
+    const scale = Number.isFinite(Number(stretchScale)) ? Math.max(1, Math.min(3, Number(stretchScale))) : 1;
+    if (scale <= 1.001) return safeSize;
+    return Math.max(safeSize, Math.round(safeSize * scale));
+  }
 
   // Gemini 极其猫（日系二次元萌系比例 · 紫发微卷猫娘 · 紫金异瞳 · JK水手服）32x32 柔彩透明感色板
   const PALETTE = Object.freeze({
@@ -552,8 +582,26 @@
     });
   }
 
-  function drawProceduralFrame(ctx, { state, frameIndex, sizePx, facing, unactivated }) {
+  function drawProceduralFrame(
+    ctx,
+    { state, frameIndex, sizePx, facing, unactivated, stretchScale = 1, stretchBand = null }
+  ) {
     const unit = sizePx / GRID_SIZE;
+    const targetHeightPx = computeStretchHeightPx(sizePx, stretchScale);
+    const extraH = Math.max(0, targetHeightPx - sizePx);
+    const band = normalizeStretchBand(stretchBand, BUILTIN_STRETCH_BAND);
+    const bodyStart = Math.max(1, Math.min(GRID_SIZE - 2, Math.round(band.top * GRID_SIZE)));
+    const bodyEnd = Math.max(bodyStart + 1, Math.min(GRID_SIZE, Math.round(band.bottom * GRID_SIZE)));
+    const bodySpan = bodyEnd - bodyStart;
+    const bodyDestH = bodySpan * unit + extraH;
+
+    const mapLogicY = (ly) => {
+      if (extraH <= 0) return ly * unit;
+      if (ly <= bodyStart) return ly * unit;
+      if (ly >= bodyEnd) return ly * unit + extraH;
+      return bodyStart * unit + ((ly - bodyStart) / bodySpan) * bodyDestH;
+    };
+
     const f = Math.abs(Math.floor(frameIndex || 0)) % 4;
 
     const yBobLogic =
@@ -575,9 +623,9 @@
       const ly = y + yBobLogic;
       if (x < 0 || x >= GRID_SIZE || ly < 0 || ly >= GRID_SIZE) return;
       const px0 = Math.floor(x * unit);
-      const py0 = Math.floor(ly * unit);
+      const py0 = Math.floor(mapLogicY(ly));
       const px1 = Math.max(px0 + 1, Math.floor((x + 1) * unit));
-      const py1 = Math.max(py0 + 1, Math.floor((ly + 1) * unit));
+      const py1 = Math.max(py0 + 1, Math.floor(mapLogicY(ly + 1)));
       ctx.fillStyle = color;
       ctx.fillRect(px0, py0, px1 - px0, py1 - py0);
     };
@@ -653,14 +701,17 @@
         sizePx = 32,
         facing = 'left',
         unactivated = false,
+        stretchScale = 1,
+        stretchBand = null,
       } = {}
     ) {
       if (!ctx) return;
       const safeState = PET_STATES.includes(state) ? state : 'idle';
       const safeSize = Math.max(16, Math.min(96, Number(sizePx) || 32));
+      const targetHeightPx = computeStretchHeightPx(safeSize, stretchScale);
       const f = Math.abs(Math.floor(frameIndex || 0)) % 4;
 
-      ctx.clearRect(0, 0, safeSize, safeSize);
+      ctx.clearRect(0, 0, safeSize, targetHeightPx);
       if ('imageSmoothingEnabled' in ctx) {
         ctx.imageSmoothingEnabled = false;
       }
@@ -675,17 +726,37 @@
             ctx.translate(safeSize, 0);
             ctx.scale(-1, 1);
           }
-          ctx.drawImage(
-            loadedImage,
-            f * cellW,
-            row * cellH,
-            cellW,
-            cellH,
-            0,
-            0,
-            safeSize,
-            safeSize
-          );
+          const sx = f * cellW;
+          const sy = row * cellH;
+          if (targetHeightPx <= safeSize) {
+            ctx.drawImage(loadedImage, sx, sy, cellW, cellH, 0, 0, safeSize, safeSize);
+          } else {
+            const band = normalizeStretchBand(stretchBand, DEFAULT_CUSTOM_STRETCH_BAND);
+            const srcHeadH = Math.max(1, Math.min(cellH - 1, Math.round(cellH * band.top)));
+            const srcFootStart = Math.max(srcHeadH + 1, Math.min(cellH, Math.round(cellH * band.bottom)));
+            const srcBodyH = Math.max(1, srcFootStart - srcHeadH);
+            const srcFootH = Math.max(0, cellH - srcFootStart);
+
+            const dstHeadH = Math.max(1, Math.round(safeSize * (srcHeadH / cellH)));
+            const dstFootH = srcFootH > 0 ? Math.max(1, Math.round(safeSize * (srcFootH / cellH))) : 0;
+            const dstBodyH = Math.max(1, targetHeightPx - dstHeadH - dstFootH);
+
+            ctx.drawImage(loadedImage, sx, sy, cellW, srcHeadH, 0, 0, safeSize, dstHeadH);
+            ctx.drawImage(loadedImage, sx, sy + srcHeadH, cellW, srcBodyH, 0, dstHeadH, safeSize, dstBodyH);
+            if (srcFootH > 0 && dstFootH > 0) {
+              ctx.drawImage(
+                loadedImage,
+                sx,
+                sy + srcFootStart,
+                cellW,
+                srcFootH,
+                0,
+                dstHeadH + dstBodyH,
+                safeSize,
+                dstFootH
+              );
+            }
+          }
           ctx.restore();
           return;
         }
@@ -697,6 +768,8 @@
         sizePx: safeSize,
         facing: facing === 'right' ? 'right' : 'left',
         unactivated,
+        stretchScale,
+        stretchBand: BUILTIN_STRETCH_BAND,
       });
     }
 
@@ -712,6 +785,10 @@
     PET_STATES,
     PALETTE,
     GRID_SIZE,
+    BUILTIN_STRETCH_BAND,
+    DEFAULT_CUSTOM_STRETCH_BAND,
+    normalizeStretchBand,
+    computeStretchHeightPx,
     createSpriteRenderer,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

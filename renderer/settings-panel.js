@@ -1585,6 +1585,145 @@
   gap: 8px;
   margin-top: 8px;
 }
+
+.pp-stretch-editor {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+
+.pp-stretch-stage {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  border: 1px solid var(--pp-border-strong);
+  background-color: var(--pp-surface-2);
+  background-image:
+    linear-gradient(45deg, rgba(128, 128, 128, 0.12) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(128, 128, 128, 0.12) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(128, 128, 128, 0.12) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(128, 128, 128, 0.12) 75%);
+  background-size: 12px 12px;
+  background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+  overflow: visible;
+  user-select: none;
+  touch-action: none;
+}
+
+.pp-stretch-preview-canvas {
+  display: block;
+  width: 96px;
+  height: 96px;
+  border-radius: 7px;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.pp-stretch-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: color-mix(in srgb, var(--pp-accent) 24%, transparent);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.pp-stretch-line {
+  position: absolute;
+  left: -4px;
+  right: -4px;
+  height: 12px;
+  transform: translateY(-50%);
+  cursor: ns-resize;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+}
+
+.pp-stretch-line::before {
+  content: '';
+  display: block;
+  width: 100%;
+  height: 0;
+  border-top: 2px dashed var(--pp-accent);
+}
+
+.pp-stretch-line-bottom::before {
+  border-top-color: #38bdf8;
+}
+
+.pp-stretch-handle {
+  position: absolute;
+  left: 100%;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  line-height: 1.4;
+  white-space: nowrap;
+  background: var(--pp-accent);
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  pointer-events: auto;
+}
+
+.pp-stretch-line-bottom .pp-stretch-handle {
+  background: #0284c7;
+}
+
+.pp-stretch-controls {
+  flex: 1;
+  min-width: 180px;
+  padding-left: 62px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pp-stretch-status {
+  font-size: 11px;
+  color: var(--pp-muted);
+  min-height: 15px;
+}
+
+.pp-stretch-test-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pp-stretch-live-box {
+  width: 40px;
+  height: 96px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  border-radius: 6px;
+  border: 1px dashed var(--pp-border);
+  background: var(--pp-surface-2);
+  padding: 2px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.pp-stretch-live-canvas {
+  display: block;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.pp-stretch-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 `;
   }
 
@@ -2502,6 +2641,10 @@
             updateSliderVisual(range);
             valEl.textContent = effective <= 0 ? tr('settings.common.off', null, '关闭') : `${effective}px`;
             if (refs.spritePathRow) refs.spritePathRow.hidden = effective <= 0;
+            if (refs.stretchMarksRow) {
+              const hasSprite = Boolean(refs.spritePathInp && refs.spritePathInp.value.trim());
+              refs.stretchMarksRow.hidden = effective <= 0 || !hasSprite;
+            }
             sendPatch({ pet: { sizePx: effective } });
           };
           range.addEventListener('input', onSize);
@@ -2530,7 +2673,11 @@
           const inp = makeEl('input', 'pp-input pp-input-full');
           inp.type = 'text';
           bindI18nAttr(inp, 'placeholder', 'settings.petSprite.placeholder', '留空使用内置像素猫娘（支持本地路径或 URL）');
-          const saveSprite = () => sendPatch({ pet: { spritePath: inp.value.trim() } });
+          const saveSprite = () => {
+            const val = inp.value.trim();
+            if (refs.updateStretchPreviewUrl) refs.updateStretchPreviewUrl(val);
+            sendPatch({ pet: { spritePath: val } });
+          };
           inp.addEventListener('blur', saveSprite);
           inp.addEventListener('change', saveSprite);
           inp.addEventListener('keydown', (e) => {
@@ -2544,6 +2691,321 @@
           row.appendChild(info);
           row.appendChild(inp);
           card.appendChild(row);
+        }
+
+        {
+          const DEFAULT_TOP = 0.45;
+          const DEFAULT_BOTTOM = 0.88;
+          const MIN_GAP = 0.08;
+          const row = makeEl('div', 'pp-row-col');
+          row.setAttribute('data-setting', 'pet-stretch-marks-row');
+          row.hidden = true;
+          const info = makeEl('div', 'pp-info');
+          info.appendChild(
+            bindI18nText(makeEl('div', 'pp-label', ''), 'settings.petStretchMarks.label', '身体拉伸部位标记')
+          );
+          info.appendChild(
+            bindI18nText(
+              makeEl('div', 'pp-desc', ''),
+              'settings.petStretchMarks.desc',
+              '拖动预览图上的两条虚线，标记向上提拉桌宠时仅拉长的身体范围（头部与脚部保持不变形）。'
+            )
+          );
+
+          const editor = makeEl('div', 'pp-stretch-editor');
+          const stage = makeEl('div', 'pp-stretch-stage');
+          const previewCanvas = makeEl('canvas', 'pp-stretch-preview-canvas');
+          previewCanvas.width = 96;
+          previewCanvas.height = 96;
+          const bandEl = makeEl('div', 'pp-stretch-band');
+
+          const topLine = makeEl('div', 'pp-stretch-line pp-stretch-line-top');
+          topLine.setAttribute('data-stretch-handle', 'top');
+          const topHandle = makeEl('span', 'pp-stretch-handle', '');
+          bindI18nText(topHandle, 'settings.petStretchMarks.headLine', '头部底端');
+          topLine.appendChild(topHandle);
+
+          const bottomLine = makeEl('div', 'pp-stretch-line pp-stretch-line-bottom');
+          bottomLine.setAttribute('data-stretch-handle', 'bottom');
+          const bottomHandle = makeEl('span', 'pp-stretch-handle', '');
+          bindI18nText(bottomHandle, 'settings.petStretchMarks.footLine', '脚部顶端');
+          bottomLine.appendChild(bottomHandle);
+
+          stage.appendChild(previewCanvas);
+          stage.appendChild(bandEl);
+          stage.appendChild(topLine);
+          stage.appendChild(bottomLine);
+
+          const controls = makeEl('div', 'pp-stretch-controls');
+          const statusEl = makeEl('div', 'pp-stretch-status', '');
+
+          const testWrap = makeEl('div', 'pp-stretch-test-wrap');
+          const liveBox = makeEl('div', 'pp-stretch-live-box');
+          const liveCanvas = makeEl('canvas', 'pp-stretch-live-canvas');
+          liveCanvas.width = 30;
+          liveCanvas.height = 30;
+          liveBox.appendChild(liveCanvas);
+
+          const sliderCol = makeEl('div', 'pp-info');
+          const testLabel = makeEl('div', 'pp-desc', '');
+          bindI18nText(testLabel, 'settings.petStretchMarks.testPull', '测试拉长');
+          const testSliderWrap = makeEl('div', 'pp-slider-wrap');
+          const testRange = makeEl('input', 'pp-range');
+          testRange.type = 'range';
+          testRange.min = '1';
+          testRange.max = '3';
+          testRange.step = '0.05';
+          testRange.value = '1.8';
+          testRange.setAttribute('data-setting', 'pet-stretch-test');
+          const testVal = makeEl('span', 'pp-slider-val', '1.8x');
+          updateSliderVisual(testRange);
+          testSliderWrap.appendChild(testRange);
+          testSliderWrap.appendChild(testVal);
+          sliderCol.appendChild(testLabel);
+          sliderCol.appendChild(testSliderWrap);
+
+          const actions = makeEl('div', 'pp-stretch-actions');
+          const resetBtn = makeEl('button', 'pp-btn', '');
+          resetBtn.type = 'button';
+          resetBtn.setAttribute('data-setting', 'pet-stretch-reset');
+          bindI18nText(resetBtn, 'settings.petStretchMarks.reset', '重置标记');
+          actions.appendChild(resetBtn);
+          sliderCol.appendChild(actions);
+
+          testWrap.appendChild(liveBox);
+          testWrap.appendChild(sliderCol);
+          controls.appendChild(statusEl);
+          controls.appendChild(testWrap);
+
+          editor.appendChild(stage);
+          editor.appendChild(controls);
+          row.appendChild(info);
+          row.appendChild(editor);
+          card.appendChild(row);
+
+          let curTop = DEFAULT_TOP;
+          let curBottom = DEFAULT_BOTTOM;
+          let curUrl = '';
+          let previewImg = null;
+          let previewImgReady = false;
+          let draggingHandle = null;
+
+          const clampBand = (nextTop, nextBottom, activeHandle) => {
+            let t = Number.isFinite(Number(nextTop)) ? Number(nextTop) : DEFAULT_TOP;
+            let b = Number.isFinite(Number(nextBottom)) ? Number(nextBottom) : DEFAULT_BOTTOM;
+            t = Math.max(0.05, Math.min(0.9, t));
+            b = Math.max(0.12, Math.min(0.98, b));
+            if (b - t < MIN_GAP) {
+              if (activeHandle === 'top') {
+                t = Math.max(0.05, b - MIN_GAP);
+              } else {
+                b = Math.min(0.98, t + MIN_GAP);
+              }
+            }
+            return {
+              top: Math.round(t * 1000) / 1000,
+              bottom: Math.round(b * 1000) / 1000,
+            };
+          };
+
+          const drawStretchPreviews = () => {
+            topLine.style.top = `${(curTop * 100).toFixed(1)}%`;
+            bottomLine.style.top = `${(curBottom * 100).toFixed(1)}%`;
+            bandEl.style.top = `${(curTop * 100).toFixed(1)}%`;
+            bandEl.style.height = `${Math.max(0, (curBottom - curTop) * 100).toFixed(1)}%`;
+
+            let pCtx = null;
+            let lCtx = null;
+            try {
+              pCtx = previewCanvas.getContext && previewCanvas.getContext('2d');
+              lCtx = liveCanvas.getContext && liveCanvas.getContext('2d');
+            } catch {}
+
+            if (pCtx) {
+              pCtx.clearRect(0, 0, 96, 96);
+              if ('imageSmoothingEnabled' in pCtx) pCtx.imageSmoothingEnabled = false;
+              if (previewImgReady && previewImg && typeof pCtx.drawImage === 'function') {
+                const cellW = Math.floor(previewImg.width / 4);
+                const cellH = Math.floor(previewImg.height / 7);
+                if (cellW > 0 && cellH > 0) {
+                  pCtx.drawImage(previewImg, 0, 0, cellW, cellH, 0, 0, 96, 96);
+                }
+              }
+            }
+
+            if (lCtx) {
+              const scale = Math.max(1, Math.min(3, Number(testRange.value) || 1));
+              const baseSize = 30;
+              const targetH = Math.max(baseSize, Math.round(baseSize * scale));
+              if (liveCanvas.width !== baseSize || liveCanvas.height !== targetH) {
+                liveCanvas.width = baseSize;
+                liveCanvas.height = targetH;
+                liveCanvas.style.width = `${baseSize}px`;
+                liveCanvas.style.height = `${targetH}px`;
+              }
+              lCtx.clearRect(0, 0, baseSize, targetH);
+              if ('imageSmoothingEnabled' in lCtx) lCtx.imageSmoothingEnabled = false;
+              if (previewImgReady && previewImg && typeof lCtx.drawImage === 'function') {
+                const cellW = Math.floor(previewImg.width / 4);
+                const cellH = Math.floor(previewImg.height / 7);
+                if (cellW > 0 && cellH > 0) {
+                  const srcHeadH = Math.max(1, Math.min(cellH - 1, Math.round(cellH * curTop)));
+                  const srcFootStart = Math.max(srcHeadH + 1, Math.min(cellH, Math.round(cellH * curBottom)));
+                  const srcBodyH = Math.max(1, srcFootStart - srcHeadH);
+                  const srcFootH = Math.max(0, cellH - srcFootStart);
+                  const dstHeadH = Math.max(1, Math.round(baseSize * (srcHeadH / cellH)));
+                  const dstFootH = srcFootH > 0 ? Math.max(1, Math.round(baseSize * (srcFootH / cellH))) : 0;
+                  const dstBodyH = Math.max(1, targetH - dstHeadH - dstFootH);
+                  lCtx.drawImage(previewImg, 0, 0, cellW, srcHeadH, 0, 0, baseSize, dstHeadH);
+                  lCtx.drawImage(previewImg, 0, srcHeadH, cellW, srcBodyH, 0, dstHeadH, baseSize, dstBodyH);
+                  if (srcFootH > 0 && dstFootH > 0) {
+                    lCtx.drawImage(previewImg, 0, srcFootStart, cellW, srcFootH, 0, dstHeadH + dstBodyH, baseSize, dstFootH);
+                  }
+                }
+              }
+            }
+          };
+
+          const updatePreviewUrl = (nextUrl) => {
+            const normalized = String(nextUrl || '').trim();
+            const petHidden = Boolean(refs.spritePathRow && refs.spritePathRow.hidden);
+            row.hidden = petHidden || !normalized;
+            if (normalized === curUrl) {
+              drawStretchPreviews();
+              return;
+            }
+            curUrl = normalized;
+            previewImg = null;
+            previewImgReady = false;
+            if (!normalized) {
+              statusEl.textContent = '';
+              drawStretchPreviews();
+              return;
+            }
+            statusEl.textContent = tr('settings.petStretchMarks.loading', null, '正在加载预览图…');
+            if (typeof G.Image !== 'function') {
+              statusEl.textContent = `${Math.round(curTop * 100)}% ~ ${Math.round(curBottom * 100)}%`;
+              drawStretchPreviews();
+              return;
+            }
+            try {
+              const img = new G.Image();
+              img.onload = () => {
+                if (curUrl !== normalized) return;
+                if (img.width >= 4 && img.height >= 7) {
+                  previewImg = img;
+                  previewImgReady = true;
+                  statusEl.textContent = `${Math.round(curTop * 100)}% ~ ${Math.round(curBottom * 100)}%`;
+                  drawStretchPreviews();
+                } else {
+                  statusEl.textContent = tr(
+                    'settings.petStretchMarks.loadError',
+                    null,
+                    '预览图加载失败，请检查路径或链接是否正确。'
+                  );
+                }
+              };
+              img.onerror = () => {
+                if (curUrl !== normalized) return;
+                previewImg = null;
+                previewImgReady = false;
+                statusEl.textContent = tr(
+                  'settings.petStretchMarks.loadError',
+                  null,
+                  '预览图加载失败，请检查路径或链接是否正确。'
+                );
+                drawStretchPreviews();
+              };
+              img.src = normalized;
+            } catch {
+              statusEl.textContent = tr(
+                'settings.petStretchMarks.loadError',
+                null,
+                '预览图加载失败，请检查路径或链接是否正确。'
+              );
+            }
+          };
+
+          const applyPointerY = (evt) => {
+            if (!draggingHandle) return;
+            let rect = null;
+            try {
+              rect = stage.getBoundingClientRect();
+            } catch {}
+            if (!rect || !rect.height) return;
+            const ratio = Math.max(0, Math.min(1, (Number(evt.clientY || 0) - rect.top) / rect.height));
+            const next =
+              draggingHandle === 'top'
+                ? clampBand(ratio, curBottom, 'top')
+                : clampBand(curTop, ratio, 'bottom');
+            curTop = next.top;
+            curBottom = next.bottom;
+            statusEl.textContent = `${Math.round(curTop * 100)}% ~ ${Math.round(curBottom * 100)}%`;
+            drawStretchPreviews();
+          };
+
+          const startDrag = (handleName) => (evt) => {
+            if (evt && evt.button !== undefined && evt.button !== 0) return;
+            evt.preventDefault?.();
+            draggingHandle = handleName;
+            try {
+              const target = handleName === 'top' ? topLine : bottomLine;
+              target.setPointerCapture && evt.pointerId !== undefined && target.setPointerCapture(evt.pointerId);
+            } catch {}
+            applyPointerY(evt);
+          };
+
+          const endDrag = () => {
+            if (!draggingHandle) return;
+            draggingHandle = null;
+            sendPatch({ pet: { stretchBodyTop: curTop, stretchBodyBottom: curBottom } });
+          };
+
+          topLine.addEventListener('pointerdown', startDrag('top'));
+          bottomLine.addEventListener('pointerdown', startDrag('bottom'));
+          topLine.addEventListener('pointermove', applyPointerY);
+          bottomLine.addEventListener('pointermove', applyPointerY);
+          topLine.addEventListener('pointerup', endDrag);
+          bottomLine.addEventListener('pointerup', endDrag);
+          topLine.addEventListener('pointercancel', endDrag);
+          bottomLine.addEventListener('pointercancel', endDrag);
+
+          const onTestScale = () => {
+            const v = Math.max(1, Math.min(3, Number(testRange.value) || 1));
+            updateSliderVisual(testRange);
+            testVal.textContent = `${v.toFixed(1)}x`;
+            drawStretchPreviews();
+          };
+          testRange.addEventListener('input', onTestScale);
+          testRange.addEventListener('change', onTestScale);
+
+          resetBtn.addEventListener('click', () => {
+            curTop = DEFAULT_TOP;
+            curBottom = DEFAULT_BOTTOM;
+            statusEl.textContent = `${Math.round(curTop * 100)}% ~ ${Math.round(curBottom * 100)}%`;
+            drawStretchPreviews();
+            sendPatch({ pet: { stretchBodyTop: null, stretchBodyBottom: null } });
+          });
+
+          refs.stretchMarksRow = row;
+          refs.updateStretchPreviewUrl = updatePreviewUrl;
+          refs.syncStretchBand = (topVal, bottomVal, spriteUrlVal, isPetHidden) => {
+            if (!draggingHandle) {
+              const next = clampBand(
+                topVal !== null && topVal !== undefined ? topVal : DEFAULT_TOP,
+                bottomVal !== null && bottomVal !== undefined ? bottomVal : DEFAULT_BOTTOM,
+                'bottom'
+              );
+              curTop = next.top;
+              curBottom = next.bottom;
+            }
+            row.hidden = Boolean(isPetHidden) || !String(spriteUrlVal || '').trim();
+            updatePreviewUrl(spriteUrlVal);
+            if (previewImgReady || typeof G.Image !== 'function') {
+              statusEl.textContent = `${Math.round(curTop * 100)}% ~ ${Math.round(curBottom * 100)}%`;
+            }
+            drawStretchPreviews();
+          };
         }
 
         {
@@ -3496,6 +3958,9 @@
       refs.petSizeVal.textContent = petSize <= 0 ? tr('settings.common.off', null, '关闭') : `${petSize}px`;
       if (refs.spritePathRow) refs.spritePathRow.hidden = petSize <= 0;
       if (!isNodeFocused(refs.spritePathInp)) refs.spritePathInp.value = String(pet.spritePath || '');
+      if (refs.syncStretchBand) {
+        refs.syncStretchBand(pet.stretchBodyTop, pet.stretchBodyBottom, String(pet.spritePath || ''), petSize <= 0);
+      }
 
       const pm = cfg.paceMarker || {};
       const rawPmSize = Number(pm.sizePx);

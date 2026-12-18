@@ -197,6 +197,36 @@ export function sanitizeConfigPatch(rawPatch) {
     if (typeof rawPatch.pet.spritePath === 'string') {
       pet.spritePath = rawPatch.pet.spritePath.trim().slice(0, 512);
     }
+    if (rawPatch.pet.stretchBodyTop !== undefined) {
+      if (rawPatch.pet.stretchBodyTop === null || rawPatch.pet.stretchBodyTop === '') {
+        pet.stretchBodyTop = null;
+      } else {
+        const n = Number(rawPatch.pet.stretchBodyTop);
+        if (Number.isFinite(n)) {
+          pet.stretchBodyTop = Math.round(clampNum(n, 0.05, 0.9, 0.45) * 1000) / 1000;
+        }
+      }
+    }
+    if (rawPatch.pet.stretchBodyBottom !== undefined) {
+      if (rawPatch.pet.stretchBodyBottom === null || rawPatch.pet.stretchBodyBottom === '') {
+        pet.stretchBodyBottom = null;
+      } else {
+        const n = Number(rawPatch.pet.stretchBodyBottom);
+        if (Number.isFinite(n)) {
+          pet.stretchBodyBottom = Math.round(clampNum(n, 0.12, 0.98, 0.88) * 1000) / 1000;
+        }
+      }
+    }
+    if (
+      typeof pet.stretchBodyTop === 'number' &&
+      typeof pet.stretchBodyBottom === 'number' &&
+      pet.stretchBodyBottom - pet.stretchBodyTop < 0.08
+    ) {
+      pet.stretchBodyBottom = Math.min(0.98, Math.round((pet.stretchBodyTop + 0.08) * 1000) / 1000);
+      if (pet.stretchBodyBottom - pet.stretchBodyTop < 0.08) {
+        pet.stretchBodyTop = Math.max(0.05, Math.round((pet.stretchBodyBottom - 0.08) * 1000) / 1000);
+      }
+    }
     if (Object.keys(pet).length > 0) patch.pet = pet;
   }
 

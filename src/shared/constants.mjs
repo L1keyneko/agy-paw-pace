@@ -151,6 +151,8 @@ export const DEFAULT_CONFIG = Object.freeze({
   pet: {
     sizePx: 32,
     spritePath: '',
+    stretchBodyTop: null,
+    stretchBodyBottom: null,
   },
   paceMarker: {
     sizePx: 12,

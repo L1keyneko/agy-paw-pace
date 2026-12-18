@@ -17,6 +17,13 @@
   const SLINGSHOT_DRAG_START_PX = 8;
   const SLINGSHOT_LAUNCH_MIN_PULL_PX = 10;
   const SLINGSHOT_MAX_LAUNCH_RATIO = 15;
+  const STRETCH_DRAG_START_PX = 6;
+  const STRETCH_MAX_SCALE = 2;
+  const STRETCH_OVERPULL_EXTRA_SCALE = 0.22;
+  const STRETCH_OVERPULL_MAX_SQUEEZE_X = 0.14;
+  const STRETCH_BUBBLE_TRIGGER_SCALE = 1.35;
+  const STRETCH_BUBBLE_COOLDOWN_MS = 10_000;
+  const STRETCH_REBOUND_MS = 460;
   const LONG_PRESS_VISUAL_DELAY_MS = 180;
   const LONG_PRESS_MOVE_TOLERANCE_PX = 8;
   const DEFAULT_BAR_INSET_PX = 12;
@@ -93,6 +100,8 @@
       : selectedBar;
   let expanded = false;
   let hoverInside = false;
+  let lastPointerClientX = NaN;
+  let lastPointerClientY = NaN;
   let hoverCancelledUntilLeave = false;
   let timeExpanded = false;
   let timeHoverInside = false;
@@ -171,6 +180,7 @@
   let continueAfterCheckInByPool = Object.create(null);
   let lastStrikeNoticeId = '';
   let lastPawConfettiBubbleAtMs = 0;
+  let lastStretchBubbleAtMs = 0;
   let prevCriticalByKey = Object.create(null);
   let criticalEnterNotifiedByCycle = Object.create(null);
   let prevExhaustedByKey = Object.create(null);
@@ -187,10 +197,16 @@
   let dragState = null;
   let longPressState = null;
   let slingshotState = null;
+  let stretchState = null;
+  let stretchReboundAnim = null;
+  let currentStretchScale = 1;
+  let currentStretchScaleX = 1;
   let transitionAnim = null;
   let petVerticalAnim = null;
   let petGroundedY = COMPACT_PET_Y;
-  let activeBubble = { open: false, text: '', tone: 'normal', shadowColor: '' };
+  let activeBubble = { open: false, text: '', tone: 'normal', shadowColor: '', isEasterEgg: false };
+  let pausedBubbleQueue = [];
+  let pausedBubbleFlushTimer = 0;
   let lastBubbleShadowColor = '';
 
   // 标题切换状态与 Magic UI Number Ticker 弹簧物理状态
@@ -537,6 +553,7 @@
   petHitEl.setAttribute('data-overlap-zone', 'none');
   petHitEl.setAttribute('data-longpress', '0');
   petHitEl.setAttribute('data-slingshot', '0');
+  petHitEl.setAttribute('data-stretching', '0');
 
   const petCanvasEl = document.createElement('canvas');
   petCanvasEl.className = 'pp-pet-canvas';
@@ -1607,13 +1624,32 @@
     return candidates[idx];
   }
 
-  function showBubble(text, { tone = 'normal', autoCloseSec } = {}) {
+  function flushPausedBubbleQueue() {
+    if (destroyed || paused || activeBubble.open || pausedBubbleQueue.length === 0) return;
+    const next = pausedBubbleQueue.shift();
+    if (!next || !next.text) return;
+    showBubble(next.text, { tone: next.tone, autoCloseSec: next.autoCloseSec });
+  }
+
+  function showBubble(text, { tone = 'normal', autoCloseSec, isEasterEgg = false } = {}) {
     if (destroyed) return;
     const cleanText = String(text || '').trim();
     if (!cleanText) return;
+    if (!isEasterEgg && activeBubble.open && activeBubble.isEasterEgg) {
+      const lastQueued = pausedBubbleQueue[pausedBubbleQueue.length - 1];
+      if (!lastQueued || lastQueued.text !== cleanText) {
+        if (pausedBubbleQueue.length >= 3) {
+          pausedBubbleQueue.shift();
+        }
+        pausedBubbleQueue.push({ text: cleanText, tone, autoCloseSec });
+      }
+      return;
+    }
     clearTimeout(bubbleTimer);
+    clearTimeout(pausedBubbleFlushTimer);
+    pausedBubbleFlushTimer = 0;
     const shadowColor = pickRandomSchemeBubbleShadowColor();
-    activeBubble = { open: true, text: cleanText, tone, shadowColor };
+    activeBubble = { open: true, text: cleanText, tone, shadowColor, isEasterEgg: Boolean(isEasterEgg) };
     bubbleTextEl.textContent = cleanText;
     bubbleEl.style.setProperty('--pp-bubble-shadow-active', shadowColor);
     bubbleEl.setAttribute('data-tone', tone);
@@ -1624,7 +1660,16 @@
   function hideBubble() {
     clearTimeout(bubbleTimer);
     activeBubble.open = false;
+    activeBubble.isEasterEgg = false;
     bubbleEl.setAttribute('data-open', '0');
+    if (pausedBubbleQueue.length > 0 && !destroyed) {
+      clearTimeout(pausedBubbleFlushTimer);
+      pausedBubbleFlushTimer = setTimeout(() => {
+        pausedBubbleFlushTimer = 0;
+        flushPausedBubbleQueue();
+      }, 120);
+      return;
+    }
     if (queuedBurnForecast && !destroyed) {
       clearTimeout(queuedBurnForecastTimer);
       queuedBurnForecastTimer = setTimeout(() => {
@@ -1750,7 +1795,10 @@
     }, sec * 1000);
   }
 
-  function renderBubbleByCategory(category, { pool, pace, activeBar, tone = 'normal', overrideVars = null } = {}) {
+  function renderBubbleByCategory(
+    category,
+    { pool, pace, activeBar, tone = 'normal', overrideVars = null, isEasterEgg = false } = {}
+  ) {
     if (!BubbleEngine || !linePicker) return;
     const cfg = getConfig();
     const locale = getLocale();
@@ -1766,7 +1814,7 @@
         locale,
       });
     const rendered = BubbleEngine.renderBubbleTemplate(tpl, vars);
-    showBubble(rendered, { tone });
+    showBubble(rendered, { tone, isEasterEgg });
   }
 
   function clearPetVerticalMotion() {
@@ -1775,6 +1823,49 @@
     petVerticalAnim = null;
     petHitEl.setAttribute('data-jumping', '0');
     petCanvasEl.style.transform = '';
+  }
+
+  function clearStretchReboundAnim() {
+    stretchReboundAnim = null;
+    currentStretchScale = 1;
+    currentStretchScaleX = 1;
+    if (!(stretchState && stretchState.active)) {
+      petHitEl.setAttribute('data-stretching', '0');
+    }
+  }
+
+  function stepStretchReboundAnim(nowMs) {
+    if (!stretchReboundAnim) return null;
+    const anim = stretchReboundAnim;
+    const elapsed = Math.max(0, nowMs - anim.startMs);
+    const durationMs = Math.max(120, Number(anim.durationMs) || STRETCH_REBOUND_MS);
+    const u = Math.min(1, elapsed / durationMs);
+    if (u < 1) {
+      const decay = Math.exp(-5.2 * u);
+      const osc = Math.cos(u * Math.PI * 2.5);
+      const s = 1 + (anim.fromScale - 1) * decay * osc;
+      if (s >= 1) {
+        const fromSqueeze = Math.max(0, Number(anim.fromSqueezeX) || 0);
+        const remainRatio = anim.fromScale > 1 ? Math.max(0, Math.min(1, (s - 1) / (anim.fromScale - 1))) : 0;
+        return {
+          scaleX: 1 - fromSqueeze * remainRatio,
+          scaleY: 1,
+          stretchScale: Math.min(STRETCH_MAX_SCALE + STRETCH_OVERPULL_EXTRA_SCALE, s),
+        };
+      }
+      const squash = Math.min(0.18, (1 - s) * 0.65);
+      return {
+        scaleX: 1 + squash * 0.9,
+        scaleY: 1 - squash,
+        stretchScale: 1,
+      };
+    }
+    stretchReboundAnim = null;
+    if (!(stretchState && stretchState.active)) {
+      petHitEl.setAttribute('data-stretching', '0');
+    }
+    syncHoverAndScheduleAutoHide();
+    return { scaleX: 1, scaleY: 1, stretchScale: 1 };
   }
 
   function stepPetVerticalAnim(nowMs) {
@@ -1912,6 +2003,7 @@
       petHitEl.setAttribute('data-jumping', '0');
       petHitEl.setAttribute('data-slingshot', '0');
       petCanvasEl.style.transform = '';
+      syncHoverAndScheduleAutoHide();
       return { y: anim.toY, scaleX: 1, scaleY: 1 };
     }
 
@@ -2114,6 +2206,16 @@
     animateTimeTitleTo(barType, formatTimeBarRemaining(remainingMs, hasValidReset));
   }
 
+  function syncHoverAndScheduleAutoHide() {
+    if (!expanded || destroyed) return;
+    if (Number.isFinite(lastPointerClientX) && Number.isFinite(lastPointerClientY)) {
+      if (!isPointInExpandedBounds(lastPointerClientX, lastPointerClientY)) {
+        hoverInside = false;
+      }
+    }
+    scheduleAutoHide();
+  }
+
   function scheduleAutoHide() {
     clearTimeout(autoHideTimer);
     if (!expanded || hoverInside || bubbleHovered) return;
@@ -2121,6 +2223,8 @@
       getActiveCheckInQueue().length > 0 ||
       dragState ||
       (slingshotState && slingshotState.active) ||
+      (stretchState && stretchState.active) ||
+      Boolean(stretchReboundAnim) ||
       (petVerticalAnim && petVerticalAnim.type === 'slingshot') ||
       (transitionAnim && transitionAnim.active)
     ) {
@@ -2129,7 +2233,15 @@
     const sec = Number(getConfig().autoHideSec ?? 1);
     if (!Number.isFinite(sec) || sec <= 0) return;
     autoHideTimer = setTimeout(() => {
-      if (!hoverInside && !bubbleHovered && getActiveCheckInQueue().length === 0 && !dragState) {
+      if (
+        !hoverInside &&
+        !bubbleHovered &&
+        getActiveCheckInQueue().length === 0 &&
+        !dragState &&
+        !(stretchState && stretchState.active) &&
+        !stretchReboundAnim &&
+        !(slingshotState && slingshotState.active)
+      ) {
         setExpanded(false);
       }
     }, sec * 1000);
@@ -2163,14 +2275,29 @@
     ensureAnimLoop();
   }
 
-  function drawPetCanvas(petState, facing, unactivated) {
+  function getConfiguredStretchBand() {
+    const cfgPet = getConfig().pet || {};
+    const hasTop = cfgPet.stretchBodyTop !== null && cfgPet.stretchBodyTop !== undefined && Number.isFinite(Number(cfgPet.stretchBodyTop));
+    const hasBottom = cfgPet.stretchBodyBottom !== null && cfgPet.stretchBodyBottom !== undefined && Number.isFinite(Number(cfgPet.stretchBodyBottom));
+    if (!hasTop && !hasBottom) return null;
+    return {
+      top: hasTop ? Number(cfgPet.stretchBodyTop) : undefined,
+      bottom: hasBottom ? Number(cfgPet.stretchBodyBottom) : undefined,
+    };
+  }
+
+  function drawPetCanvas(petState, facing, unactivated, stretchScale = 1) {
     if (!spriteRenderer) return;
     const size = getPetSizePx();
-    if (petCanvasEl.width !== size || petCanvasEl.height !== size) {
+    const targetH =
+      PetSprite && typeof PetSprite.computeStretchHeightPx === 'function'
+        ? PetSprite.computeStretchHeightPx(size, stretchScale)
+        : size;
+    if (petCanvasEl.width !== size || petCanvasEl.height !== targetH) {
       petCanvasEl.width = size;
-      petCanvasEl.height = size;
+      petCanvasEl.height = targetH;
       petCanvasEl.style.width = `${size}px`;
-      petCanvasEl.style.height = `${size}px`;
+      petCanvasEl.style.height = `${targetH}px`;
     }
     let ctx = null;
     try {
@@ -2183,6 +2310,8 @@
       sizePx: size,
       facing,
       unactivated,
+      stretchScale,
+      stretchBand: getConfiguredStretchBand(),
     });
   }
 
@@ -2753,10 +2882,112 @@
 
     let petX;
     let petY;
+    let activeStretchScale = 1;
+    let activeStretchScaleX = 1;
     const vertFrame = stepPetVerticalAnim(nowMs);
+    const reboundFrame = stepStretchReboundAnim(nowMs);
     if (dragState) {
       petX = pctToStageX(dragState.currentPct);
       petY = expanded ? EXPANDED_PET_Y : COMPACT_PET_Y;
+    } else if (stretchState && stretchState.active) {
+      const pos = getPetTargetPosition({ pace, activeBar: effectiveBar, checkInEvent: activeCheckIn });
+      petX = pos.x;
+      petY = vertFrame ? vertFrame.y : pos.y;
+      const petSize = Math.max(16, getPetSizePx());
+      const maxBasePullPx = petSize * (STRETCH_MAX_SCALE - 1);
+      const maxBaseHeightPx = petSize * STRETCH_MAX_SCALE;
+      const maxTotalScale = STRETCH_MAX_SCALE + STRETCH_OVERPULL_EXTRA_SCALE;
+      let nextScale;
+      let nextScaleX = 1;
+
+      if (stretchState.overMax && Number.isFinite(stretchState.lockedHeadTopY)) {
+        // 超拉状态下，弹跳期间头顶位置锁定在 lockedHeadTopY 不变；仅随光标新移动继续拉长
+        const cursorDeltaUp = Number(stretchState.pendingCursorDeltaUp) || 0;
+        stretchState.pendingCursorDeltaUp = 0;
+
+        if (cursorDeltaUp !== 0) {
+          const curHeight = Math.max(petSize, petY - stretchState.lockedHeadTopY);
+          if (cursorDeltaUp > 0) {
+            if (curHeight < maxBaseHeightPx) {
+              const roomToMax = maxBaseHeightPx - curHeight;
+              if (cursorDeltaUp <= roomToMax) {
+                const newHeight = curHeight + cursorDeltaUp;
+                stretchState.lockedHeadTopY = petY - newHeight;
+                stretchState.overPullPx = 0;
+              } else {
+                const extraOver = cursorDeltaUp - roomToMax;
+                stretchState.overPullPx = Math.max(0, (stretchState.overPullPx || 0) + extraOver);
+                const tension = 1 - Math.exp(-stretchState.overPullPx / (petSize * 2.2));
+                const newScale = STRETCH_MAX_SCALE + STRETCH_OVERPULL_EXTRA_SCALE * tension;
+                stretchState.lockedHeadTopY = petY - petSize * newScale;
+              }
+            } else {
+              stretchState.overPullPx = Math.max(0, (stretchState.overPullPx || 0) + cursorDeltaUp);
+              const tension = 1 - Math.exp(-stretchState.overPullPx / (petSize * 2.2));
+              const newScale = STRETCH_MAX_SCALE + STRETCH_OVERPULL_EXTRA_SCALE * tension;
+              stretchState.lockedHeadTopY = petY - petSize * newScale;
+            }
+          } else {
+            // 向下回拖：先释放超拉量，再平滑退回正常拉伸区
+            const releasePx = -cursorDeltaUp;
+            if ((stretchState.overPullPx || 0) > releasePx) {
+              stretchState.overPullPx -= releasePx;
+              const tension = 1 - Math.exp(-stretchState.overPullPx / (petSize * 2.2));
+              const newScale = STRETCH_MAX_SCALE + STRETCH_OVERPULL_EXTRA_SCALE * tension;
+              stretchState.lockedHeadTopY = petY - petSize * newScale;
+            } else {
+              const remainDown = releasePx - (stretchState.overPullPx || 0);
+              stretchState.overPullPx = 0;
+              stretchState.overMax = false;
+              const curHeight = Math.max(petSize, Math.min(maxBaseHeightPx, petY - stretchState.lockedHeadTopY));
+              const newPull = Math.max(0, curHeight - petSize - remainDown);
+              stretchState.startPetY = petY;
+              stretchState.startY = stretchState.lastClientY + newPull;
+              stretchState.lockedHeadTopY = null;
+            }
+          }
+        }
+
+        if (stretchState.overMax && Number.isFinite(stretchState.lockedHeadTopY)) {
+          const desiredHeight = Math.max(petSize, petY - stretchState.lockedHeadTopY);
+          nextScale = Math.min(maxTotalScale, Math.max(1, desiredHeight / petSize));
+          if (nextScale > STRETCH_MAX_SCALE) {
+            const overRatio = Math.max(0, Math.min(1, (nextScale - STRETCH_MAX_SCALE) / STRETCH_OVERPULL_EXTRA_SCALE));
+            nextScaleX = 1 - STRETCH_OVERPULL_MAX_SQUEEZE_X * overRatio;
+          } else {
+            nextScaleX = 1;
+          }
+          stretchState.pullPx = Math.max(0, desiredHeight - petSize);
+        }
+      }
+
+      if (!stretchState.overMax) {
+        const petShiftY = petY - stretchState.startPetY;
+        const effectivePullUpPx = Math.max(0, (stretchState.startY - stretchState.lastClientY) + petShiftY);
+        if (effectivePullUpPx <= maxBasePullPx) {
+          nextScale = Math.max(1, 1 + effectivePullUpPx / petSize);
+          nextScaleX = 1;
+        } else {
+          stretchState.overMax = true;
+          const overPx = effectivePullUpPx - maxBasePullPx;
+          stretchState.overPullPx = overPx;
+          const tension = 1 - Math.exp(-overPx / (petSize * 2.2));
+          nextScale = STRETCH_MAX_SCALE + STRETCH_OVERPULL_EXTRA_SCALE * tension;
+          nextScaleX = 1 - STRETCH_OVERPULL_MAX_SQUEEZE_X * tension;
+          stretchState.lockedHeadTopY = petY - petSize * nextScale;
+        }
+        stretchState.pullPx = effectivePullUpPx;
+      }
+
+      stretchState.lastPetY = petY;
+      stretchState.scale = nextScale;
+      stretchState.scaleX = nextScaleX;
+      activeStretchScale = nextScale;
+      activeStretchScaleX = nextScaleX;
+      if (!stretchState.bubbleTriggered && nextScale >= STRETCH_BUBBLE_TRIGGER_SCALE) {
+        stretchState.bubbleTriggered = true;
+        triggerStretchEasterEggBubble(nowMs);
+      }
     } else if (slingshotState && slingshotState.active) {
       const pos = getPetTargetPosition({ pace, activeBar: effectiveBar, checkInEvent: activeCheckIn });
       petX = pos.x;
@@ -2784,9 +3015,29 @@
       }
     }
 
-    if (vertFrame) {
-      petCanvasEl.style.transform = `scale(${vertFrame.scaleX.toFixed(3)}, ${vertFrame.scaleY.toFixed(3)})`;
+    if (!(slingshotState && slingshotState.active)) {
+      if (reboundFrame && !(stretchState && stretchState.active)) {
+        activeStretchScale = Math.min(
+          STRETCH_MAX_SCALE + STRETCH_OVERPULL_EXTRA_SCALE,
+          Math.max(1, reboundFrame.stretchScale)
+        );
+      }
+      const isStretchingNow = Boolean(stretchState && stretchState.active);
+      const sx =
+        (isStretchingNow ? 1 : vertFrame ? vertFrame.scaleX : 1) *
+        (reboundFrame ? reboundFrame.scaleX : 1) *
+        activeStretchScaleX;
+      const sy = (isStretchingNow ? 1 : vertFrame ? vertFrame.scaleY : 1) * (reboundFrame ? reboundFrame.scaleY : 1);
+      if (Math.abs(sx - 1) < 1e-3 && Math.abs(sy - 1) < 1e-3) {
+        petCanvasEl.style.transform = '';
+      } else {
+        petCanvasEl.style.transform = `scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
+      }
+      currentStretchScaleX = sx;
+    } else {
+      currentStretchScaleX = 1;
     }
+    currentStretchScale = activeStretchScale;
 
     petHitEl.style.left = `${Math.round(petX)}px`;
     petHitEl.style.top = `${Math.round(petY)}px`;
@@ -2821,7 +3072,7 @@
       unactivated,
     });
     petHitEl.setAttribute('data-pet-state', petState);
-    drawPetCanvas(petState, facing, unactivated);
+    drawPetCanvas(petState, facing, unactivated, activeStretchScale);
   }
 
   function runAutoCheckInSequence(evt, pool, pace) {
@@ -3027,6 +3278,63 @@
     }
   }
 
+  function cancelStretch() {
+    if (!stretchState) return;
+    const wasActive = stretchState.active;
+    stretchState = null;
+    if (wasActive) {
+      currentStretchScale = 1;
+      petHitEl.setAttribute('data-stretching', '0');
+      petCanvasEl.style.transform = '';
+      updateView();
+      syncHoverAndScheduleAutoHide();
+    }
+  }
+
+  function triggerStretchEasterEggBubble(nowMs = Date.now()) {
+    if (nowMs - lastStretchBubbleAtMs < STRETCH_BUBBLE_COOLDOWN_MS) return false;
+    lastStretchBubbleAtMs = nowMs;
+    const { pool, pace } = computeCurrentPace();
+    renderBubbleByCategory('stretchEasterEgg', {
+      pool,
+      pace,
+      activeBar: selectedBar,
+      tone: 'normal',
+      isEasterEgg: true,
+    });
+    return true;
+  }
+
+  function startStretchRebound(fromScale, fromScaleX = 1) {
+    const safeScale = Math.min(
+      STRETCH_MAX_SCALE + STRETCH_OVERPULL_EXTRA_SCALE,
+      Math.max(1, Number(fromScale) || 1)
+    );
+    const fromSqueezeX = Math.max(0, Math.min(STRETCH_OVERPULL_MAX_SQUEEZE_X, 1 - (Number(fromScaleX) || 1)));
+    stretchState = null;
+    suppressClickUntilMs = Date.now() + 300;
+    clearTimeout(clickDebounceTimer);
+    clickDebounceTimer = 0;
+
+    if (prefersReducedMotion() || safeScale <= 1.02) {
+      clearStretchReboundAnim();
+      petCanvasEl.style.transform = '';
+      updateView();
+      syncHoverAndScheduleAutoHide();
+      return;
+    }
+
+    stretchReboundAnim = {
+      startMs: Date.now(),
+      fromScale: safeScale,
+      fromSqueezeX,
+      durationMs: STRETCH_REBOUND_MS,
+    };
+    petHitEl.setAttribute('data-stretching', '1');
+    ensureAnimLoop();
+    updateView();
+  }
+
   function getSlingshotMaxPullPx() {
     try {
       if (hostAnchorEl && typeof hostAnchorEl.getBoundingClientRect === 'function') {
@@ -3193,12 +3501,14 @@
         scheduleGeometrySync();
       }
     }
-    if (slingshotState) {
-      handleSlingshotPointerMove(evt);
+    if (slingshotState || stretchState) {
+      handleVerticalPetDragMove(evt);
     }
     const x = Number(evt.clientX);
     const y = Number(evt.clientY);
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    lastPointerClientX = x;
+    lastPointerClientY = y;
     if (expanded) {
       const inside = isPointInExpandedBounds(x, y);
       if (inside) {
@@ -3407,6 +3717,7 @@
     if (activeCheckIn) {
       cancelLongPress();
       cancelSlingshot();
+      cancelStretch();
       evt.preventDefault?.();
       const startX = Number(evt.clientX || 0);
       const initialPct = stageXToPct(parseFloat(petHitEl.style.left) || 0);
@@ -3424,11 +3735,16 @@
       return;
     }
 
-    // 非打卡态左键触发：长按 1s 刷新；正常态向下拖拽 >= 8px 进入弹射彩蛋蓄力
+    // 非打卡态左键触发：长按 1s 刷新；正常态向下拖拽 >= 8px 进入弹射蓄力，向上拖拽 >= 8px 进入提拉拉长彩蛋
     cancelLongPress();
     cancelSlingshot();
+    cancelStretch();
     const startX = Number((evt && evt.clientX) || 0);
     const startY = Number((evt && evt.clientY) || 0);
+    if (evt && Number.isFinite(Number(evt.clientX)) && Number.isFinite(Number(evt.clientY))) {
+      lastPointerClientX = startX;
+      lastPointerClientY = startY;
+    }
     longPressState = {
       pointerId: evt && evt.pointerId,
       startX,
@@ -3437,6 +3753,7 @@
       triggered: false,
     };
     if (isNormalSlingshotEligible()) {
+      evt.preventDefault?.();
       slingshotState = {
         pointerId: evt && evt.pointerId,
         startX,
@@ -3445,17 +3762,84 @@
         pullPx: 0,
         charge: 0,
       };
+      const currentPetY = Number.isFinite(parseFloat(petHitEl.style.top))
+        ? parseFloat(petHitEl.style.top)
+        : petGroundedY;
+      stretchState = {
+        pointerId: evt && evt.pointerId,
+        startX,
+        startY,
+        lastClientY: startY,
+        startPetY: currentPetY,
+        lastPetY: currentPetY,
+        overMax: false,
+        overPullPx: 0,
+        lockedHeadTopY: null,
+        pendingCursorDeltaUp: 0,
+        active: false,
+        pullPx: 0,
+        scale: 1,
+        scaleX: 1,
+        bubbleTriggered: false,
+      };
     }
     longPressVisualTimer = setTimeout(() => {
-      if (longPressState && !longPressState.triggered && !dragState && !(slingshotState && slingshotState.active)) {
+      if (
+        longPressState &&
+        !longPressState.triggered &&
+        !dragState &&
+        !(slingshotState && slingshotState.active) &&
+        !(stretchState && stretchState.active)
+      ) {
         petHitEl.setAttribute('data-longpress', '1');
       }
     }, LONG_PRESS_VISUAL_DELAY_MS);
     longPressTimer = setTimeout(() => {
-      if (slingshotState && slingshotState.active) return;
+      if ((slingshotState && slingshotState.active) || (stretchState && stretchState.active)) return;
       triggerLongPressRefresh();
     }, LONG_PRESS_REFRESH_MS);
   });
+
+  function handleStretchPointerMove(evt) {
+    if (!stretchState) return false;
+    if (!isNormalSlingshotEligible()) {
+      cancelStretch();
+      return false;
+    }
+    const dx = Number((evt && evt.clientX) || 0) - stretchState.startX;
+    const clientY = Number((evt && evt.clientY) || 0);
+    if (evt && Number.isFinite(Number(evt.clientX)) && Number.isFinite(Number(evt.clientY))) {
+      lastPointerClientX = Number(evt.clientX);
+      lastPointerClientY = clientY;
+    }
+    const dy = clientY - stretchState.startY;
+    const pullUpPx = Math.max(0, -dy);
+
+    if (!stretchState.active) {
+      if (pullUpPx >= STRETCH_DRAG_START_PX && pullUpPx >= Math.abs(dx) * 0.65) {
+        cancelLongPress();
+        cancelSlingshot();
+        clearStretchReboundAnim();
+        stretchState.active = true;
+        stretchState.lastClientY = clientY;
+        petHitEl.setAttribute('data-stretching', '1');
+        try {
+          petHitEl.setPointerCapture &&
+            stretchState.pointerId !== undefined &&
+            petHitEl.setPointerCapture(stretchState.pointerId);
+        } catch {}
+      } else {
+        return false;
+      }
+    }
+
+    if (stretchState.overMax) {
+      stretchState.pendingCursorDeltaUp = (stretchState.pendingCursorDeltaUp || 0) + (stretchState.lastClientY - clientY);
+    }
+    stretchState.lastClientY = clientY;
+    updateView();
+    return true;
+  }
 
   function handleSlingshotPointerMove(evt) {
     if (!slingshotState) return false;
@@ -3469,6 +3853,8 @@
     if (!slingshotState.active) {
       if (dy >= SLINGSHOT_DRAG_START_PX && dy > Math.abs(dx) * 1.2) {
         cancelLongPress();
+        cancelStretch();
+        clearStretchReboundAnim();
         slingshotState.active = true;
         clearPetVerticalMotion();
         petHitEl.setAttribute('data-jumping', '1');
@@ -3479,10 +3865,6 @@
             petHitEl.setPointerCapture(slingshotState.pointerId);
         } catch {}
       } else {
-        if (Math.hypot(dx, dy) > LONG_PRESS_MOVE_TOLERANCE_PX) {
-          cancelLongPress();
-          cancelSlingshot();
-        }
         return false;
       }
     }
@@ -3492,6 +3874,50 @@
     slingshotState.pullPx = clampedPull;
     slingshotState.charge = maxPullPx > 0 ? clampedPull / maxPullPx : 0;
     updateView();
+    return true;
+  }
+
+  function handleVerticalPetDragMove(evt) {
+    if (stretchState && stretchState.active) {
+      return handleStretchPointerMove(evt);
+    }
+    if (slingshotState && slingshotState.active) {
+      return handleSlingshotPointerMove(evt);
+    }
+    if (stretchState && handleStretchPointerMove(evt)) {
+      return true;
+    }
+    if (slingshotState && handleSlingshotPointerMove(evt)) {
+      return true;
+    }
+    const refState = slingshotState || stretchState;
+    if (refState) {
+      const dx = Number((evt && evt.clientX) || 0) - refState.startX;
+      const dy = Number((evt && evt.clientY) || 0) - refState.startY;
+      if (Math.hypot(dx, dy) > LONG_PRESS_MOVE_TOLERANCE_PX) {
+        cancelLongPress();
+      }
+      if (Math.abs(dx) >= 16 && Math.abs(dx) > Math.abs(dy) * 1.8) {
+        cancelSlingshot();
+        cancelStretch();
+      }
+    }
+    return false;
+  }
+
+  function finishStretch() {
+    if (!stretchState) return false;
+    const st = stretchState;
+    if (!st.active) {
+      stretchState = null;
+      return false;
+    }
+    suppressClickUntilMs = Date.now() + 300;
+    if (st.scale > 1.02) {
+      startStretchRebound(st.scale, st.scaleX);
+      return true;
+    }
+    cancelStretch();
     return true;
   }
 
@@ -3526,8 +3952,8 @@
       return;
     }
 
-    if (slingshotState) {
-      handleSlingshotPointerMove(evt);
+    if (slingshotState || stretchState) {
+      handleVerticalPetDragMove(evt);
       return;
     }
 
@@ -3607,14 +4033,27 @@
     updateView();
   }
 
-  petHitEl.addEventListener('pointerup', () => {
+  petHitEl.addEventListener('pointerup', (evt) => {
+    if (evt && Number.isFinite(Number(evt.clientX)) && Number.isFinite(Number(evt.clientY))) {
+      lastPointerClientX = Number(evt.clientX);
+      lastPointerClientY = Number(evt.clientY);
+    }
     if (dragState) {
       finishCheckInDrag();
       return;
     }
+    if (stretchState) {
+      const handledStretch = finishStretch();
+      if (handledStretch) {
+        cancelSlingshot();
+        cancelLongPress();
+        return;
+      }
+    }
     if (slingshotState) {
       const handled = finishSlingshot();
       if (handled) {
+        cancelStretch();
         cancelLongPress();
         return;
       }
@@ -3623,6 +4062,9 @@
   });
 
   petHitEl.addEventListener('pointercancel', () => {
+    if (stretchState) {
+      finishStretch();
+    }
     if (slingshotState) {
       finishSlingshot();
     }
@@ -3732,8 +4174,15 @@
     }
   }
 
-  function onDocumentPointerUp() {
+  function onDocumentPointerUp(evt) {
+    if (evt && Number.isFinite(Number(evt.clientX)) && Number.isFinite(Number(evt.clientY))) {
+      lastPointerClientX = Number(evt.clientX);
+      lastPointerClientY = Number(evt.clientY);
+    }
     stopHostPointerTracking();
+    if (stretchState) {
+      finishStretch();
+    }
     if (slingshotState) {
       finishSlingshot();
     }
@@ -3784,6 +4233,7 @@
       (transitionAnim && transitionAnim.active) ||
         (pctTicker && pctTicker.active) ||
         Boolean(petVerticalAnim) ||
+        Boolean(stretchReboundAnim) ||
         confettiParticles.length > 0
     );
     if (confettiParticles.length > 0) {
@@ -4390,12 +4840,17 @@
       petState: petHitEl.getAttribute('data-pet-state') || 'idle',
       petX: parseFloat(petHitEl.style.left) || 0,
       petY: parseFloat(petHitEl.style.top) || 0,
+      petStretchScale: currentStretchScale,
+      petStretchScaleX: currentStretchScaleX,
+      petStretching: Boolean((stretchState && stretchState.active) || Boolean(stretchReboundAnim)),
       petOverlap: getPetOverlapState(),
       pctText: pctLabelEl.textContent,
       pctVisible: pctLabelEl.getAttribute('data-visible') === '1',
       titleText: getBarTitleText(renderedTitleBar),
       bubbleOpen: activeBubble.open,
       bubbleText: activeBubble.text,
+      bubbleIsEasterEgg: Boolean(activeBubble.isEasterEgg),
+      pausedBubbleCount: pausedBubbleQueue.length,
       pawPctOpen: pawPctState.open,
       pawPctText: pawPctState.text,
       pawPctAvoidLiftPx: pawPctState.avoidLiftPx,
@@ -4413,6 +4868,8 @@
     clearHoverAndHideTimers();
     cancelLongPress();
     cancelSlingshot();
+    cancelStretch();
+    clearStretchReboundAnim();
     clearPetVerticalMotion();
     clearPawPctTimers();
     clearConfettiParticles();
@@ -4420,6 +4877,10 @@
     pawClickResetTimer = 0;
     pawClickCount = 0;
     lastPawConfettiBubbleAtMs = 0;
+    lastStretchBubbleAtMs = 0;
+    pausedBubbleQueue = [];
+    clearTimeout(pausedBubbleFlushTimer);
+    pausedBubbleFlushTimer = 0;
     clearTimeout(bubbleTimer);
     clearTimeout(clickDebounceTimer);
     clearTimeout(modelDebounceTimer);
