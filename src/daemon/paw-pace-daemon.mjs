@@ -89,6 +89,10 @@ export function sanitizeConfigPatch(rawPatch) {
   if (typeof rawPatch.powerSaveMode === 'boolean') {
     patch.powerSaveMode = rawPatch.powerSaveMode;
   }
+  if (rawPatch.featureTipsSeen !== undefined) {
+    const num = Number(rawPatch.featureTipsSeen);
+    patch.featureTipsSeen = Number.isFinite(num) && num > 0 ? Math.trunc(num) : 0;
+  }
   if (
     rawPatch.statusPillMode === 'off' ||
     rawPatch.statusPillMode === 'compact' ||
@@ -857,6 +861,19 @@ export function createPawPaceDaemon({
       const targetId = msg.payload?.eventId || null;
       if (pendingBurnForecast && (!targetId || pendingBurnForecast.id === targetId)) {
         pendingBurnForecast = null;
+        if (cdpInjector) {
+          cdpInjector.broadcastState(buildPublicState()).catch(() => {});
+        }
+      }
+      return;
+    }
+
+    if (msg.type === 'feature_tips_seen') {
+      const nextVal = Number(msg.payload?.value);
+      const val = Number.isFinite(nextVal) && nextVal > 0 ? Math.trunc(nextVal) : 1;
+      const cfg = store.getConfig();
+      if (Number(cfg.featureTipsSeen || 0) !== val) {
+        store.saveConfig({ featureTipsSeen: val });
         if (cdpInjector) {
           cdpInjector.broadcastState(buildPublicState()).catch(() => {});
         }

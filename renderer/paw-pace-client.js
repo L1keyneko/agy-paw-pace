@@ -212,11 +212,15 @@
     shadowColor: '',
     isEasterEgg: false,
     fromPetClick: false,
+    isFeatureTips: false,
   };
   let pausedBubbleQueue = [];
   let pausedBubbleFlushTimer = 0;
   let lastBubbleShadowColor = '';
   let petClickBubbleStage = 0;
+  let firstTimeTipsPrompted = false;
+  let featureTipsSeenSent = false;
+  let featureTipsState = { active: false, index: -1 };
 
   // 标题切换状态与 Magic UI Number Ticker 弹簧物理状态
   let renderedTitleBar = selectedBar;
@@ -1275,6 +1279,7 @@
           pace,
           activeBar: barType,
           tone: 'normal',
+          isInteractive: true,
         });
       }
       for (const listener of [...petOverlapListeners]) {
@@ -1703,6 +1708,125 @@
     });
   }
 
+  const FEATURE_TIPS_STEPS = Object.freeze([
+    {
+      key: 'client.bubble.featureTipsPrompt',
+      fallback: '📖 要查看功能提示吗？左键点击继续查看，再次右键关闭提示~',
+    },
+    {
+      key: 'client.bubble.featureTips.1',
+      fallback: '1/13: 🖱️ 光标悬浮在这里，可以展开跑道详情喔~',
+    },
+    {
+      key: 'client.bubble.featureTips.2',
+      fallback: '2/13: 🖱️ 双击跑道或桌宠猫猫，切换 5h 额度跑道和周额度跑道~',
+    },
+    {
+      key: 'client.bubble.featureTips.3',
+      fallback: '3/13: 🔋 整个上沿都是跑道！Paw Pace 使用分段进度条，有实心颜色的部分就是当前剩余的额度！',
+    },
+    {
+      key: 'client.bubble.featureTips.4',
+      fallback: '4/13: 🐾 猫爪是配速标记，控制消耗在配速标记附近，就可以在重置前刚好用完全部的额度呢~',
+    },
+    {
+      key: 'client.bubble.featureTips.5',
+      fallback: '5/13: 🐾 如果猫猫超过了配速标记，这段进度条就会显示成虚线，说明当前的消耗有些快，可能会在重置前用完喔~',
+    },
+    {
+      key: 'client.bubble.featureTips.6',
+      fallback:
+        '6/13: ⚙️ 在整个窗口的右上角插件中，可以在侧边栏打开 Paw Pce 设置，填写您的工作习惯，设定睡觉时间和绝好调时间，来让配速更加精准~',
+    },
+    {
+      key: 'client.bubble.featureTips.7',
+      fallback: '7/13: ⚙️ 设置中还可以调整外观配色、提醒或者自定义桌宠和标记形象~有新衣服给猫猫吗❤',
+    },
+    {
+      key: 'client.bubble.featureTips.8',
+      fallback:
+        '8/13: 🛏️ 如果设定了睡眠时间，猫猫会在这段时间罢工，进度条也不会再刷新！连续点击叫醒猫猫来继续工作，这段时间也会从睡眠中排除，以重新计算配速~',
+    },
+    {
+      key: 'client.bubble.featureTips.9',
+      fallback: '9/13: ⏰ 工作中超过了重置时间，猫猫需要打卡才能继续工作！把猫猫拖动到猫爪标记上打卡，来开启新一轮窗口的工作吧~',
+    },
+    {
+      key: 'client.bubble.featureTips.10',
+      fallback: '10/13: ⏳ 下沿是时间跑道，其实没有什么在跑啦~操作和上沿的跑道一样，也是悬浮和双击，请试试看~',
+    },
+    {
+      key: 'client.bubble.featureTips.11',
+      fallback: '11/13: 对了，请不要随便拖拽猫猫…会发生可怕~~~~的事！请专心工作啦~',
+    },
+    {
+      key: 'client.bubble.featureTips.12',
+      fallback: '12/13: 好~~~~长的提示就结束啦，忘记的话请随时右键查看喔~',
+    },
+    {
+      key: 'client.bubble.featureTips.13',
+      fallback: '13/13: 喵^›⩊‹^ ੭',
+    },
+  ]);
+
+  function showFeatureTipAt(idx) {
+    const step = FEATURE_TIPS_STEPS[idx];
+    if (!step) {
+      closeFeatureTips();
+      return;
+    }
+    featureTipsState = { active: true, index: idx };
+    showBubble(tr(step.key, null, step.fallback), {
+      tone: 'normal',
+      autoCloseSec: 0,
+      isFeatureTips: true,
+      interruptClickBubble: true,
+    });
+  }
+
+  function markFeatureTipsSeen() {
+    if (Number(getConfig().featureTipsSeen || 0) <= 0 && !featureTipsSeenSent) {
+      if (sendBridge('feature_tips_seen', { value: 1 })) {
+        featureTipsSeenSent = true;
+        if (state && state.config) {
+          state.config.featureTipsSeen = 1;
+        }
+      }
+    }
+  }
+
+  function startFeatureTips() {
+    firstTimeTipsPrompted = true;
+    markFeatureTipsSeen();
+    showFeatureTipAt(0);
+  }
+
+  function closeFeatureTips() {
+    featureTipsState = { active: false, index: -1 };
+    hideBubble();
+  }
+
+  function advanceFeatureTips() {
+    if (!featureTipsState.active) return false;
+    const nextIdx = featureTipsState.index + 1;
+    if (nextIdx >= FEATURE_TIPS_STEPS.length) {
+      closeFeatureTips();
+      return true;
+    }
+    showFeatureTipAt(nextIdx);
+    return true;
+  }
+
+  function handleFeatureTipsContextMenu(evt) {
+    evt && evt.preventDefault?.();
+    evt && evt.stopPropagation?.();
+    if (featureTipsState.active) {
+      closeFeatureTips();
+    } else {
+      startFeatureTips();
+    }
+  }
+
   function showBubble(
     text,
     {
@@ -1710,6 +1834,8 @@
       autoCloseSec,
       isEasterEgg = false,
       fromPetClick = false,
+      isFeatureTips = false,
+      isInteractive = false,
       interruptClickBubble = false,
       segments = null,
       quotaTones = null,
@@ -1718,10 +1844,19 @@
     if (destroyed) return;
     const cleanText = String(text || '').trim();
     if (!cleanText) return;
+    if (
+      featureTipsState.active &&
+      !isFeatureTips &&
+      (isInteractive || isEasterEgg || fromPetClick)
+    ) {
+      return;
+    }
     const shouldQueueBehindEasterEgg = !isEasterEgg && activeBubble.open && activeBubble.isEasterEgg;
     const shouldQueueBehindPetClick =
       !fromPetClick && !interruptClickBubble && !isEasterEgg && activeBubble.open && activeBubble.fromPetClick;
-    if (shouldQueueBehindEasterEgg || shouldQueueBehindPetClick) {
+    const shouldQueueBehindFeatureTips =
+      !isFeatureTips && activeBubble.open && activeBubble.isFeatureTips;
+    if (shouldQueueBehindEasterEgg || shouldQueueBehindPetClick || shouldQueueBehindFeatureTips) {
       const lastQueued = pausedBubbleQueue[pausedBubbleQueue.length - 1];
       if (!lastQueued || lastQueued.text !== cleanText) {
         if (pausedBubbleQueue.length >= 3) {
@@ -1745,6 +1880,7 @@
       shadowColor,
       isEasterEgg: Boolean(isEasterEgg),
       fromPetClick: Boolean(fromPetClick),
+      isFeatureTips: Boolean(isFeatureTips),
     };
     renderBubbleTextContent(cleanText, segments, quotaTones);
     bubbleEl.style.setProperty('--pp-bubble-shadow-active', shadowColor);
@@ -1756,9 +1892,11 @@
   function hideBubble() {
     clearTimeout(bubbleTimer);
     petClickBubbleStage = 0;
+    featureTipsState = { active: false, index: -1 };
     activeBubble.open = false;
     activeBubble.isEasterEgg = false;
     activeBubble.fromPetClick = false;
+    activeBubble.isFeatureTips = false;
     bubbleEl.setAttribute('data-open', '0');
     if (pausedBubbleQueue.length > 0 && !destroyed) {
       clearTimeout(pausedBubbleFlushTimer);
@@ -1903,6 +2041,7 @@
       overrideVars = null,
       isEasterEgg = false,
       fromPetClick = false,
+      isInteractive = false,
       interruptClickBubble = false,
     } = {}
   ) {
@@ -1929,6 +2068,7 @@
       tone,
       isEasterEgg,
       fromPetClick,
+      isInteractive,
       interruptClickBubble,
       segments,
       quotaTones: buildQuotaTonesFromPace(pace),
@@ -2747,6 +2887,39 @@
 
     applyActiveBarUi(effectiveBar, activeBarData, activeCheckIn, nowMs);
 
+    // 首次启动时若未记录功能提示触发，在所有气泡之前先弹出功能提示气泡的提示
+    const featureTipsSeen = Number(cfg.featureTipsSeen || 0);
+    if (featureTipsSeen > 0) {
+      firstTimeTipsPrompted = true;
+      featureTipsSeenSent = true;
+    } else if (firstTimeTipsPrompted && !featureTipsSeenSent) {
+      markFeatureTipsSeen();
+    }
+    if (
+      !firstTimeTipsPrompted &&
+      featureTipsSeen <= 0 &&
+      Boolean(state) &&
+      Boolean(hostAnchorEl) &&
+      rootEl.style.display !== 'none' &&
+      !document.hidden &&
+      !activeBubble.open
+    ) {
+      firstTimeTipsPrompted = true;
+      markFeatureTipsSeen();
+      showBubble(
+        tr(
+          'client.bubble.featureTipsIntro',
+          null,
+          '📖 这里有功能提示教学可以查看喔！右键点击猫猫或跑道即可开启~'
+        ),
+        {
+          tone: 'normal',
+          autoCloseSec: 8,
+          isFeatureTips: true,
+        }
+      );
+    }
+
     // 额外重置主动气泡提醒（离线/在线均提醒，优先于常规周重置打卡与欢迎气泡）
     let extraResetTriggeredThisFrame = false;
     const extraResetNotices = state && Array.isArray(state.extraResetNotices) ? state.extraResetNotices : [];
@@ -3341,6 +3514,7 @@
         pool,
         pace,
         activeBar: nextBar,
+        isInteractive: true,
         interruptClickBubble: true,
       });
     }
@@ -3565,6 +3739,7 @@
       pace,
       activeBar: selectedBar,
       tone: 'normal',
+      isInteractive: true,
       interruptClickBubble: true,
     });
     ensureAnimLoop();
@@ -3589,6 +3764,7 @@
       showBubble(tr('client.bubble.refreshCooldown', { sec }, `刷新冷却中，${sec}s 后再试喔~`), {
         tone: 'normal',
         autoCloseSec: 3,
+        isInteractive: true,
         interruptClickBubble: true,
       });
       return;
@@ -3599,6 +3775,7 @@
     showBubble(tr('client.bubble.refreshing', null, '正在刷新额度~'), {
       tone: 'normal',
       autoCloseSec: 2.5,
+      isInteractive: true,
       interruptClickBubble: true,
     });
   }
@@ -3782,9 +3959,17 @@
     timeAutoHideTimer = 0;
   });
   timePanelEl.addEventListener('pointerleave', onLeaveTimeHotspot);
+  timePanelEl.addEventListener('contextmenu', handleFeatureTipsContextMenu);
+  timePanelEl.addEventListener('click', (evt) => {
+    if (featureTipsState.active) {
+      evt && evt.stopPropagation?.();
+      advanceFeatureTips();
+    }
+  });
   timePanelEl.addEventListener('dblclick', (evt) => {
     evt && evt.preventDefault?.();
     evt && evt.stopPropagation?.();
+    if (featureTipsState.active) return;
     const cfg = getConfig();
     const syncWithQuota = Boolean(cfg.timeBar && cfg.timeBar.syncWithQuotaBar === true);
     if (syncWithQuota) {
@@ -3799,6 +3984,7 @@
   function handleTrackDoubleClick(evt) {
     evt && evt.preventDefault?.();
     evt && evt.stopPropagation?.();
+    if (featureTipsState.active) return;
     if (!expanded) {
       clearTimeout(hoverExpandTimer);
       hoverExpandTimer = 0;
@@ -3849,6 +4035,7 @@
           pace,
           activeBar: selectedBar,
           tone: 'normal',
+          isInteractive: true,
           interruptClickBubble: true,
         });
       }
@@ -3859,6 +4046,13 @@
     clearTimeout(autoHideTimer);
   });
   panelEl.addEventListener('pointerleave', onLeaveHotspot);
+  panelEl.addEventListener('contextmenu', handleFeatureTipsContextMenu);
+  panelEl.addEventListener('click', (evt) => {
+    if (featureTipsState.active) {
+      evt && evt.stopPropagation?.();
+      advanceFeatureTips();
+    }
+  });
   panelEl.addEventListener('dblclick', handleTrackDoubleClick);
   bubbleEl.addEventListener('pointerenter', () => {
     bubbleHovered = true;
@@ -3868,8 +4062,13 @@
     bubbleHovered = false;
     scheduleBubbleAutoClose();
   });
+  bubbleEl.addEventListener('contextmenu', handleFeatureTipsContextMenu);
   bubbleEl.addEventListener('click', (e) => {
     e.stopPropagation?.();
+    if (featureTipsState.active) {
+      advanceFeatureTips();
+      return;
+    }
     const cfg = getConfig();
     const rawAutoClose = cfg.bubble && cfg.bubble.autoCloseSec;
     const autoCloseSec = rawAutoClose === undefined || rawAutoClose === null ? 5 : Number(rawAutoClose);
@@ -4291,6 +4490,7 @@
     }
   });
 
+  petHitEl.addEventListener('contextmenu', handleFeatureTipsContextMenu);
   petHitEl.addEventListener('click', (evt) => {
     if (!expanded) {
       clearTimeout(hoverExpandTimer);
@@ -4303,6 +4503,11 @@
     }
     suppressClickUntilMs = 0;
     if (evt && evt.target && bubbleEl.contains && bubbleEl.contains(evt.target)) {
+      return;
+    }
+
+    if (featureTipsState.active) {
+      advanceFeatureTips();
       return;
     }
 
@@ -4384,7 +4589,7 @@
     } catch {}
     if (!insideSelf) {
       startHostPointerTracking();
-      if (activeBubble.open && !activeBubble.fromPetClick) {
+      if (activeBubble.open && !activeBubble.fromPetClick && !activeBubble.isFeatureTips) {
         hideBubble();
       }
     }
@@ -4422,7 +4627,7 @@
   function onWindowBlur() {
     windowFocused = false;
     stopHostPointerTracking();
-    if (!activeBubble.fromPetClick) {
+    if (!activeBubble.fromPetClick && !activeBubble.isFeatureTips) {
       hideBubble();
     }
     onVisibilityOrFocusChange();
@@ -4554,10 +4759,6 @@
     let depth = 0;
     while (cur && cur !== document.documentElement && depth < 40) {
       if (cur.hidden === true) return false;
-      if (typeof cur.getAttribute === 'function') {
-        if (cur.getAttribute('aria-hidden') === 'true') return false;
-        if (cur.getAttribute('inert') !== null) return false;
-      }
       if (hasComputedStyle) {
         try {
           const cs = G.getComputedStyle(cur);
@@ -4635,6 +4836,7 @@
           if (isElementInsideNode(rootEl, hit)) continue;
           const tag = String(hit.tagName || '').toUpperCase();
           const isEmbeddedFrame = tag === 'IFRAME' || tag === 'WEBVIEW';
+          const isMediaLike = isEmbeddedFrame || tag === 'CANVAS' || tag === 'IMG' || tag === 'SVG' || tag === 'VIDEO';
           if (!isEmbeddedFrame && hasComputedStyle) {
             try {
               const hcs = G.getComputedStyle(hit);
@@ -4642,6 +4844,16 @@
                 if (hcs.pointerEvents === 'none' || hcs.visibility === 'hidden') continue;
                 const hop = Number.parseFloat(hcs.opacity);
                 if (Number.isFinite(hop) && hop <= 0.01) continue;
+                if (!isMediaLike && typeof hcs.backgroundColor === 'string') {
+                  const bg = hcs.backgroundColor.trim().toLowerCase();
+                  const isTransparentBg =
+                    bg === 'transparent' ||
+                    /^rgba\(\s*[^,]+,\s*[^,]+,\s*[^,]+,\s*0(?:\.0+)?\s*\)$/.test(bg) ||
+                    /^hsla\(\s*[^,]+,\s*[^,]+,\s*[^,]+,\s*0(?:\.0+)?\s*\)$/.test(bg);
+                  const hasBgImg = Boolean(hcs.backgroundImage && hcs.backgroundImage !== 'none');
+                  const hasBackdrop = Boolean(hcs.backdropFilter && hcs.backdropFilter !== 'none');
+                  if (isTransparentBg && !hasBgImg && !hasBackdrop) continue;
+                }
               }
             } catch {}
           }
@@ -5070,6 +5282,8 @@
       bubbleOpen: activeBubble.open,
       bubbleText: activeBubble.text,
       bubbleIsEasterEgg: Boolean(activeBubble.isEasterEgg),
+      featureTipsActive: featureTipsState.active,
+      featureTipsIndex: featureTipsState.index,
       pausedBubbleCount: pausedBubbleQueue.length,
       pawPctOpen: pawPctState.open,
       pawPctText: pawPctState.text,
@@ -5101,6 +5315,7 @@
     lastStretchBubbleAtMs = 0;
     pausedBubbleQueue = [];
     petClickBubbleStage = 0;
+    featureTipsState = { active: false, index: -1 };
     clearTimeout(pausedBubbleFlushTimer);
     pausedBubbleFlushTimer = 0;
     clearTimeout(bubbleTimer);

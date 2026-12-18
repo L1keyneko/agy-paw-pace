@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bundleRendererSource } from '../src/cdp/bundle.mjs';
 import { createPawPaceDaemon } from '../src/daemon/paw-pace-daemon.mjs';
+import { createDataStore } from '../src/store/data-store.mjs';
 
 function createFakeDomEnvironment() {
   const docListeners = new Map();
@@ -245,6 +246,7 @@ test('bundled client handles mount, hover/double-click, strike 4-click, check-in
       barDirection: 'standard',
       fiveHourMode: 'smart',
       checkInEnabled: true,
+      featureTipsSeen: 1,
       lowQuotaThresholdPct: 10,
       theme: { followHostTheme: true, accentColor: '#4F8BFF', opacity: 0.88 },
       pet: { sizePx: 32, spritePath: '' },
@@ -540,6 +542,7 @@ test('bundled client handles mount, hover/double-click, strike 4-click, check-in
 
   // 弹射彩蛋：正常态左键向下拖拽触发弹射
   const beforeSlingshotRefresh = bridgeEvents.filter((e) => e.type === 'request_refresh').length;
+  // 右键触发并关闭功能提示气泡
   let contextMenuBlocked = false;
   petHit.dispatchEvent({
     type: 'contextmenu',
@@ -547,7 +550,10 @@ test('bundled client handles mount, hover/double-click, strike 4-click, check-in
       contextMenuBlocked = true;
     },
   });
-  assert.equal(contextMenuBlocked, false, '应已释放右键菜单');
+  assert.equal(contextMenuBlocked, true, '右键应触发功能提示并拦截默认菜单');
+  assert.equal(api.getDiagnostics().featureTipsActive, true);
+  petHit.dispatchEvent({ type: 'contextmenu' });
+  assert.equal(api.getDiagnostics().featureTipsActive, false);
 
   petHit.dispatchEvent({ type: 'pointerdown', button: 0, clientX: 200, clientY: 380, pointerId: 11 });
   // 拉超输入框高度（fake DOM 中 anchor 高度 80px）但不松手：应保持蓄力下沉而不发射
@@ -857,6 +863,7 @@ test('bundled client triggers extended interactive and status bubbles with pawCo
       barDirection: 'standard',
       fiveHourMode: 'smart',
       checkInEnabled: true,
+      featureTipsSeen: 1,
       lowQuotaThresholdPct: 10,
       theme: { followHostTheme: true, accentColor: '#4F8BFF', opacity: 0.88 },
       pet: { sizePx: 32, spritePath: '' },
@@ -1402,6 +1409,7 @@ test('pet single-click bubble follows 4-stage sequence (quota -> interactive -> 
       barDirection: 'standard',
       fiveHourMode: 'smart',
       checkInEnabled: true,
+      featureTipsSeen: 1,
       lowQuotaThresholdPct: 10,
       theme: { followHostTheme: true, accentColor: '#4F8BFF', opacity: 0.88 },
       pet: { sizePx: 32, spritePath: '' },
@@ -1570,5 +1578,200 @@ test('pet single-click bubble follows 4-stage sequence (quota -> interactive -> 
     assert.equal(api.getDiagnostics().bubbleText, '7d 额度还剩 84.2% 喵');
   } finally {
     try { api.teardown(); } catch {}
+  }
+});
+
+test('feature tips bubble supports first-time intro persistence, right-click trigger/close, and left-click full 14-step tour', async () => {
+  const { win, document, body, findByClass } = createFakeDomEnvironment();
+  const nowMs = Date.now();
+  const bridgeEvents = [];
+  const firstRunState = {
+    activePoolId: 'gemini',
+    config: {
+      enabled: true,
+      defaultBar: '5h',
+      autoHideSec: 1,
+      hoverExpandSec: 0.05,
+      sleep: { enabled: false, start: '00:00', end: '08:00' },
+      overtimeExemptMode: 'from_activation',
+      barDirection: 'standard',
+      fiveHourMode: 'smart',
+      checkInEnabled: true,
+      lowQuotaThresholdPct: 10,
+      theme: { followHostTheme: true, accentColor: '#4F8BFF', opacity: 0.88 },
+      pet: { sizePx: 32, spritePath: '' },
+      bubble: { autoCloseSec: 6 },
+    },
+    calibration: { pools: { gemini: { isCalibrated: true, persistedK: 2, samples: [] } } },
+    quota: {
+      poolsById: {
+        gemini: {
+          poolId: 'gemini',
+          label: 'Google Gemini',
+          fiveHour: { remainingPct: 62.5, resetMs: nowMs + 3_600_000, unactivated: false, disabled: false },
+          weekly: { remainingPct: 84.2, resetMs: nowMs + 5 * 86_400_000, disabled: false },
+        },
+      },
+    },
+    overtimeState: { overtime: null, exemptHistory: [], strike: null },
+    checkInQueue: [],
+  };
+
+  win.__AGY_PAW_PACE_BOOTSTRAP__ = {
+    version: '0.2.1',
+    bundleHash: 'featuretips01',
+    initialState: firstRunState,
+  };
+  win.__agyPawPaceBridge = (raw) => {
+    try {
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      bridgeEvents.push(parsed);
+    } catch {}
+  };
+
+  const bundled = bundleRendererSource();
+  vm.runInNewContext(bundled.source, win);
+  const api = win.__AGY_PAW_PACE__;
+
+  try {
+    // 1) 未记录 featureTipsSeen 时，在所有气泡之前先弹出教学提示，并持久化记录
+    assert.equal(api.getDiagnostics().bubbleOpen, true);
+    assert.equal(
+      api.getDiagnostics().bubbleText,
+      '📖 这里有功能提示教学可以查看喔！右键点击猫猫或跑道即可开启~'
+    );
+    const seenEvents = bridgeEvents.filter((e) => e.type === 'feature_tips_seen');
+    assert.equal(seenEvents.length, 1);
+    assert.equal(seenEvents[0].payload.value, 1);
+
+    const rootEl = body.children.find((c) => c.id === 'agy-paw-pace-root');
+    const petHit = findByClass(rootEl, 'pp-pet-hit')[0];
+    const bubbleEl = findByClass(rootEl, 'pp-bubble')[0];
+    const panelEl = findByClass(rootEl, 'pp-panel')[0];
+
+    // 2) 右键触发功能提示气泡（第 1 句确认提示）
+    petHit.dispatchEvent({ type: 'contextmenu' });
+    assert.equal(api.getDiagnostics().featureTipsActive, true);
+    assert.equal(api.getDiagnostics().featureTipsIndex, 0);
+    assert.equal(
+      api.getDiagnostics().bubbleText,
+      '📖 要查看功能提示吗？左键点击继续查看，再次右键关闭提示~'
+    );
+
+    const expectedTips = [
+      '1/13: 🖱️ 光标悬浮在这里，可以展开跑道详情喔~',
+      '2/13: 🖱️ 双击跑道或桌宠猫猫，切换 5h 额度跑道和周额度跑道~',
+      '3/13: 🔋 整个上沿都是跑道！Paw Pace 使用分段进度条，有实心颜色的部分就是当前剩余的额度！',
+      '4/13: 🐾 猫爪是配速标记，控制消耗在配速标记附近，就可以在重置前刚好用完全部的额度呢~',
+      '5/13: 🐾 如果猫猫超过了配速标记，这段进度条就会显示成虚线，说明当前的消耗有些快，可能会在重置前用完喔~',
+      '6/13: ⚙️ 在整个窗口的右上角插件中，可以在侧边栏打开 Paw Pce 设置，填写您的工作习惯，设定睡觉时间和绝好调时间，来让配速更加精准~',
+      '7/13: ⚙️ 设置中还可以调整外观配色、提醒或者自定义桌宠和标记形象~有新衣服给猫猫吗❤',
+      '8/13: 🛏️ 如果设定了睡眠时间，猫猫会在这段时间罢工，进度条也不会再刷新！连续点击叫醒猫猫来继续工作，这段时间也会从睡眠中排除，以重新计算配速~',
+      '9/13: ⏰ 工作中超过了重置时间，猫猫需要打卡才能继续工作！把猫猫拖动到猫爪标记上打卡，来开启新一轮窗口的工作吧~',
+      '10/13: ⏳ 下沿是时间跑道，其实没有什么在跑啦~操作和上沿的跑道一样，也是悬浮和双击，请试试看~',
+      '11/13: 对了，请不要随便拖拽猫猫…会发生可怕~~~~的事！请专心工作啦~',
+      '12/13: 好~~~~长的提示就结束啦，忘记的话请随时右键查看喔~',
+      '13/13: 喵^›⩊‹^ ੭',
+    ];
+
+    // 3) 连续左键播放提示 1..13（混合点击猫猫、气泡和跑道面板）
+    for (let i = 0; i < expectedTips.length; i++) {
+      const target = i % 3 === 0 ? petHit : i % 3 === 1 ? bubbleEl : panelEl;
+      target.dispatchEvent({ type: 'click' });
+      assert.equal(api.getDiagnostics().featureTipsActive, true);
+      assert.equal(api.getDiagnostics().featureTipsIndex, i + 1);
+      assert.equal(api.getDiagnostics().bubbleText, expectedTips[i]);
+    }
+
+    // 4) 播放完最后一条后再次左键点击，结束并关闭功能提示气泡
+    petHit.dispatchEvent({ type: 'click' });
+    assert.equal(api.getDiagnostics().featureTipsActive, false);
+    assert.equal(api.getDiagnostics().bubbleOpen, false);
+
+    // 5) 再次右键打开后，模拟菜单透明遮罩 + aria-hidden 不打断教学与渲染，中途随时右键关闭功能提示
+    panelEl.dispatchEvent({ type: 'contextmenu' });
+    assert.equal(api.getDiagnostics().featureTipsActive, true);
+    assert.equal(api.getDiagnostics().featureTipsIndex, 0);
+    petHit.dispatchEvent({ type: 'click' });
+    assert.equal(api.getDiagnostics().featureTipsIndex, 1);
+
+    const inputBox = document.querySelector('[data-testid="agent-input-box"]');
+    const menuBackdrop = {
+      tagName: 'DIV',
+      contains: () => false,
+    };
+    const origElementsFromPoint = document.elementsFromPoint;
+    const origGetComputedStyle = win.getComputedStyle;
+    if (inputBox) {
+      inputBox.setAttribute('aria-hidden', 'true');
+      inputBox.setAttribute('inert', '');
+      document.elementsFromPoint = () => [menuBackdrop, inputBox];
+      win.getComputedStyle = (el) => {
+        if (el === menuBackdrop) {
+          return {
+            display: 'block',
+            visibility: 'visible',
+            opacity: '1',
+            pointerEvents: 'auto',
+            backgroundColor: 'rgba(0, 0, 0, 0)',
+            backgroundImage: 'none',
+            backdropFilter: 'none',
+          };
+        }
+        return origGetComputedStyle ? origGetComputedStyle(el) : { display: 'block', visibility: 'visible', opacity: '1' };
+      };
+      api.syncAnchorGeometry?.();
+      document.dispatchEvent({ type: 'pointerdown', button: 0, composedPath: () => [menuBackdrop] });
+      assert.equal(rootEl.style.display, 'block', '菜单透明遮罩与 aria-hidden 不应隐藏插件');
+      assert.equal(api.getDiagnostics().featureTipsActive, true, '菜单透明遮罩不应打断功能提示教学');
+      inputBox.setAttribute('aria-hidden', '');
+      document.elementsFromPoint = origElementsFromPoint;
+      win.getComputedStyle = origGetComputedStyle;
+    }
+
+    // 5.5) 教学中触发主动交互气泡（如长按刷新/猫爪礼花）应直接忽略不排队；被动提醒气泡才进入排队
+    const beforePassiveCount = api.getDiagnostics().pausedBubbleCount;
+    const pawTickEl = findByClass(rootEl, 'pp-paw-tick')[0];
+    if (pawTickEl) {
+      pawTickEl.dispatchEvent({ type: 'click' });
+      pawTickEl.dispatchEvent({ type: 'click' });
+    }
+    assert.equal(api.getDiagnostics().pausedBubbleCount, beforePassiveCount, '主动交互气泡在教学中应忽略，不进入排队');
+    const errInTips = structuredClone(firstRunState);
+    errInTips.config.featureTipsSeen = 1;
+    errInTips.lastError = { message: 'passive tip alert' };
+    api.updateState(errInTips);
+    assert.equal(api.getDiagnostics().pausedBubbleCount, beforePassiveCount + 1, '被动提醒气泡在教学中应进入排队');
+
+    bubbleEl.dispatchEvent({ type: 'contextmenu' });
+    assert.equal(api.getDiagnostics().featureTipsActive, false);
+    assert.equal(api.getDiagnostics().bubbleOpen, false);
+    await new Promise((r) => setTimeout(r, 180));
+    assert.equal(api.getDiagnostics().bubbleOpen, true, '教学结束后排队的被动提醒气泡应弹出');
+    assert.ok(
+      ['你回来啦~', '我在等你呢！', '采集异常，本喵什么都看不见呢…'].includes(api.getDiagnostics().bubbleText)
+    );
+  } finally {
+    try { api.teardown(); } catch {}
+  }
+
+  // 6) daemon handleBridgeMessage 持久化 feature_tips_seen 到 config.json
+  const tmpDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'paw-pace-tips-'));
+  try {
+    const daemon = createPawPaceDaemon({
+      pluginRoot: process.cwd(),
+      dataDir: tmpDataDir,
+      enableCdp: false,
+      enableHttp: false,
+    });
+    const storeBefore = createDataStore({ dataDir: tmpDataDir });
+    storeBefore.init();
+    assert.equal(storeBefore.getConfig().featureTipsSeen, 0);
+    daemon.handleBridgeMessage({ type: 'feature_tips_seen', payload: { value: 1 } });
+    const storeAfter = createDataStore({ dataDir: tmpDataDir });
+    storeAfter.init();
+    assert.equal(storeAfter.getConfig().featureTipsSeen, 1);
+  } finally {
+    fs.rmSync(tmpDataDir, { recursive: true, force: true });
   }
 });

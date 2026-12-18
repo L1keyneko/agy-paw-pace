@@ -130,6 +130,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   resetSparklesEnabled: true,
   burnForecastEnabled: true,
   powerSaveMode: false,
+  featureTipsSeen: 0,
   statusPillMode: 'full',
   lowQuotaThresholdPct: 10,
   theme: {
@@ -328,6 +329,9 @@ export function reconcileConfig(
 
   // 字段级枚举安全归一化（非法取值仅回退该字段本身）
   merged.locale = normalizeLocale(merged.locale);
+  const featureTipsSeenNum = Number(merged.featureTipsSeen);
+  merged.featureTipsSeen =
+    Number.isFinite(featureTipsSeenNum) && featureTipsSeenNum > 0 ? Math.trunc(featureTipsSeenNum) : 0;
   if (!VALID_DEFAULT_BARS.has(merged.defaultBar)) merged.defaultBar = DEFAULT_CONFIG.defaultBar;
   if (!VALID_BAR_DIRECTIONS.has(merged.barDirection)) merged.barDirection = DEFAULT_CONFIG.barDirection;
   if (!VALID_FIVE_HOUR_MODES.has(merged.fiveHourMode)) merged.fiveHourMode = DEFAULT_CONFIG.fiveHourMode;
