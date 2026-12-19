@@ -1837,7 +1837,7 @@
     featureTipsState = { active: true, index: idx };
     showBubble(tr(step.key, null, step.fallback), {
       tone: 'normal',
-      autoCloseSec: 0,
+      autoCloseSec: idx === 0 ? 10 : 0,
       isFeatureTips: true,
       interruptClickBubble: true,
     });
@@ -1908,7 +1908,7 @@
     if (!evt || evt.button !== 2) return;
     restoreWindowFocusOnInteraction();
     unlockSfx();
-    playSfx('click');
+    playSfx(featureTipsState.active ? 'bubbleEnd' : 'click');
   }
 
   function handleFeatureTipsContextMenu(evt) {
@@ -1982,6 +1982,7 @@
       isEasterEgg: Boolean(isEasterEgg),
       fromPetClick: Boolean(fromPetClick),
       isFeatureTips: Boolean(isFeatureTips),
+      autoCloseSec,
     };
     renderBubbleTextContent(cleanText, segments, quotaTones);
     bubbleEl.style.setProperty('--pp-bubble-shadow-active', shadowColor);
@@ -2004,6 +2005,7 @@
     activeBubble.isEasterEgg = false;
     activeBubble.fromPetClick = false;
     activeBubble.isFeatureTips = false;
+    activeBubble.autoCloseSec = undefined;
     bubbleEl.setAttribute('data-open', '0');
     if (pausedBubbleQueue.length > 0 && !destroyed) {
       clearTimeout(pausedBubbleFlushTimer);
@@ -2130,7 +2132,8 @@
     clearTimeout(bubbleTimer);
     if (!activeBubble.open || bubbleHovered) return;
     const cfg = getConfig();
-    const rawSec = overrideSec !== undefined ? overrideSec : cfg.bubble && cfg.bubble.autoCloseSec;
+    const resolvedOverride = overrideSec !== undefined ? overrideSec : activeBubble.autoCloseSec;
+    const rawSec = resolvedOverride !== undefined ? resolvedOverride : cfg.bubble && cfg.bubble.autoCloseSec;
     const sec = rawSec === undefined || rawSec === null ? 5 : Number(rawSec);
     if (!Number.isFinite(sec) || sec <= 0) return;
     bubbleTimer = setTimeout(() => {
@@ -3044,7 +3047,7 @@
         ),
         {
           tone: 'normal',
-          autoCloseSec: 8,
+          autoCloseSec: 0,
           isFeatureTips: true,
         }
       );
@@ -4218,7 +4221,8 @@
       return;
     }
     const cfg = getConfig();
-    const rawAutoClose = cfg.bubble && cfg.bubble.autoCloseSec;
+    const rawAutoClose =
+      activeBubble.autoCloseSec !== undefined ? activeBubble.autoCloseSec : cfg.bubble && cfg.bubble.autoCloseSec;
     const autoCloseSec = rawAutoClose === undefined || rawAutoClose === null ? 5 : Number(rawAutoClose);
     if (activeBubble.open && autoCloseSec === 0) {
       playSfx('click');
@@ -4263,7 +4267,7 @@
     if (evt && evt.button === 2) {
       restoreWindowFocusOnInteraction();
       unlockSfx();
-      playSfx('click');
+      playSfx(featureTipsState.active ? 'bubbleEnd' : 'click');
       setPetPressed();
       return;
     }

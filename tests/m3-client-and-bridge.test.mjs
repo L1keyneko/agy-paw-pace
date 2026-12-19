@@ -1801,3 +1801,80 @@ test('feature tips bubble supports first-time intro persistence, right-click tri
     fs.rmSync(tmpDataDir, { recursive: true, force: true });
   }
 });
+
+test('feature tips intro and active tour steps stay open, while right-click prompt auto-closes after 10s', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { win, body, findByClass } = createFakeDomEnvironment();
+  const nowMs = Date.now();
+  win.__AGY_PAW_PACE_BOOTSTRAP__ = {
+    version: '0.2.1',
+    bundleHash: 'featuretipstimer02',
+    initialState: {
+      activePoolId: 'gemini',
+      config: {
+        enabled: true,
+        defaultBar: '5h',
+        featureTipsSeen: 0,
+        bubble: { autoCloseSec: 3 },
+      },
+      calibration: { pools: {} },
+      quota: {
+        poolsById: {
+          gemini: {
+            poolId: 'gemini',
+            label: 'Google Gemini',
+            fiveHour: { remainingPct: 60, resetMs: nowMs + 3_600_000, unactivated: false, disabled: false },
+            weekly: { remainingPct: 80, resetMs: nowMs + 5 * 86_400_000, disabled: false },
+          },
+        },
+      },
+      overtimeState: { overtime: null, exemptHistory: [], strike: null },
+      checkInQueue: [],
+    },
+  };
+  win.__agyPawPaceBridge = () => {};
+
+  const bundled = bundleRendererSource();
+  vm.runInNewContext(bundled.source, win);
+  const api = win.__AGY_PAW_PACE__;
+
+  try {
+    const rootEl = body.children.find((c) => c.id === 'agy-paw-pace-root');
+    const petHit = findByClass(rootEl, 'pp-pet-hit')[0];
+    const bubbleEl = findByClass(rootEl, 'pp-bubble')[0];
+
+    // 1) 首次安装引导气泡不自动关闭（20s 后仍开启），左键点击气泡可关闭
+    assert.equal(api.getDiagnostics().bubbleOpen, true);
+    t.mock.timers.tick(20000);
+    assert.equal(api.getDiagnostics().bubbleOpen, true);
+    bubbleEl.dispatchEvent({ type: 'click' });
+    assert.equal(api.getDiagnostics().bubbleOpen, false);
+
+    // 2) 右键触发第 0 句确认提示：5s 不关闭，悬停离开后 10s 无操作自动关闭
+    petHit.dispatchEvent({ type: 'contextmenu' });
+    assert.equal(api.getDiagnostics().featureTipsActive, true);
+    assert.equal(api.getDiagnostics().featureTipsIndex, 0);
+    t.mock.timers.tick(5000);
+    assert.equal(api.getDiagnostics().bubbleOpen, true);
+    bubbleEl.dispatchEvent({ type: 'pointerenter' });
+    t.mock.timers.tick(12000);
+    assert.equal(api.getDiagnostics().bubbleOpen, true);
+    bubbleEl.dispatchEvent({ type: 'pointerleave' });
+    t.mock.timers.tick(9500);
+    assert.equal(api.getDiagnostics().bubbleOpen, true);
+    t.mock.timers.tick(600);
+    assert.equal(api.getDiagnostics().bubbleOpen, false);
+    assert.equal(api.getDiagnostics().featureTipsActive, false);
+
+    // 3) 再次右键后左键进入教学进行中（index >= 1）：不自动关闭（20s 后仍开启）
+    petHit.dispatchEvent({ type: 'contextmenu' });
+    petHit.dispatchEvent({ type: 'click' });
+    assert.equal(api.getDiagnostics().featureTipsActive, true);
+    assert.equal(api.getDiagnostics().featureTipsIndex, 1);
+    t.mock.timers.tick(20000);
+    assert.equal(api.getDiagnostics().bubbleOpen, true);
+    assert.equal(api.getDiagnostics().featureTipsActive, true);
+  } finally {
+    try { api.teardown(); } catch {}
+  }
+});
