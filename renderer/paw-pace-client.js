@@ -1878,12 +1878,44 @@
     return true;
   }
 
+  function isFeatureTipsLastStep() {
+    return Boolean(featureTipsState.active && featureTipsState.index + 1 >= FEATURE_TIPS_STEPS.length);
+  }
+
+  function isNormalFinalBubbleClick() {
+    if (isFeatureTipsLastStep()) return false;
+    if (getActiveCheckInQueue().length > 0) return false;
+    const ot = getActiveOvertimeState();
+    if (ot && ot.strike && ot.strike.active) return false;
+    return Boolean(activeBubble.open && petClickBubbleStage >= 3);
+  }
+
+  function willPetLeftClickEndBubble(nowMs = Date.now()) {
+    if (isFeatureTipsLastStep()) return true;
+    if (getActiveCheckInQueue().length > 0) return false;
+    const ot = getActiveOvertimeState();
+    if (ot && ot.strike && ot.strike.active) {
+      const requiredClicks = (Engine && Number(Engine.REQUIRED_STRIKE_CLICKS)) || 4;
+      const clickWindowMs = (Engine && Number(Engine.DEFAULT_STRIKE_CLICK_WINDOW_MS)) || 2000;
+      const withinWindow = ot.strike.lastClickAtMs > 0 && nowMs - ot.strike.lastClickAtMs <= clickWindowMs;
+      const nextClicks = withinWindow ? Number(ot.strike.clicks || 0) + 1 : 1;
+      return nextClicks >= requiredClicks;
+    }
+    return false;
+  }
+
+  function onRightPointerDownSfx(evt) {
+    if (!evt || evt.button !== 2) return;
+    restoreWindowFocusOnInteraction();
+    unlockSfx();
+    playSfx('click');
+  }
+
   function handleFeatureTipsContextMenu(evt) {
     evt && evt.preventDefault?.();
     evt && evt.stopPropagation?.();
     restoreWindowFocusOnInteraction();
     unlockSfx();
-    playSfx('click');
     if (featureTipsState.active) {
       closeFeatureTips();
     } else {
@@ -1957,6 +1989,9 @@
     bubbleEl.setAttribute('data-open', '1');
     if (!wasOpen) {
       playSfx('bubblePop');
+    }
+    if (tone === 'critical' && !fromPetClick && !isInteractive && !isEasterEgg && !isFeatureTips) {
+      playSfx('bubbleAlert');
     }
     scheduleBubbleAutoClose(autoCloseSec);
   }
@@ -3623,9 +3658,8 @@
     if (isInFeatureTipsSession()) return;
     const stage = activeBubble.open ? petClickBubbleStage : 0;
 
-    // 第 4 次点击：播放消失动画并归零计数
+    // 第 4 次点击：播放消失动画并归零计数（音效已在按下瞬间播放 bubbleEnd）
     if (stage >= 3) {
-      playSfx('bubbleEnd');
       hideBubble();
       return;
     }
@@ -4064,11 +4098,12 @@
     timeAutoHideTimer = 0;
   });
   timePanelEl.addEventListener('pointerleave', onLeaveTimeHotspot);
+  timePanelEl.addEventListener('pointerdown', onRightPointerDownSfx);
   timePanelEl.addEventListener('contextmenu', handleFeatureTipsContextMenu);
   timePanelEl.addEventListener('click', (evt) => {
     if (featureTipsState.active) {
       evt && evt.stopPropagation?.();
-      playSfx('click');
+      if (!isFeatureTipsLastStep()) playSfx('click');
       advanceFeatureTips();
     }
   });
@@ -4155,15 +4190,17 @@
     clearTimeout(autoHideTimer);
   });
   panelEl.addEventListener('pointerleave', onLeaveHotspot);
+  panelEl.addEventListener('pointerdown', onRightPointerDownSfx);
   panelEl.addEventListener('contextmenu', handleFeatureTipsContextMenu);
   panelEl.addEventListener('click', (evt) => {
     if (featureTipsState.active) {
       evt && evt.stopPropagation?.();
-      playSfx('click');
+      if (!isFeatureTipsLastStep()) playSfx('click');
       advanceFeatureTips();
     }
   });
   panelEl.addEventListener('dblclick', handleTrackDoubleClick);
+  bubbleEl.addEventListener('pointerdown', onRightPointerDownSfx);
   bubbleEl.addEventListener('pointerenter', () => {
     bubbleHovered = true;
     clearTimeout(bubbleTimer);
@@ -4176,7 +4213,7 @@
   bubbleEl.addEventListener('click', (e) => {
     e.stopPropagation?.();
     if (featureTipsState.active) {
-      playSfx('click');
+      if (!isFeatureTipsLastStep()) playSfx('click');
       advanceFeatureTips();
       return;
     }
@@ -4268,7 +4305,11 @@
     cancelStretch();
     restoreWindowFocusOnInteraction();
     unlockSfx();
-    playSfx('click');
+    if (isNormalFinalBubbleClick()) {
+      playSfx('bubbleEnd');
+    } else if (!willPetLeftClickEndBubble()) {
+      playSfx('click');
+    }
     setPetPressed();
     const startX = Number((evt && evt.clientX) || 0);
     const startY = Number((evt && evt.clientY) || 0);

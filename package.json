@@ -30,6 +30,7 @@
     "README.en.md",
     "LICENSE",
     "assets/logo.svg",
+    "assets/sounds/",
     "sidecars/",
     "src/",
     "renderer/",

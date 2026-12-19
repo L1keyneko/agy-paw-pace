@@ -23,6 +23,8 @@ const RENDERER_MODULE_FILES = [
   'paw-pace-client.js',
 ];
 
+const SOUND_ASSET_EXTS = new Set(['.opus', '.ogg', '.webm', '.mp3', '.wav']);
+
 function resolveDefaultPluginRoot() {
   const here = path.dirname(fileURLToPath(import.meta.url));
   return path.resolve(here, '..', '..');
@@ -136,6 +138,43 @@ export function bundleI18nSource(pluginRoot = resolveDefaultPluginRoot()) {
 }
 
 /**
+ * 打包 assets/sounds/ 中的音频文件为 Base64 映射，挂到 globalThis.__AGY_PAW_PACE_SOUND_ASSETS__。
+ */
+export function bundleSoundAssetsSource(pluginRoot = resolveDefaultPluginRoot()) {
+  const soundsDir = path.join(path.resolve(pluginRoot), 'assets', 'sounds');
+  const assetMap = {};
+  const assetFiles = [];
+
+  if (fs.existsSync(soundsDir)) {
+    const entries = fs
+      .readdirSync(soundsDir, { withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => entry.name)
+      .sort();
+
+    for (const fileName of entries) {
+      const ext = path.extname(fileName).toLowerCase();
+      if (!SOUND_ASSET_EXTS.has(ext)) continue;
+      const soundName = path.basename(fileName, ext);
+      if (!soundName) continue;
+      const fullPath = path.join(soundsDir, fileName);
+      assetMap[soundName] = fs.readFileSync(fullPath).toString('base64');
+      assetFiles.push(fullPath);
+    }
+  }
+
+  const source = [
+    '(function (root) {',
+    "  'use strict';",
+    '  const G = root || (typeof globalThis !== "undefined" ? globalThis : window);',
+    `  G.__AGY_PAW_PACE_SOUND_ASSETS__ = ${JSON.stringify(assetMap)};`,
+    '})(typeof window !== "undefined" ? window : globalThis);',
+  ].join('\n');
+
+  return { source, files: assetFiles, names: Object.keys(assetMap) };
+}
+
+/**
  * 打包引擎与全部前端模块为单一可直接执行的注入脚本。
  */
 export function bundleRendererSource({
@@ -147,8 +186,13 @@ export function bundleRendererSource({
     ? path.dirname(path.resolve(clientScriptPath))
     : path.join(resolvedRoot, 'renderer');
 
-  const files = [];
-  const chunks = [bundleI18nSource(resolvedRoot), bundleEngineSource(resolvedRoot)];
+  const soundAssets = bundleSoundAssetsSource(resolvedRoot);
+  const files = [...soundAssets.files];
+  const chunks = [
+    bundleI18nSource(resolvedRoot),
+    bundleEngineSource(resolvedRoot),
+    soundAssets.source,
+  ];
 
   for (const fileName of RENDERER_MODULE_FILES) {
     const fullPath =

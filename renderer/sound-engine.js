@@ -8,6 +8,7 @@
     'click',
     'bubblePop',
     'bubbleEnd',
+    'bubbleAlert',
     'trackSwitch',
     'checkInDone',
     'checkInMiss',
@@ -32,6 +33,26 @@
     return G.AudioContext || G.webkitAudioContext || null;
   }
 
+  function base64ToArrayBuffer(base64) {
+    if (!base64 || typeof base64 !== 'string') return null;
+    try {
+      if (typeof G.atob === 'function') {
+        const binary = G.atob(base64);
+        const len = binary.length;
+        const bytes = new Uint8Array(len);
+        for (let i = 0; i < len; i++) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        return bytes.buffer;
+      }
+      if (typeof Buffer !== 'undefined' && typeof Buffer.from === 'function') {
+        const buf = Buffer.from(base64, 'base64');
+        return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+      }
+    } catch {}
+    return null;
+  }
+
   function createNoiseBuffer(ctx, durationSec = 0.25) {
     const sampleRate = ctx.sampleRate || 44100;
     const length = Math.max(1, Math.floor(sampleRate * durationSec));
@@ -47,13 +68,122 @@
     return buffer;
   }
 
-  function createSoundEngine({ getVolume, isFocused } = {}) {
+  function createSoundEngine({ getVolume, isFocused, assets } = {}) {
     let ctx = null;
     let masterGain = null;
     let compressor = null;
     let noiseBuffer = null;
     let destroyed = false;
     const activeContinuous = new Map();
+    const decodedBuffers = new Map();
+    const decodingPromises = new Map();
+    const failedAssets = new Set();
+
+    function getAssetMap() {
+      if (assets && typeof assets === 'object') return assets;
+      const globalAssets = G.__AGY_PAW_PACE_SOUND_ASSETS__;
+      return globalAssets && typeof globalAssets === 'object' ? globalAssets : {};
+    }
+
+    function decodeAsset(audioCtx, name) {
+      if (!audioCtx || typeof audioCtx.decodeAudioData !== 'function') return null;
+      if (decodedBuffers.has(name)) return Promise.resolve(decodedBuffers.get(name));
+      if (failedAssets.has(name)) return null;
+      if (decodingPromises.has(name)) return decodingPromises.get(name);
+
+      const b64 = getAssetMap()[name];
+      if (!b64 || typeof b64 !== 'string') return null;
+      const arrayBuf = base64ToArrayBuffer(b64);
+      if (!arrayBuf) {
+        failedAssets.add(name);
+        return null;
+      }
+
+      const promise = new Promise((resolve) => {
+        let settled = false;
+        const finish = (buf) => {
+          if (settled) return;
+          settled = true;
+          decodingPromises.delete(name);
+          if (buf && !destroyed) {
+            decodedBuffers.set(name, buf);
+            resolve(buf);
+          } else {
+            failedAssets.add(name);
+            resolve(null);
+          }
+        };
+        try {
+          const maybePromise = audioCtx.decodeAudioData(
+            arrayBuf,
+            (buf) => finish(buf),
+            () => finish(null)
+          );
+          if (maybePromise && typeof maybePromise.then === 'function') {
+            maybePromise.then((buf) => finish(buf), () => finish(null));
+          }
+        } catch {
+          finish(null);
+        }
+      });
+
+      decodingPromises.set(name, promise);
+      return promise;
+    }
+
+    function preloadAssets(audioCtx) {
+      if (!audioCtx || typeof audioCtx.decodeAudioData !== 'function') return;
+      const map = getAssetMap();
+      const keys = Object.keys(map);
+      for (let i = 0; i < keys.length; i++) {
+        decodeAsset(audioCtx, keys[i]);
+      }
+    }
+
+    function playDecodedBuffer(audioCtx, name, buffer, options = {}) {
+      if (!audioCtx || !masterGain || !buffer || destroyed) return false;
+      try {
+        const src = audioCtx.createBufferSource();
+        src.buffer = buffer;
+
+        let gainVal = 0.78;
+        let rateVal = 1;
+        if (name === 'slingshotLaunch' && options && options.charge !== undefined) {
+          const charge = clamp(Number(options.charge) || 0.5, 0.08, 1);
+          rateVal = 0.97 + charge * 0.08;
+        } else if (name === 'slingshotLand' && options && options.bounceIndex !== undefined) {
+          const bounceIdx = Math.max(0, Math.floor(Number(options.bounceIndex) || 0));
+          gainVal *= Math.pow(0.78, bounceIdx);
+          rateVal = 1 + Math.min(3, bounceIdx) * 0.04;
+        }
+
+        if (src.playbackRate && typeof src.playbackRate.setValueAtTime === 'function') {
+          src.playbackRate.setValueAtTime(rateVal, audioCtx.currentTime);
+        } else if (src.playbackRate) {
+          src.playbackRate.value = rateVal;
+        }
+
+        const env = audioCtx.createGain();
+        if (env.gain && typeof env.gain.setValueAtTime === 'function') {
+          env.gain.setValueAtTime(gainVal, audioCtx.currentTime);
+        } else if (env.gain) {
+          env.gain.value = gainVal;
+        }
+
+        src.connect(env);
+        env.connect(masterGain);
+        src.start(audioCtx.currentTime);
+        src.onended = () => {
+          try {
+            src.disconnect();
+            env.disconnect();
+          } catch {}
+        };
+        return true;
+      } catch {
+        return false;
+      }
+    }
 
     function getNormalizedVolume() {
       const raw = typeof getVolume === 'function' ? Number(getVolume()) : 60;
@@ -119,6 +249,7 @@
           if (p && typeof p.catch === 'function') p.catch(() => {});
         } catch {}
       }
+      preloadAssets(audioCtx);
       return true;
     }
 
@@ -266,17 +397,7 @@
       };
     }
 
-    function play(name, options = {}) {
-      if (!canPlay()) return false;
-      const audioCtx = ensureContext({ createIfMissing: true });
-      if (!audioCtx) return false;
-      if (audioCtx.state === 'suspended') {
-        try {
-          const p = audioCtx.resume();
-          if (p && typeof p.catch === 'function') p.catch(() => {});
-        } catch {}
-      }
-
+    function playSynth(audioCtx, name, options = {}) {
       const now = audioCtx.currentTime;
 
       switch (name) {
@@ -375,6 +496,31 @@
             gain: 0.045,
             attack: 0.005,
             filterFreq: 5600,
+          });
+          return true;
+        }
+
+        case 'bubbleAlert': {
+          // 高危非交互气泡提醒兜底合成音（仅在未提供正式音频采样时使用）
+          scheduleTone(audioCtx, {
+            type: 'triangle',
+            startTime: now,
+            duration: 0.11,
+            freqStart: 660,
+            freqEnd: 587.33,
+            gain: 0.24,
+            attack: 0.006,
+            filterFreq: 2400,
+          });
+          scheduleTone(audioCtx, {
+            type: 'sine',
+            startTime: now + 0.09,
+            duration: 0.15,
+            freqStart: 523.25,
+            freqEnd: 493.88,
+            gain: 0.26,
+            attack: 0.006,
+            filterFreq: 2200,
           });
           return true;
         }
@@ -684,6 +830,46 @@
       }
     }
 
+    function play(name, options = {}) {
+      if (!canPlay()) return false;
+      const audioCtx = ensureContext({ createIfMissing: true });
+      if (!audioCtx) return false;
+      if (audioCtx.state === 'suspended') {
+        try {
+          const p = audioCtx.resume();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch {}
+      }
+
+      if (name === 'longPressTrigger') {
+        stopContinuous('longPressCharge');
+      }
+
+      // 优先使用 assets/sounds/ 中的正式音频采样
+      const cached = decodedBuffers.get(name);
+      if (cached) {
+        return playDecodedBuffer(audioCtx, name, cached, options);
+      }
+
+      const hasAsset = Boolean(getAssetMap()[name]) && !failedAssets.has(name);
+      if (hasAsset && typeof audioCtx.decodeAudioData === 'function') {
+        const p = decodeAsset(audioCtx, name);
+        if (p) {
+          p.then((buf) => {
+            if (destroyed || !canPlay()) return;
+            if (buf) {
+              playDecodedBuffer(audioCtx, name, buf, options);
+            } else {
+              playSynth(audioCtx, name, options);
+            }
+          });
+          return true;
+        }
+      }
+
+      return playSynth(audioCtx, name, options);
+    }
+
     function stopContinuous(name) {
       const handle = activeContinuous.get(name);
       if (!handle) return false;
@@ -794,6 +980,9 @@
     function destroy() {
       destroyed = true;
       stopAllContinuous();
+      decodedBuffers.clear();
+      decodingPromises.clear();
+      failedAssets.clear();
       if (ctx && typeof ctx.close === 'function') {
         try {
           const p = ctx.close();

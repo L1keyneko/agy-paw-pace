@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { DEFAULT_CONFIG, reconcileConfig } from '../src/shared/constants.mjs';
 import { sanitizeConfigPatch } from '../src/daemon/paw-pace-daemon.mjs';
 import { t } from '../src/shared/i18n.mjs';
-import { bundleRendererSource } from '../src/cdp/bundle.mjs';
+import { bundleRendererSource, bundleSoundAssetsSource } from '../src/cdp/bundle.mjs';
 
 function createFakeAudioContextClass(stats) {
   function makeParam(initial = 0) {
@@ -95,6 +95,7 @@ function createFakeAudioContextClass(stats) {
       const node = {
         kind: 'noise',
         buffer: null,
+        playbackRate: makeParam(1),
         started: false,
         stopped: false,
         connect() {},
@@ -109,6 +110,16 @@ function createFakeAudioContextClass(stats) {
         },
       };
       return node;
+    }
+    decodeAudioData(arrayBuf, onSuccess, onError) {
+      stats.decoded += 1;
+      if (stats.failDecode) {
+        if (typeof onError === 'function') onError(new Error('decode failed'));
+        return Promise.reject(new Error('decode failed'));
+      }
+      const fakeBuf = { kind: 'decodedAudioBuffer', byteLength: arrayBuf.byteLength };
+      if (typeof onSuccess === 'function') onSuccess(fakeBuf);
+      return Promise.resolve(fakeBuf);
     }
     createOscillator() {
       const node = {
@@ -141,6 +152,7 @@ test('sound-engine synthesizes all sounds, respects volume/focus/autoplay, and s
     created: 0,
     resumed: 0,
     closed: 0,
+    decoded: 0,
     oscStarted: 0,
     oscStopped: 0,
     noiseStarted: 0,
@@ -162,7 +174,8 @@ test('sound-engine synthesizes all sounds, respects volume/focus/autoplay, and s
 
   const mod = sandbox.globalThis.__AGY_PAW_PACE_MODS__.soundEngine;
   assert.ok(mod && typeof mod.createSoundEngine === 'function');
-  assert.ok(Array.isArray(mod.SOUND_NAMES) && mod.SOUND_NAMES.length === 17);
+  assert.ok(Array.isArray(mod.SOUND_NAMES) && mod.SOUND_NAMES.length === 18);
+  assert.ok(mod.SOUND_NAMES.includes('bubbleAlert'));
 
   let volume = 0;
   let focused = true;
@@ -250,5 +263,74 @@ test('soundVolume config defaults, clamps cleanly, has zh/en i18n, and is includ
 
   const bundled = bundleRendererSource();
   assert.ok(bundled.source.includes('mods.soundEngine'));
+  assert.ok(bundled.source.includes('__AGY_PAW_PACE_SOUND_ASSETS__'));
   new vm.Script(bundled.source);
+
+  const soundAssets = bundleSoundAssetsSource();
+  assert.deepEqual(soundAssets.names, [
+    'bubbleAlert',
+    'bubbleEnd',
+    'bubblePop',
+    'checkInDone',
+    'click',
+    'slingshotLaunch',
+  ]);
+  assert.equal(soundAssets.files.length, 6);
+});
+
+test('sound-engine prefers decoded audio assets and falls back to synth when absent or failed', async () => {
+  const code = fs.readFileSync(path.resolve('renderer', 'sound-engine.js'), 'utf8');
+  const stats = {
+    created: 0,
+    resumed: 0,
+    closed: 0,
+    decoded: 0,
+    oscStarted: 0,
+    oscStopped: 0,
+    noiseStarted: 0,
+    noiseStopped: 0,
+    oscillators: [],
+    gains: [],
+    initialState: 'running',
+    failDecode: false,
+  };
+  const sandbox = {
+    globalThis: {},
+    document: { hidden: false },
+    setTimeout,
+    clearTimeout,
+    Buffer,
+    Uint8Array,
+  };
+  sandbox.window = sandbox.globalThis;
+  sandbox.globalThis.AudioContext = createFakeAudioContextClass(stats);
+  vm.runInNewContext(code, sandbox);
+
+  const mod = sandbox.globalThis.__AGY_PAW_PACE_MODS__.soundEngine;
+  const engine = mod.createSoundEngine({
+    getVolume: () => 80,
+    isFocused: () => true,
+    assets: {
+      click: Buffer.from('OggS-test-click').toString('base64'),
+      bubbleAlert: Buffer.from('OggS-test-alert').toString('base64'),
+    },
+  });
+
+  engine.unlock();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(stats.decoded, 2);
+
+  // 已提供正式采样的音效走 BufferSource，不走振荡器合成
+  const oscBefore = stats.oscStarted;
+  const bufBefore = stats.noiseStarted;
+  assert.equal(engine.play('click'), true);
+  assert.equal(engine.play('bubbleAlert'), true);
+  assert.equal(stats.oscStarted, oscBefore);
+  assert.equal(stats.noiseStarted, bufBefore + 2);
+
+  // 未提供正式采样的音效保留 Web Audio 合成
+  assert.equal(engine.play('pawClick'), true);
+  assert.ok(stats.oscStarted > oscBefore);
+
+  engine.destroy();
 });
